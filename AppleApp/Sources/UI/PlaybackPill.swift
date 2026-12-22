@@ -136,7 +136,6 @@ struct PlaybackPill: View {
             inline: inline,
             tint: miniTint,
             fill: chromeFill,
-            progress: playbackFraction,
             hasTrack: controller.current != nil
         ))
         .task(id: TintKey(
@@ -699,11 +698,6 @@ struct PlaybackPill: View {
         return parts.filter { !$0.isEmpty }.joined(separator: ", ")
     }
 
-    private var playbackFraction: Double {
-        guard controller.duration > 0 else { return 0 }
-        return min(max(controller.position / controller.duration, 0), 1)
-    }
-
     /// Resting icon colour: subdued on the Mac bar, white on the tinted card.
     private var iconRest: Color {
         #if os(macOS)
@@ -879,7 +873,6 @@ struct PlaybackPill: View {
         var inline: Bool
         var tint: Color
         var fill: AnyShapeStyle
-        var progress: Double
         var hasTrack: Bool
         @Environment(\.horizontalSizeClass) private var sizeClass
 
@@ -910,26 +903,45 @@ struct PlaybackPill: View {
         }
 
         private var progressLine: some View {
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Rectangle().fill(.white.opacity(0.3))
-                    Rectangle().fill(.white).frame(width: geo.size.width * progress)
-                }
-                .frame(height: 2)
-                .frame(maxHeight: .infinity, alignment: .bottom)
-            }
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
+            PillProgress(hairline: false)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
         }
 
         private var hairline: some View {
+            PillProgress(hairline: true)
+                .allowsHitTesting(false)
+        }
+    }
+
+    /// The pill's progress line. It reads the playhead itself: read in the
+    /// pill's body, every 0.25 s position tick re-ran the whole pill — its
+    /// buttons, gestures and long-press menu — to move a 2 pt line.
+    private struct PillProgress: View {
+        @Environment(PlaybackController.self) private var controller
+        let hairline: Bool
+
+        private var fraction: Double {
+            guard controller.duration > 0 else { return 0 }
+            return min(max(controller.position / controller.duration, 0), 1)
+        }
+
+        var body: some View {
             GeometryReader { geo in
-                Capsule()
-                    .fill(.tertiary)
-                    .frame(width: geo.size.width * progress, height: 2)
+                if hairline {
+                    Capsule()
+                        .fill(.tertiary)
+                        .frame(width: geo.size.width * fraction, height: 2)
+                        .frame(maxHeight: .infinity, alignment: .bottom)
+                } else {
+                    ZStack(alignment: .leading) {
+                        Rectangle().fill(.white.opacity(0.3))
+                        Rectangle().fill(.white).frame(width: geo.size.width * fraction)
+                    }
+                    .frame(height: 2)
                     .frame(maxHeight: .infinity, alignment: .bottom)
+                }
             }
-            .allowsHitTesting(false)
         }
     }
     #endif

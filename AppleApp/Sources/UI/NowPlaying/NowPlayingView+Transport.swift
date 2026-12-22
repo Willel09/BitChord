@@ -24,30 +24,18 @@ extension NowPlayingView {
                 Capsule().fill(.white.opacity(0.26)).frame(height: 2)
                     .accessibilityHidden(true)
             } else {
-                ThinSlider(
-                    value: controller.position,
-                    maximum: controller.duration,
-                    mixing: controller.smartMixInProgress,
-                    transitionWindow: controller.smartTransitionWindow.flatMap { w in
-                        w.end > w.start ? w.start...w.end : nil
-                    },
-                    bestPartFraction: controller.bestPartMs.flatMap { ms in
-                        guard controller.duration > 0 else { return nil }
-                        let fraction = (Double(ms) / 1000.0) / controller.duration
-                        return fraction > 0 && fraction < 1 ? fraction : nil
-                    },
-                    onEditingChanged: { controller.seek(to: $0) },
-                    onDraggingChanged: { dragging in
-                        lyricsScrubbing = dragging
-                        if !dragging { lyricsControlActivity += 1 }
-                    }
-                )
+                // The playhead is read inside the child: read here it re-ran
+                // the whole player body on every 0.25 s position tick.
+                NowPlayingScrubber(onDraggingChanged: { dragging in
+                    lyricsScrubbing = dragging
+                    if !dragging { lyricsControlActivity += 1 }
+                })
                 .tint(.white)
             }
 
             HStack(spacing: 8) {
                 // Equal-width time columns keep the caption on the true centre.
-                Text(Self.timestamp(controller.position))
+                PlayheadTimestamp(showTotalDuration: nil)
                     .frame(minWidth: 48, alignment: .leading)
                 Spacer(minLength: 0)
                 if controller.smartMixInProgress && controller.isPlaying {
@@ -75,7 +63,7 @@ extension NowPlayingView {
                     }
                     .frame(minWidth: 48, alignment: .trailing)
                 } else {
-                    Text(trailingTimeLabel)
+                    PlayheadTimestamp(showTotalDuration: showTotalDuration)
                         .frame(minWidth: 48, alignment: .trailing)
                 }
             }
@@ -86,23 +74,9 @@ extension NowPlayingView {
     }
 
     private var isLiveBroadcast: Bool {
-        controller.dolbyRenderer != nil && controller.nerd?.codec == "Live HLS"
+        controller.dolbyRenderer != nil && controller.streamFormat?.codec == "Live HLS"
     }
 
-    /// The trailing timestamp: remaining time by default, or the track's total
-    /// duration when `show_total_duration` is on — upstream's
-    /// `AppSettings.showTotalDuration`, which swaps the `-remaining` readout
-    /// for the full length so a listener planning around a track sees the
-    /// number they asked for.
-    private var trailingTimeLabel: String {
-        guard controller.duration > 0 else {
-            return "—"
-        }
-        if showTotalDuration {
-            return Self.timestamp(controller.duration)
-        }
-        return "-\(Self.timestamp(max(0, controller.duration - controller.position)))"
-    }
 
     /// The iOS volume row: upstream `VolumeRow` in the hairline capsule style
     /// of `ThinSlider`, bound to the controller's volume with the system
@@ -431,5 +405,52 @@ private struct QualityCaption: View {
             withAnimation(.easeInOut(duration: badge.searching ? 0.9 : 2.8)
                 .repeatForever(autoreverses: badge.searching)) { active = true }
         }
+    }
+}
+
+/// The player's scrubber, reading the playhead itself so a position tick
+/// re-renders this slider rather than the whole Now Playing body.
+struct NowPlayingScrubber: View {
+    @Environment(PlaybackController.self) private var controller
+    var onDraggingChanged: (Bool) -> Void
+
+    var body: some View {
+        ThinSlider(
+            value: controller.position,
+            maximum: controller.duration,
+            mixing: controller.smartMixInProgress,
+            transitionWindow: controller.smartTransitionWindow.flatMap { w in
+                w.end > w.start ? w.start...w.end : nil
+            },
+            bestPartFraction: controller.bestPartMs.flatMap { ms in
+                guard controller.duration > 0 else { return nil }
+                let fraction = (Double(ms) / 1000.0) / controller.duration
+                return fraction > 0 && fraction < 1 ? fraction : nil
+            },
+            onEditingChanged: { controller.seek(to: $0) },
+            onDraggingChanged: onDraggingChanged
+        )
+    }
+}
+
+/// One of the scrubber's timestamps. `showTotalDuration == nil` is the elapsed
+/// time; otherwise the trailing readout: remaining time by default, or the
+/// track's total duration when `show_total_duration` is on — upstream's
+/// `AppSettings.showTotalDuration`, which swaps the `-remaining` readout for
+/// the full length so a listener planning around a track sees the number they
+/// asked for. Its own view so only the text re-renders as the playhead moves.
+struct PlayheadTimestamp: View {
+    @Environment(PlaybackController.self) private var controller
+    var showTotalDuration: Bool?
+
+    var body: some View {
+        Text(label)
+    }
+
+    private var label: String {
+        guard let showTotalDuration else { return NowPlayingView.timestamp(controller.position) }
+        guard controller.duration > 0 else { return "—" }
+        if showTotalDuration { return NowPlayingView.timestamp(controller.duration) }
+        return "-\(NowPlayingView.timestamp(max(0, controller.duration - controller.position)))"
     }
 }

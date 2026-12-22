@@ -347,7 +347,7 @@ struct NowPlayingView: View {
 
     var qualityBadge: PlaybackQualityBadge? {
         guard !hideSongStatus, let entry = controller.current else { return nil }
-        let stats = controller.engineLoadedId == entry.id ? controller.nerd : nil
+        let stats = controller.engineLoadedId == entry.id ? controller.streamFormat : nil
         let codec = stats?.codec ?? ""
         return PlaybackQualityBadge.resolve(
             codec: codec, kbps: Int(stats?.kbps ?? 0), depth: Int(stats?.bitDepth ?? 0),

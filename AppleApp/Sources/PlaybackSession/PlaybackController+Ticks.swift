@@ -34,6 +34,9 @@ extension PlaybackController {
 
     func tickScrobble() {
         guard let current, duration > 0 else { return }
+        // Both sent: nothing left to decide for this track, so skip the four
+        // bridged settings reads this tick would otherwise make.
+        if scrobbleSent && resonanceScrobbleSent { return }
         let minDur = Double(PlatformSettings.shared.getInt(key: "scrobble_min_duration", default: 30))
         let pct = Double(PlatformSettings.shared.getFloat(key: "scrobble_delay_percent", default: 0.5))
         let maxDelay = Double(PlatformSettings.shared.getInt(key: "scrobble_delay_seconds", default: 180))
@@ -77,8 +80,12 @@ extension PlaybackController {
         )
     }
 
+    /// Opened once: the poll runs four times a second, and a fresh suite per
+    /// tick re-resolved the app-group container every time.
+    private static let widgetDefaults = UserDefaults(suiteName: "group.app.bitchord.BitChord")
+
     func pollWidgetCommands() {
-        guard let defaults = UserDefaults(suiteName: "group.app.bitchord.BitChord"),
+        guard let defaults = Self.widgetDefaults,
               let cmd = defaults.string(forKey: "widget.command") else { return }
         defaults.removeObject(forKey: "widget.command")
         switch cmd {

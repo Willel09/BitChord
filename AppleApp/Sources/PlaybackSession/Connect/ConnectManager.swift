@@ -125,7 +125,8 @@ final class ConnectManager {
         self.controller = controller
         startBrowser()
         if isDiscoverable { startListener() }
-        startStateTimer()
+        // The state timer runs only while a link is open (`didConnect`): its
+        // push needs one, and an always-on 1 Hz timer woke an idle app.
     }
 
     // MARK: Discovery
@@ -335,6 +336,7 @@ final class ConnectManager {
         link?.close(reason: "replaced")
         link = newLink
         busy.set(true)
+        startStateTimer()
         let hello = newLink.peerHello
         connectedDevice = Device(
             id: hello.id, name: hello.name, platform: hello.platform, form: hello.form,
@@ -363,6 +365,7 @@ final class ConnectManager {
     private func didDisconnect(reason: String) {
         guard link != nil || connectedDevice != nil else { return }
         link = nil
+        stopStateTimer()
         busy.set(false)
         connectedDevice = nil
         remoteState = nil
@@ -381,6 +384,7 @@ final class ConnectManager {
         expectingDisconnect = true
         link?.close(reason: "bye")
         link = nil
+        stopStateTimer()
         busy.set(false)
         connectedDevice = nil
         remoteState = nil
@@ -625,11 +629,17 @@ final class ConnectManager {
 
     // MARK: State push
 
+    private func stopStateTimer() {
+        stateTimer?.invalidate()
+        stateTimer = nil
+    }
+
     private func startStateTimer() {
         stateTimer?.invalidate()
         stateTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.pushStateIfNeeded() }
         }
+        stateTimer?.tolerance = 0.2
     }
 
     /// The speaker pushes State every second and Queue when it changes, so the
