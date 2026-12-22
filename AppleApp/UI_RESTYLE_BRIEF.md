@@ -62,6 +62,9 @@ Only presentation changes.
 - Hit targets ≥ 44pt on iOS, ≥ 32pt on Mac (`.contentShape` + frame).
 - Every icon-only button has an `accessibilityLabel`; selected states get `.isSelected`; hover-only controls must also appear on keyboard focus and exist as `accessibilityAction`s.
 - Keep Dynamic Type working: prefer `DS.Typeface` for big display text, but for body/row text use `.scaledFont(size:weight:)` from Theme.swift or text styles where practical.
+- `.dsHover()` draws *behind* the view: if the view already has an opaque background, pass it as `rest:` instead (`.dsHover(rest: DS.Palette.surface)`), otherwise the hover is invisible.
+- White text over bright artwork/colour tiles needs a dark wash or luminance-based colour (≥ 4.5:1).
+- New user-visible strings must be localizable (`LocalizedStringKey` / `String(localized:)`) — but do NOT edit `Localizable.xcstrings` (merge conflicts); list every new string in your report and the coordinator adds them.
 - iOS keeps all five tabs (Home, Explore, Radio, Library, Search).
 - Mac right panel must stay a normal column, NOT `.inspector` (see the comment in the code about a crash loop).
 
