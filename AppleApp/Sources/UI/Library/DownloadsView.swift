@@ -218,10 +218,11 @@ struct DownloadsView: View {
     private var heroTitleColumn: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("Downloads")
-                .font(.system(size: 30, weight: .bold))
+                .font(DS.Typeface.hero)
+                .foregroundStyle(DS.Palette.textPrimary)
             Text("Offline Library")
                 .font(.title3.weight(.medium))
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(DS.Palette.accent)
             Text("\(store.items.count) \(store.items.count == 1 ? "song" : "songs")")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
@@ -283,9 +284,9 @@ struct DownloadsView: View {
                 Label(controller.isPlaybackContextPlaying("downloads:songs") ? "Pause" : "Play",
                       systemImage: controller.isPlaybackContextPlaying("downloads:songs") ? "pause.fill" : "play.fill")
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Color.white)
-                    .frame(width: 116, height: 36)
-                    .background(Color.accentColor, in: Capsule())
+                    .foregroundStyle(DS.Palette.onAccent)
+                    .frame(width: 116, height: 44)
+                    .background(DS.Palette.accent, in: Capsule())
                     .contentShape(Capsule())
             }
             .buttonStyle(.plain)
@@ -580,7 +581,7 @@ struct DownloadsView: View {
             if local.scanned {
                 LocalMusicView(title: "Local Music", onPickFolder: { pickFolder() })
             } else {
-                EmptyStateView(
+                LibraryEmptyState(
                     icon: Image(.bchLibrary),
                     title: "No local music",
                     subtitle: "Scan a folder to see your own files here.",
@@ -649,7 +650,7 @@ struct DownloadsView: View {
                     Button("Delete", role: .destructive) {
                         confirmDelete = true
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(LibraryPillButtonStyle())
                     .disabled(selectedPaths.isEmpty)
                 }
                 .padding(.horizontal, 16)
@@ -680,6 +681,8 @@ struct DownloadsView: View {
                     }
                 }
                 .listStyle(.plain)
+                .scrollContentBackground(.hidden)
+                .dsPageBackground()
             }
         }
         .confirmationDialog("Delete the selected downloads?", isPresented: $confirmDelete, titleVisibility: .visible) {
@@ -798,6 +801,8 @@ struct DownloadsView: View {
                     }
                 }
                 .listStyle(.plain)
+                .scrollContentBackground(.hidden)
+                .dsPageBackground()
             }
         }
     }

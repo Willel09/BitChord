@@ -45,7 +45,7 @@ struct UnifiedAlbumsView: View {
             if auth.signedIn && loading {
                 ScrollView { SkeletonGrid(showsTitle: true) }
             } else if let error, !hasDevice {
-                EmptyStateView(
+                LibraryEmptyState(
                     icon: Image(.bchLibrary),
                     title: "Albums couldn't load",
                     subtitle: error,
@@ -58,7 +58,8 @@ struct UnifiedAlbumsView: View {
                     VStack(alignment: .leading, spacing: 22) {
                         #if os(macOS)
                         Text(title)
-                            .font(.largeTitle.bold())
+                            .font(DS.Typeface.hero)
+                            .foregroundStyle(DS.Palette.textPrimary)
                             .padding(.horizontal, inset)
                         #endif
                         if hasCloud {
@@ -68,7 +69,8 @@ struct UnifiedAlbumsView: View {
                             if hasDevice {
                                 VStack(alignment: .leading, spacing: 10) {
                                     Text("On This Device")
-                                        .font(.title3.weight(.bold))
+                                        .font(DS.Typeface.section)
+                                        .foregroundStyle(DS.Palette.textPrimary)
                                         .padding(.horizontal, inset)
                                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 165, maximum: 215), spacing: 18)], spacing: 24) {
                                         ForEach(local.albumGroups, id: \.name) { group in
@@ -79,8 +81,8 @@ struct UnifiedAlbumsView: View {
                                 }
                             } else {
                                 Text("No albums in the scanned folder.")
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
+                                    .scaledFont(size: 14)
+                                    .foregroundStyle(DS.Palette.textSubdued)
                                     .padding(.horizontal, inset)
                             }
                         } else if hasCloud {
@@ -92,6 +94,7 @@ struct UnifiedAlbumsView: View {
                 .refreshable { await load(force: true) }
             }
         }
+        .dsPageBackground()
         .navigationTitle(title)
         #if os(iOS)
         .navigationBarTitleDisplayMode(.large)
@@ -104,7 +107,7 @@ struct UnifiedAlbumsView: View {
                     Image(systemName: "plus")
                         .scaledFont(size: 15, weight: .medium)
                         .foregroundStyle(.primary)
-                        .frame(width: 34, height: 34)
+                        .frame(width: 44, height: 44)
                         .toolbarChrome(in: Circle())
                 }
                 .buttonStyle(ProfileCircleButtonStyle())
@@ -146,7 +149,8 @@ struct UnifiedAlbumsView: View {
         VStack(alignment: .leading, spacing: 10) {
             if let title {
                 Text(title)
-                    .font(.title3.weight(.bold))
+                    .font(DS.Typeface.section)
+                    .foregroundStyle(DS.Palette.textPrimary)
                     .padding(.horizontal, inset)
             }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 195), spacing: 18)], spacing: 24) {
@@ -167,22 +171,23 @@ struct UnifiedAlbumsView: View {
                     .resizable()
                     .scaledToFit()
                     .frame(width: 30, height: 30)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(DS.Palette.textSubdued)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("On This Device")
-                        .font(.callout.weight(.semibold))
-                        .foregroundStyle(.primary)
+                        .font(DS.Typeface.cardTitle)
+                        .foregroundStyle(DS.Palette.textPrimary)
                     Text("Scan a folder to see its \(kind) here too.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(DS.Typeface.caption)
+                        .foregroundStyle(DS.Palette.textSubdued)
                 }
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right")
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(DS.Palette.textMuted)
             }
             .padding(.horizontal, inset)
-            .padding(.vertical, 8)
+            .padding(.vertical, 12)
+            .frame(minHeight: 44)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -191,21 +196,21 @@ struct UnifiedAlbumsView: View {
     @ViewBuilder
     private var combinedEmpty: some View {
         if !auth.signedIn && !local.scanned {
-            EmptyStateView(
+            LibraryEmptyState(
                 icon: Image(.bchLibrary),
                 title: "Your albums live here",
                 subtitle: "Save albums on YouTube Music, or scan a folder on this device.",
                 buttonTitle: "Sign In"
             ) { auth.loginPresented = true }
         } else if local.scanned {
-            EmptyStateView(
+            LibraryEmptyState(
                 icon: Image(.bchMusicNote),
                 title: "No audio files here",
                 subtitle: "The folder you selected didn't contain any supported audio files.",
                 buttonTitle: "Choose Another Folder"
             ) { pickFolder() }
         } else {
-            EmptyStateView(
+            LibraryEmptyState(
                 icon: Image(.bchLibrary),
                 title: "No saved albums yet",
                 subtitle: "Albums you save on YouTube Music show up here, or scan a folder on this device.",

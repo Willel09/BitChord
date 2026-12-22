@@ -55,7 +55,7 @@ struct UnifiedSongsView: View {
     var body: some View {
         Group {
             if !auth.signedIn && !local.scanned {
-                EmptyStateView(
+                LibraryEmptyState(
                     icon: Image(.bchMusicNote),
                     title: "Your songs live here",
                     subtitle: "Songs you add to your YouTube Music library, or a folder you scan on this device.",
@@ -66,7 +66,8 @@ struct UnifiedSongsView: View {
                     VStack(alignment: .leading, spacing: 16) {
                         #if os(macOS)
                         Text(title)
-                            .font(.largeTitle.bold())
+                            .font(DS.Typeface.hero)
+                            .foregroundStyle(DS.Palette.textPrimary)
                             .padding(.horizontal, inset)
                         #endif
 
@@ -82,12 +83,8 @@ struct UnifiedSongsView: View {
                                         controller.isPlaybackContextPlaying("library:all-songs") ? "Pause" : "Play",
                                         systemImage: controller.isPlaybackContextPlaying("library:all-songs") ? "pause.fill" : "play.fill"
                                     )
-                                    .font(.subheadline.weight(.semibold))
-                                    .padding(.horizontal, 16)
-                                    .padding(.vertical, 8)
                                 }
-                                .buttonStyle(.borderedProminent)
-                                .clipShape(Capsule())
+                                .buttonStyle(LibraryPillButtonStyle())
 
                                 Button {
                                     controller.play(
@@ -96,12 +93,14 @@ struct UnifiedSongsView: View {
                                     )
                                 } label: {
                                     Label("Shuffle", systemImage: "shuffle")
-                                        .font(.subheadline.weight(.semibold))
-                                        .padding(.horizontal, 16)
-                                        .padding(.vertical, 8)
+                                        .scaledFont(size: 14, weight: .semibold)
+                                        .foregroundStyle(DS.Palette.textPrimary)
+                                        .padding(.horizontal, 20)
+                                        .frame(minHeight: 44)
+                                        .background(Capsule().fill(DS.Palette.highlight))
+                                        .contentShape(Capsule())
                                 }
-                                .buttonStyle(.bordered)
-                                .clipShape(Capsule())
+                                .buttonStyle(DSPressScale())
                             }
                             .padding(.horizontal, inset)
                         }
@@ -109,7 +108,8 @@ struct UnifiedSongsView: View {
                         if auth.signedIn {
                             VStack(alignment: .leading, spacing: 8) {
                                 Text("Your Songs")
-                                    .font(.title3.weight(.bold))
+                                    .font(DS.Typeface.section)
+                                    .foregroundStyle(DS.Palette.textPrimary)
                                     .padding(.horizontal, inset)
                                 if songsLoading {
                                     SkeletonRows(count: 6)
@@ -117,19 +117,20 @@ struct UnifiedSongsView: View {
                                 } else if let songsError, songs.isEmpty {
                                     VStack(alignment: .leading, spacing: 6) {
                                         Text(songsError)
-                                            .font(.subheadline)
-                                            .foregroundStyle(.secondary)
+                                            .scaledFont(size: 14)
+                                            .foregroundStyle(DS.Palette.textSubdued)
                                         Button("Try again") {
                                             Task { await loadSongs() }
                                         }
-                                        .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(.tint)
+                                        .scaledFont(size: 14, weight: .semibold)
+                                        .foregroundStyle(DS.Palette.accent)
+                                        .frame(minHeight: 44)
                                     }
                                     .padding(.horizontal, inset)
                                 } else if songs.isEmpty {
                                     Text("Songs you add to your library show up here.")
-                                        .font(.subheadline)
-                                        .foregroundStyle(.secondary)
+                                        .scaledFont(size: 14)
+                                        .foregroundStyle(DS.Palette.textSubdued)
                                         .padding(.horizontal, inset)
                                 } else {
                                     ForEach(Array(songs.enumerated()), id: \.element.id) { index, song in
@@ -147,7 +148,8 @@ struct UnifiedSongsView: View {
 
                         VStack(alignment: .leading, spacing: 8) {
                             Text("On This Device")
-                                .font(.title3.weight(.bold))
+                                .font(DS.Typeface.section)
+                                .foregroundStyle(DS.Palette.textPrimary)
                                 .padding(.horizontal, inset)
                             if !local.scanned {
                                 Button {
@@ -155,15 +157,16 @@ struct UnifiedSongsView: View {
                                 } label: {
                                     HStack {
                                         Text("Scan a folder to see its songs here too.")
-                                            .font(.subheadline)
-                                            .foregroundStyle(.secondary)
+                                            .scaledFont(size: 14)
+                                            .foregroundStyle(DS.Palette.textSubdued)
                                         Spacer(minLength: 0)
                                         Image(systemName: "chevron.right")
                                             .font(.caption.weight(.semibold))
-                                            .foregroundStyle(.tertiary)
+                                            .foregroundStyle(DS.Palette.textMuted)
                                     }
                                     .padding(.horizontal, inset)
-                                    .padding(.vertical, 8)
+                                    .padding(.vertical, 12)
+                                    .frame(minHeight: 44)
                                     .contentShape(.rect)
                                 }
                                 .buttonStyle(.plain)
@@ -172,8 +175,8 @@ struct UnifiedSongsView: View {
                                     .padding(.horizontal, inset)
                                 if local.visibleTracks.isEmpty {
                                     Text(local.tracks.isEmpty ? "No audio files in the scanned folder." : "Nothing matches the current filter.")
-                                        .font(.subheadline)
-                                        .foregroundStyle(.secondary)
+                                        .scaledFont(size: 14)
+                                        .foregroundStyle(DS.Palette.textSubdued)
                                         .padding(.horizontal, inset)
                                 } else {
                                     ForEach(Array(local.visibleTracks.enumerated()), id: \.element.id) { index, track in
@@ -199,6 +202,7 @@ struct UnifiedSongsView: View {
                 .rowKeyboardNavigation(ids: cloudEntries.map(\.id) + local.visibleTracks.map { QueueEntry.from($0).id })
             }
         }
+        .dsPageBackground()
         .navigationTitle(title)
         #if os(iOS)
         .navigationBarTitleDisplayMode(.large)
@@ -211,7 +215,7 @@ struct UnifiedSongsView: View {
                     Image(systemName: "plus")
                         .scaledFont(size: 15, weight: .medium)
                         .foregroundStyle(.primary)
-                        .frame(width: 34, height: 34)
+                        .frame(width: 44, height: 44)
                         .toolbarChrome(in: Circle())
                 }
                 .buttonStyle(ProfileCircleButtonStyle())

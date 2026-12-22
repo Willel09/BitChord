@@ -48,7 +48,7 @@ struct DownloadManagerView: View {
                     LabeledContent("Saved downloads", value: Self.size(store.downloadedBytes))
                     LabeledContent("Stream cache", value: Self.size(cachedBytes))
                     Text("Saved downloads stay until you remove them. The stream cache can be cleared and may be rebuilt during online playback.")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(DS.Typeface.caption).foregroundStyle(DS.Palette.textSubdued)
                     Button("Clear Stream Cache") {
                         Task {
                             await StreamFileCache.shared.clear()
@@ -59,17 +59,19 @@ struct DownloadManagerView: View {
                     .disabled(cachedBytes == 0)
                 }
                 if !query.isEmpty && !hasSearchMatches {
-                    Text("No downloads match “\(query)”").foregroundStyle(.secondary)
+                    Text("No downloads match “\(query)”").foregroundStyle(DS.Palette.textSubdued)
                 } else if store.jobs.isEmpty && store.items.isEmpty && store.collections.isEmpty {
                     Text("No downloads yet. Save a track from Now Playing or a collection menu.")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(DS.Palette.textSubdued)
                 }
                 if !visibleCollections.isEmpty {
                     Section("Downloaded collections") {
                         ForEach(visibleCollections) { owner in
                             VStack(alignment: .leading) {
                                 Text(owner.title)
-                                Text(store.progress(owner) + estimate(owner)).font(.caption).foregroundStyle(.secondary)
+                                    .font(DS.Typeface.rowTitle)
+                                    .foregroundStyle(DS.Palette.textPrimary)
+                                Text(store.progress(owner) + estimate(owner)).font(DS.Typeface.caption).foregroundStyle(DS.Palette.textSubdued)
                                 HStack {
                                     Button("Refresh") { Task { if let id = owner.browseId { _ = await store.downloadCollection(browseId: id) } } }
                                     Button("Retry") { store.retryOwner(owner) }
@@ -85,9 +87,11 @@ struct DownloadManagerView: View {
                             HStack {
                                 VStack(alignment: .leading) {
                                     Text(job.title)
+                                        .font(DS.Typeface.rowTitle)
+                                        .foregroundStyle(DS.Palette.textPrimary)
                                     Text(store.activity(for: job)?.label ?? label(job.status))
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
+                                        .font(DS.Typeface.caption)
+                                        .foregroundStyle(DS.Palette.textSubdued)
                                 }
                                 Spacer()
                                 if let activity = store.activity(for: job) { DownloadProgressIndicator(activity: activity) }
@@ -119,7 +123,9 @@ struct DownloadManagerView: View {
                             HStack {
                                 VStack(alignment: .leading) {
                                     Text(item.title)
-                                    Text(item.artist).font(.caption).foregroundStyle(.secondary)
+                                        .font(DS.Typeface.rowTitle)
+                                        .foregroundStyle(DS.Palette.textPrimary)
+                                    Text(item.artist).font(DS.Typeface.caption).foregroundStyle(DS.Palette.textSubdued)
                                 }
                                 Spacer()
                                 Button(role: .destructive) {
@@ -133,7 +139,9 @@ struct DownloadManagerView: View {
                                     })
                                 } label: {
                                     Image(systemName: "trash")
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(DS.Palette.textSubdued)
+                                        .frame(minWidth: 44, minHeight: 44)
+                                        .contentShape(.rect)
                                 }
                                 .buttonStyle(.plain)
                                 .accessibilityLabel("Delete \(item.title)")
@@ -142,6 +150,9 @@ struct DownloadManagerView: View {
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .dsPageBackground()
+            .tint(DS.Palette.accent)
             .navigationTitle("Downloads")
             .searchable(text: $searchText, prompt: "Search downloads")
             .toolbar {
@@ -197,8 +208,10 @@ struct DownloadManagerView: View {
         HStack {
             VStack(alignment: .leading) {
                 Text(job.title)
-                Text(job.message ?? label(job.status)).font(.caption)
-                    .foregroundStyle(job.status == .failed ? .red : .secondary)
+                    .font(DS.Typeface.rowTitle)
+                    .foregroundStyle(DS.Palette.textPrimary)
+                Text(job.message ?? label(job.status)).font(DS.Typeface.caption)
+                    .foregroundStyle(job.status == .failed ? DS.Palette.danger : DS.Palette.textSubdued)
             }
             Spacer()
             if job.status == .failed {

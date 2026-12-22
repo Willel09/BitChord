@@ -50,8 +50,17 @@ struct LibraryView: View {
             } else {
                 LibraryLandingView(onPickFolder: { pickFolder() })
                 .navigationTitle("Library")
+                #if os(iOS)
+                .navigationBarTitleDisplayMode(.inline)
+                #endif
                 .toolbar {
                     #if os(iOS)
+                    // The page's own "Your Library" heading is the visible title;
+                    // an empty principal item keeps the bar from repeating it
+                    // while `navigationTitle` still names the page for VoiceOver.
+                    ToolbarItem(placement: .principal) {
+                        Color.clear.frame(width: 1, height: 1).accessibilityHidden(true)
+                    }
                     TopBarLeadingItems()
                     ToolbarItemGroup(placement: .topBarTrailing) {
                         // One shared pill for the action buttons — not a glass
@@ -64,7 +73,7 @@ struct LibraryView: View {
                                 Image(systemName: "clock")
                                     .scaledFont(size: 15, weight: .medium)
                                     .foregroundStyle(.primary)
-                                    .frame(width: 40, height: 34)
+                                    .frame(width: 44, height: 44)
                                     .contentShape(.rect)
                             }
                             .buttonStyle(ProfileCircleButtonStyle())
@@ -93,7 +102,7 @@ struct LibraryView: View {
                                 Image(systemName: "plus")
                                     .scaledFont(size: 15, weight: .medium)
                                     .foregroundStyle(.primary)
-                                    .frame(width: 40, height: 34)
+                                    .frame(width: 44, height: 44)
                                     .contentShape(.rect)
                             }
                             .buttonStyle(ProfileCircleButtonStyle())

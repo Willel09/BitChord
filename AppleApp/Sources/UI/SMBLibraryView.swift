@@ -34,7 +34,7 @@ struct SMBLibraryView: View {
                         Image(systemName: "plus")
                             .scaledFont(size: 15, weight: .medium)
                             .foregroundStyle(.primary)
-                            .frame(width: 34, height: 34)
+                            .frame(width: 44, height: 44)
                             .toolbarChrome(in: Circle())
                     }
                     .buttonStyle(ProfileCircleButtonStyle())
@@ -72,7 +72,7 @@ struct SMBLibraryView: View {
     @ViewBuilder
     private var content: some View {
         if store.shares.isEmpty {
-            EmptyStateView(
+            LibraryEmptyState(
                 icon: Image(.bchLibrary),
                 title: "No network shares yet",
                 subtitle: "Mount a share in Finder on a Mac, or connect to a server in the Files app, then add its folder here. BitChord reads it like any local folder — tags, covers, gapless playback and seek included.",
@@ -98,6 +98,9 @@ struct SMBLibraryView: View {
         #else
         .listStyle(.inset)
         #endif
+        .scrollContentBackground(.hidden)
+        .dsPageBackground()
+        .tint(DS.Palette.accent)
     }
 
     /// The configured shares, with the way to remove one. Removal only drops
@@ -107,25 +110,28 @@ struct SMBLibraryView: View {
             ForEach(store.shares) { share in
                 HStack(spacing: 10) {
                     Image(systemName: "server.rack")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(DS.Palette.textSubdued)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(share.name)
-                            .font(.subheadline.weight(.semibold))
+                            .font(DS.Typeface.cardTitle)
+                            .foregroundStyle(DS.Palette.textPrimary)
                             .lineLimit(1)
                         Text(share.folderPath)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .font(DS.Typeface.caption)
+                            .foregroundStyle(DS.Palette.textSubdued)
                             .lineLimit(1)
                             .truncationMode(.middle)
                     }
                     Spacer()
                     Text(share.stateLabel)
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
+                        .font(DS.Typeface.caption)
+                        .foregroundStyle(DS.Palette.textMuted)
                     Button(role: .destructive) {
                         store.removeShare(id: share.id)
                     } label: {
                         Image(systemName: "trash")
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(.rect)
                     }
                     .buttonStyle(.borderless)
                     .accessibilityLabel("Remove \(share.name)")
@@ -169,13 +175,13 @@ struct SMBLibraryView: View {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
                     Text("Scanning \(share.name)…")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(DS.Palette.textSubdued)
                 }
             }
         case .empty:
             Section {
                 Text("No audio files found on this share. If you expected a folder here, it may be somewhere else on the share.")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(DS.Palette.textSubdued)
             } header: {
                 Text(share.name)
             }
@@ -183,9 +189,9 @@ struct SMBLibraryView: View {
             Section {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(message)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(DS.Palette.textSubdued)
                     Button("Rescan") { store.rescan(share.id) }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(LibraryPillButtonStyle())
                 }
             } header: {
                 Text(share.name)
@@ -244,15 +250,16 @@ private struct SMBAlbumHeader: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            ArtworkView(url: album.coverReference, data: coverData, side: 34)
-                .clipShape(.rect(cornerRadius: 5, style: .continuous))
+            ArtworkView(url: album.coverReference, data: coverData, side: 48)
+                .clipShape(.rect(cornerRadius: DS.Metrics.artRadius, style: .continuous))
             VStack(alignment: .leading, spacing: 1) {
                 Text(album.name)
-                    .font(.subheadline.weight(.semibold))
+                    .font(DS.Typeface.cardTitle)
+                    .foregroundStyle(DS.Palette.textPrimary)
                     .lineLimit(1)
                 Text(subtitle)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(DS.Typeface.caption)
+                    .foregroundStyle(DS.Palette.textSubdued)
             }
         }
         .padding(.vertical, 3)
