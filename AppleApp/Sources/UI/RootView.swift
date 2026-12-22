@@ -1645,7 +1645,9 @@ private struct PlaybackAccessory: View {
 enum PhoneShellMetrics {
     static let pillMargin: CGFloat = 8
     /// How far above the tab bar (and the mini player) the page fades to black.
-    static let fadeHeight: CGFloat = 56
+    /// Kept short and light (35 % at the bars' top edge) so the last row
+    /// above the bars stays readable without extra scroll clearance.
+    static let fadeHeight: CGFloat = 20
 }
 
 /// Each iPhone tab page in the dark shell: the page colour behind it, the
@@ -1671,31 +1673,53 @@ private struct PhoneTabChrome: ViewModifier {
     }
 }
 
-/// Clear → black from `fadeHeight` above the bottom bars down to the screen
-/// edge. The bars' own area is the safe-area inset the page reports, so the
-/// fade tracks the bottom accessory and a minimized tab bar as they change.
+/// The fade behind the bottom bars. The bars' area (tab bar, bottom accessory,
+/// home indicator) is measured first, by a probe that alone reaches into the
+/// bottom safe area; the gradient is then drawn as that area plus a short lead
+/// above it, hung below the page's safe-area edge. So it tracks the accessory
+/// and a minimized tab bar as they change, and the readable page above the
+/// bars is touched only by the faint `fadeHeight` lead.
 private struct TabBarFade: View {
+    @State private var ownHeight: CGFloat = 0
+    @State private var reachHeight: CGFloat = 0
+
+    /// How far the bottom safe area reaches below this view's own frame.
+    private var barsInset: CGFloat { max(reachHeight - ownHeight, 0) }
+
     var body: some View {
-        GeometryReader { geo in
-            let inset = geo.safeAreaInsets.bottom
-            let fade = PhoneShellMetrics.fadeHeight
-            let total = fade + inset
-            LinearGradient(
-                stops: [
-                    .init(color: DS.Palette.canvas.opacity(0), location: 0),
-                    .init(color: DS.Palette.canvas.opacity(0.55), location: total > 0 ? fade * 0.6 / total : 0.5),
-                    .init(color: DS.Palette.canvas.opacity(0.9), location: total > 0 ? fade / total : 0.8),
-                    .init(color: DS.Palette.canvas, location: 1),
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .frame(height: total)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-        }
-        .ignoresSafeArea(.container, edges: .bottom)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
+        let fade = PhoneShellMetrics.fadeHeight
+        let total = fade + barsInset
+        Color.clear
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                if ownHeight != height { ownHeight = height }
+            }
+            .background(alignment: .top) {
+                // Measurement only: the same frame extended through the
+                // bottom safe area; the difference is the bars' height.
+                Color.clear
+                    .ignoresSafeArea(.container, edges: .bottom)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                        if reachHeight != height { reachHeight = height }
+                    }
+            }
+            .overlay(alignment: .bottom) {
+                LinearGradient(
+                    stops: [
+                        .init(color: DS.Palette.canvas.opacity(0), location: 0),
+                        .init(color: DS.Palette.canvas.opacity(0.35), location: total > 0 ? fade / total : 0.5),
+                        .init(color: DS.Palette.canvas.opacity(0.85), location: total > 0 ? (fade + barsInset * 0.5) / total : 0.8),
+                        .init(color: DS.Palette.canvas, location: 1),
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .frame(height: total)
+                // Hung below the safe-area edge: only `fade` points sit over
+                // the page, the rest is behind the bars.
+                .padding(.bottom, -barsInset)
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 
