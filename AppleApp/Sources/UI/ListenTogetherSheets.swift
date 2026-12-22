@@ -108,12 +108,18 @@ struct CreatePartySheet: View {
                         .frame(maxWidth: .infinity, minHeight: 30)
                     }
                     .buttonStyle(.borderedProminent)
+                    .foregroundStyle(DS.Palette.onAccent)
                     .controlSize(.large)
                     .clipShape(Capsule())
                     .disabled(!canCreate)
                     .accessibilityHint("Starts a new party with this nickname and size")
                 }
             }
+            #if os(iOS)
+            .scrollContentBackground(.hidden)
+            .background(DS.Palette.elevated)
+            #endif
+            .tint(DS.Palette.accent)
             .formStyle(.grouped)
             .navigationTitle("Create a party")
             // `navigationSubtitle` is iOS 26. Below that the subtitle is a section
@@ -225,12 +231,18 @@ struct JoinPartySheet: View {
                         .frame(maxWidth: .infinity, minHeight: 30)
                     }
                     .buttonStyle(.borderedProminent)
+                    .foregroundStyle(DS.Palette.onAccent)
                     .controlSize(.large)
                     .clipShape(Capsule())
                     .disabled(!canLookUp)
                     .accessibilityHint("Looks up the party with this code without joining it")
                 }
             }
+            #if os(iOS)
+            .scrollContentBackground(.hidden)
+            .background(DS.Palette.elevated)
+            #endif
+            .tint(DS.Palette.accent)
             .formStyle(.grouped)
             .navigationTitle("Join a party")
             .modifier(PartySheetSubtitle(text: PartyCopy.joinCodeHint))
@@ -370,6 +382,7 @@ struct JoinConfirmSheet: View {
                         .frame(maxWidth: .infinity, minHeight: 30)
                     }
                     .buttonStyle(.borderedProminent)
+                    .foregroundStyle(DS.Palette.onAccent)
                     .controlSize(.large)
                     .clipShape(Capsule())
                     .disabled(!canJoin)
@@ -380,6 +393,11 @@ struct JoinConfirmSheet: View {
                         .accessibilityHint("Closes this sheet without joining")
                 }
             }
+            #if os(iOS)
+            .scrollContentBackground(.hidden)
+            .background(DS.Palette.elevated)
+            #endif
+            .tint(DS.Palette.accent)
             .formStyle(.grouped)
             .navigationTitle("Join")
             .toolbar {
@@ -469,6 +487,7 @@ struct InviteSheet: View {
                                 .font(.headline)
                         }
                         .buttonStyle(.borderedProminent)
+                        .foregroundStyle(DS.Palette.onAccent)
                         .controlSize(.large)
                         .clipShape(Capsule())
                     }
@@ -490,6 +509,11 @@ struct InviteSheet: View {
                     Text(PartyCopy.inviteFooter)
                 }
             }
+            #if os(iOS)
+            .scrollContentBackground(.hidden)
+            .background(DS.Palette.elevated)
+            #endif
+            .tint(DS.Palette.accent)
             .formStyle(.grouped)
             .navigationTitle("Invite")
             .toolbar {
@@ -671,6 +695,11 @@ struct PartyServerEditor: View {
                 }
             }
         }
+        #if os(iOS)
+        .scrollContentBackground(.hidden)
+        .background(DS.Palette.elevated)
+        #endif
+        .tint(DS.Palette.accent)
         .formStyle(.grouped)
         .navigationTitle("Party server")
         .toolbar {
@@ -910,7 +939,7 @@ struct MemberAvatarStack: View {
                     Circle().fill(Color.accentColor)
                     Text("+\(extra)")
                         .scaledFont(size: faceSize * 0.34, weight: .semibold)
-                        .foregroundStyle(.white)
+                        .foregroundStyle(DS.Palette.onAccent)
                 }
                 .frame(width: faceSize, height: faceSize)
                 .overlay { Circle().strokeBorder(.background, lineWidth: 2) }

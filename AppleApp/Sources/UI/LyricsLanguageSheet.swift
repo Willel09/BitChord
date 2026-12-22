@@ -131,6 +131,11 @@ struct LyricsLanguageSheet: View {
                     }
                 }
             }
+            #if os(iOS)
+            .scrollContentBackground(.hidden)
+            .background(DS.Palette.elevated)
+            #endif
+            .tint(DS.Palette.accent)
             // The iOS-only `.navigationBarDrawer` placement is deliberately not
             // used: on macOS the field goes in the toolbar, which is where every
             // other searchable sheet in this app has it and where a Mac user looks
@@ -362,6 +367,11 @@ struct LyricsSourcesSheet: View {
                     Text("When on, a merely line-synced answer waits for a word-synced one further down the list.")
                 }
             }
+            #if os(iOS)
+            .scrollContentBackground(.hidden)
+            .background(DS.Palette.elevated)
+            #endif
+            .tint(DS.Palette.accent)
             .navigationTitle("Lyrics Sources")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
@@ -384,6 +394,7 @@ struct LyricsSourcesSheet: View {
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
+                    .foregroundStyle(DS.Palette.onAccent)
                     .padding()
                 }
             }

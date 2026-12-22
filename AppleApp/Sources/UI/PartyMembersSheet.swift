@@ -75,6 +75,11 @@ struct PartyMembersSheet: View {
                     }
                 }
             }
+            #if os(iOS)
+            .scrollContentBackground(.hidden)
+            .background(DS.Palette.elevated)
+            #endif
+            .tint(DS.Palette.accent)
             .formStyle(.grouped)
             .navigationTitle(PartyMembersSheet.title(for: party))
             #if os(macOS)

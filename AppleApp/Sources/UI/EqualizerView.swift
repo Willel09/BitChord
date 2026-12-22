@@ -155,7 +155,7 @@ struct EqualizerView: View {
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 7)
                                 .background(preset.name == presetName ? Color.accentColor : Color.secondary.opacity(0.15), in: Capsule())
-                                .foregroundStyle(preset.name == presetName ? .white : .primary)
+                                .foregroundStyle(preset.name == presetName ? DS.Palette.onAccent : .primary)
                         }
                         .buttonStyle(.plain)
                     }

@@ -103,6 +103,11 @@ struct WebDavSettingsSheet: View {
                 }
             }
         }
+        #if os(iOS)
+        .scrollContentBackground(.hidden)
+        .background(DS.Palette.elevated)
+        #endif
+        .tint(DS.Palette.accent)
         .formStyle(.grouped)
         .navigationTitle("WebDAV")
         #if os(iOS)

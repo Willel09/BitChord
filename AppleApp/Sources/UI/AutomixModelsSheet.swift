@@ -439,19 +439,19 @@ struct AutomixModelsSheet: View {
                                     .fill(
                                         LinearGradient(
                                             colors: [
-                                                Color(red: 0.98, green: 0.35, blue: 0.55),
-                                                Color(red: 0.65, green: 0.25, blue: 0.95)
+                                                DS.Palette.accent,
+                                                DS.Palette.accentPressed
                                             ],
                                             startPoint: .topLeading,
                                             endPoint: .bottomTrailing
                                         )
                                     )
                                     .frame(width: 64, height: 64)
-                                    .shadow(color: Color.purple.opacity(0.3), radius: 12, y: 6)
+                                    .shadow(color: DS.Palette.accent.opacity(0.3), radius: 12, y: 6)
 
                                 Image(systemName: "waveform.badge.sparkles")
                                     .scaledFont(size: 28, weight: .semibold)
-                                    .foregroundStyle(.white)
+                                    .foregroundStyle(DS.Palette.onAccent)
                             }
                             .padding(.top, 16)
 
@@ -488,7 +488,7 @@ struct AutomixModelsSheet: View {
                             }
                             Text("Models are downloaded once and verified via SHA-256. Manage anytime in Settings.")
                                 .font(.caption2)
-                                .foregroundStyle(.tertiary)
+                                .foregroundStyle(DS.Palette.textSubdued)
                                 .multilineTextAlignment(.center)
                         }
                         .padding(.horizontal, 20)
@@ -561,18 +561,21 @@ struct AutomixModelsSheet: View {
                     dismiss()
                 }
                 .buttonStyle(.borderedProminent)
+                .foregroundStyle(DS.Palette.onAccent)
                 .keyboardShortcut(.defaultAction)
             } else if anyBusy {
                 Button("Continue in Background") {
                     dismiss()
                 }
                 .buttonStyle(.borderedProminent)
+                .foregroundStyle(DS.Palette.onAccent)
                 .keyboardShortcut(.defaultAction)
             } else {
                 Button("Download Models") {
                     downloadAllMissing()
                 }
                 .buttonStyle(.borderedProminent)
+                .foregroundStyle(DS.Palette.onAccent)
                 .keyboardShortcut(.defaultAction)
             }
         }
@@ -589,6 +592,7 @@ struct AutomixModelsSheet: View {
                         .padding(.vertical, 4)
                 }
                 .buttonStyle(.borderedProminent)
+                .foregroundStyle(DS.Palette.onAccent)
                 .controlSize(.large)
             } else if anyBusy {
                 Button {
@@ -597,7 +601,7 @@ struct AutomixModelsSheet: View {
                     HStack(spacing: 8) {
                         ProgressView()
                             .controlSize(.small)
-                            .tint(.white)
+                            .tint(DS.Palette.onAccent)
                         Text("Downloading in Background — Done")
                             .font(.body.weight(.semibold))
                     }
@@ -605,6 +609,7 @@ struct AutomixModelsSheet: View {
                     .padding(.vertical, 4)
                 }
                 .buttonStyle(.borderedProminent)
+                .foregroundStyle(DS.Palette.onAccent)
                 .controlSize(.large)
             } else {
                 Button {
@@ -616,6 +621,7 @@ struct AutomixModelsSheet: View {
                         .padding(.vertical, 4)
                 }
                 .buttonStyle(.borderedProminent)
+                .foregroundStyle(DS.Palette.onAccent)
                 .controlSize(.large)
 
                 Button {
@@ -692,6 +698,11 @@ struct AutomixModelsPage: View {
                 Text("Beat This! (beat and downbeat detection, optionally accelerated by Core ML), open-unmix umxhq (vocal detection), and the Core ML compilation of the same Beat This! checkpoint. All are downloaded once and verified against a pinned checksum.")
             }
         }
+        #if os(iOS)
+        .scrollContentBackground(.hidden)
+        .background(DS.Palette.elevated)
+        #endif
+        .tint(DS.Palette.accent)
         .formStyle(.grouped)
         .navigationTitle("Automix Models")
         .task { await store.refresh() }

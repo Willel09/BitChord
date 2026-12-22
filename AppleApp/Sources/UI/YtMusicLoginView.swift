@@ -106,6 +106,7 @@ struct YtMusicLoginView: View {
                 }
             }
             .buttonStyle(.borderedProminent)
+            .foregroundStyle(DS.Palette.onAccent)
             .disabled(adoptingSharedSession)
 
             Button("Sign in another way") {
@@ -200,6 +201,7 @@ struct SignInCompletionStep: View {
                             Text("Review Profile on Google")
                         }
                         .buttonStyle(.borderedProminent)
+                        .foregroundStyle(DS.Palette.onAccent)
                         #if os(macOS)
                         .controlSize(.regular)
                         .keyboardShortcut(.defaultAction)
@@ -255,6 +257,7 @@ struct SignInCompletionStep: View {
                 .frame(maxWidth: fullWidth ? .infinity : nil)
         }
         .buttonStyle(.borderedProminent)
+        .foregroundStyle(DS.Palette.onAccent)
         #if os(macOS)
         .controlSize(.regular)
         .keyboardShortcut(.defaultAction)

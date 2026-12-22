@@ -190,6 +190,11 @@ struct SourceEditorSheet: View {
                         .disabled(!validConfiguration || saving)
                 }
             }
+            #if os(iOS)
+            .scrollContentBackground(.hidden)
+            .background(DS.Palette.elevated)
+            #endif
+            .tint(DS.Palette.accent)
             .formStyle(.grouped)
             .navigationTitle(isNew ? "Add an addon" : "Edit source")
             #if os(iOS)

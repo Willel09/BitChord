@@ -160,6 +160,11 @@ struct AccountProfileSheet: View {
                 }
             }
             #if os(iOS)
+            .scrollContentBackground(.hidden)
+            .background(DS.Palette.elevated)
+            #endif
+            .tint(DS.Palette.accent)
+            #if os(iOS)
             .listStyle(.insetGrouped)
             #else
             .listStyle(.inset)
@@ -285,7 +290,7 @@ struct AccountProfileSheet: View {
                 }
                 .padding(.vertical, 10)
                 .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .foregroundStyle(.white)
+                .foregroundStyle(DS.Palette.onAccent)
             }
             .buttonStyle(.plain)
         }
@@ -314,10 +319,10 @@ struct AccountProfileSheet: View {
                         if profile.isBrandAccount {
                             Text("BRAND")
                                 .scaledFont(size: 9, weight: .semibold)
-                                .foregroundStyle(.white)
+                                .foregroundStyle(DS.Palette.onAccent)
                                 .padding(.horizontal, 5)
                                 .padding(.vertical, 1.5)
-                                .background(Color.accentColor.opacity(0.85), in: Capsule())
+                                .background(DS.Palette.accent, in: Capsule())
                         }
                     }
                     if !profile.handle.isEmpty {

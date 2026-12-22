@@ -163,6 +163,11 @@ struct SongInfoSheet: View {
             }
         }
         #if os(iOS)
+        .scrollContentBackground(.hidden)
+        .background(DS.Palette.elevated)
+        #endif
+        .tint(DS.Palette.accent)
+        #if os(iOS)
         .listStyle(.insetGrouped)
         #endif
     }

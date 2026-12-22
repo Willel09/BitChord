@@ -260,6 +260,11 @@ struct SpotifyImportSheet: View {
             }
         }
         #if os(iOS)
+        .scrollContentBackground(.hidden)
+        .background(DS.Palette.elevated)
+        #endif
+        .tint(DS.Palette.accent)
+        #if os(iOS)
         .listStyle(.insetGrouped)
         #else
         .listStyle(.inset)
