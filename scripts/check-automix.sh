@@ -25,6 +25,13 @@ cargo test --lib analyzer::plan::tests::a_spent_effect_budget_keeps_the_blend ||
 # E-2: a cold ending keeps its phrase and holds the final chord at unity.
 cargo test --lib analyzer::plan::tests::pair_five_keeps_its_phrase_and_holds_the_final_chord || exit 1
 cargo test --lib analyzer::plan::tests::a_cold_ending_keeps_its_effect_inside_the_decay || exit 1
+# Fades: a fade-out is mixed out of while still audible, a fade-in gets a
+# blend long enough to arrive, and neither is mistaken for a cliff, a quiet
+# outro, a breakdown or a stepped intro.
+cargo test --lib analyzer::plan::tests::mix_out::a_ || exit 1
+cargo test --lib analyzer::plan::tests::mix_out::the_blend_spans_the_fade || exit 1
+cargo test --lib analyzer::plan::tests::edges::a_fade_in || exit 1
+cargo test --lib analyzer::plan::tests::edges::the_blend_lasts_until_a_fading_in_record_has_arrived || exit 1
 
 # B: the rendered handover. Every style is mixed through the production gain
 # curves, the arm-time prime and the real effect, and the floor is checked in

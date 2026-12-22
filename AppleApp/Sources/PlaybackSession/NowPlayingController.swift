@@ -355,11 +355,33 @@ final class NowPlayingController {
             return
         }
 #endif
-        var info = MPNowPlayingInfoCenter.default().nowPlayingInfo ?? [:]
+        let center = MPNowPlayingInfoCenter.default()
+        var info = center.nowPlayingInfo ?? [:]
+        let now = ProcessInfo.processInfo.systemUptime
+        let rate = (info[MPNowPlayingInfoPropertyPlaybackRate] as? NSNumber)?.doubleValue ?? 0
+        // The system runs the published clock forward at the published rate on
+        // its own. This is called on every 0.25 s position tick, and each
+        // write ships the whole dictionary, artwork included, to mediaremoted —
+        // so it is written only when the clock the system shows has drifted,
+        // and at least every few seconds. A value or rate written by anyone
+        // else since (a seek, a rate change, a new track) forces the write.
+        if let last = lastElapsedPush,
+           let published = (info[MPNowPlayingInfoPropertyElapsedPlaybackTime] as? NSNumber)?.doubleValue,
+           published == last.position, rate == last.rate, now - last.at < Self.elapsedRefreshInterval,
+           abs(last.position + (now - last.at) * rate - position) < Self.elapsedDriftTolerance {
+            return
+        }
         info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = position
         info[MPNowPlayingInfoPropertyMediaType] = MPNowPlayingInfoMediaType.audio.rawValue
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+        center.nowPlayingInfo = info
+        lastElapsedPush = (position, now, rate)
     }
+
+    /// The last elapsed time `update(position:)` published, with when and at
+    /// which rate, so a tick that matches the system's own projection is skipped.
+    private var lastElapsedPush: (position: Double, at: TimeInterval, rate: Double)?
+    private static let elapsedDriftTolerance = 0.3
+    private static let elapsedRefreshInterval: TimeInterval = 5
 
     func updateRate(_ rate: Double, position: Double? = nil) {
 #if os(iOS)

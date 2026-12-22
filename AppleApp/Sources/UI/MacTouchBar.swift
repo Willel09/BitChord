@@ -4,11 +4,86 @@ import Observation
 
 /// Touch Bar for the Mac: now playing, transport, scrubber, like and volume.
 ///
-/// One `NSTouchBar` owned here and set on `NSApp.touchBar`, so every window
-/// that doesn't provide its own bar (a focused text field does) shows it.
-/// State follows `PlaybackController` through Observation; the position, which
-/// changes every tick, is polled twice a second instead. Macs without a Touch
-/// Bar never ask for the bar, so nothing here runs a UI path for them.
+/// One `NSTouchBar` owned here, set on `NSApp.touchBar` and on each main-capable
+/// window. State follows `PlaybackController` through
+/// Observation; the position and the synced lyric line, which change with the
+/// clock, are polled at 4 Hz only while playing and while the bar is visible.
+/// The label shows the current synced lyric line (the same `PreparedLyrics`
+/// timeline the Now Playing lyric strip uses), else "Title — Artist". Macs
+/// without a Touch Bar never ask for the bar, so nothing here runs a UI path.
+/// A one-line label that clips to its width and, when the text is longer,
+/// glides back and forth so the whole line can be read.
+private final class MarqueeLabel: NSView {
+    private let label = NSTextField(labelWithString: "")
+
+    init() {
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.masksToBounds = true
+        label.font = .systemFont(ofSize: 13, weight: .semibold)
+        label.textColor = .white
+        label.lineBreakMode = .byClipping
+        label.maximumNumberOfLines = 1
+        label.wantsLayer = true
+        addSubview(label)
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: 30) }
+    private var marqueeKey: String?
+    private var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+
+    func set(_ text: String, dimmed: Bool) {
+        label.textColor = NSColor.white.withAlphaComponent(dimmed ? 0.7 : 1)
+        guard text != label.stringValue else { return }
+        if !reduceMotion {
+            let fade = CATransition()
+            fade.type = .fade
+            fade.duration = 0.18
+            label.layer?.add(fade, forKey: "fade")
+        }
+        label.stringValue = text
+        needsLayout = true
+    }
+
+    /// Re-run layout when the Reduce Motion setting flips.
+    func motionPreferenceChanged() {
+        marqueeKey = nil
+        needsLayout = true
+    }
+
+    override func layout() {
+        super.layout()
+        if reduceMotion {
+            // Truncated text instead of a moving line.
+            label.lineBreakMode = .byTruncatingTail
+            label.layer?.removeAnimation(forKey: "marquee")
+            marqueeKey = nil
+            let h = label.intrinsicContentSize.height
+            label.frame = NSRect(x: 0, y: (bounds.height - h) / 2, width: bounds.width, height: h)
+            return
+        }
+        label.lineBreakMode = .byClipping
+        let size = label.intrinsicContentSize
+        label.frame = NSRect(x: 0, y: (bounds.height - size.height) / 2, width: size.width, height: size.height)
+        let overflow = size.width - bounds.width
+        // The animation only restarts when the text or the overflow changes.
+        let key = "\(label.stringValue)|\(Int(overflow.rounded()))"
+        guard key != marqueeKey else { return }
+        marqueeKey = key
+        label.layer?.removeAnimation(forKey: "marquee")
+        guard overflow > 1, bounds.width > 0 else { return }
+        let anim = CAKeyframeAnimation(keyPath: "transform.translation.x")
+        anim.values = [0, 0, -overflow, -overflow, 0]
+        anim.keyTimes = [0, 0.15, 0.5, 0.65, 1]
+        anim.duration = 2 * overflow / 28 + 3
+        anim.repeatCount = .infinity
+        anim.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        label.layer?.add(anim, forKey: "marquee")
+    }
+}
+
 @MainActor
 final class MacTouchBarController: NSObject, NSTouchBarDelegate {
     static let shared = MacTouchBarController()
@@ -32,10 +107,22 @@ final class MacTouchBarController: NSObject, NSTouchBarDelegate {
     private var timer: Timer?
 
     private let artView = NSImageView()
-    private let titleLabel = NSTextField(labelWithString: "BitChord")
+    private let titleLabel = MarqueeLabel()
     private let scrubber = NSSliderTouchBarItem(identifier: MacTouchBarController.scrubberID)
     private let volumeSlider = NSSliderTouchBarItem(identifier: MacTouchBarController.volumeSliderID)
     private var buttons: [ID: NSButtonTouchBarItem] = [:]
+    /// One item per identifier: the customisation palette asks the delegate
+    /// again, and a second item would steal the shared views from the first.
+    private var items: [ID: NSTouchBarItem] = [:]
+    private var buttonLook: [ID: String] = [:]
+    private let lyricCache = LyricsDocumentCache()
+    private var lyricOffsetMs: Int32 = 0
+    private var seekHold: (target: Double, until: Date)?
+    private var observers: [NSObjectProtocol] = []
+    private var visibilityObservation: NSKeyValueObservation?
+    private var volumeDragging = false
+    private var volumeIdle: Task<Void, Never>?
+    private var barVisible: Bool { bar?.isVisible == true }
     private var volumePopover: NSPopoverTouchBarItem?
 
     private var artKey: String?
@@ -62,6 +149,14 @@ final class MacTouchBarController: NSObject, NSTouchBarDelegate {
         bar.customizationAllowedItemIdentifiers = ids + [.flexibleSpace, .fixedSpaceSmall]
         self.bar = bar
         NSApplication.shared.touchBar = bar
+        watchWindows()
+        visibilityObservation = bar.observe(\.isVisible, options: [.new]) { [weak self] _, _ in
+            Task { @MainActor in
+                guard let self else { return }
+                // Catch up on everything that changed while hidden.
+                self.refreshState()
+            }
+        }
 
         refreshState()
         observe()
@@ -70,7 +165,9 @@ final class MacTouchBarController: NSObject, NSTouchBarDelegate {
     // MARK: Items
 
     func touchBar(_ touchBar: NSTouchBar, makeItemForIdentifier identifier: NSTouchBarItem.Identifier) -> NSTouchBarItem? {
+        if let cached = items[identifier] { return cached }
         let item = makeStaticItem(identifier)
+        items[identifier] = item
         // Items are created lazily (the popover's slider only when opened), so
         // each starts from the current state rather than waiting for a change.
         if item != nil { refreshState() }
@@ -88,11 +185,16 @@ final class MacTouchBarController: NSObject, NSTouchBarDelegate {
             artView.translatesAutoresizingMaskIntoConstraints = false
             artView.widthAnchor.constraint(equalToConstant: 30).isActive = true
             artView.heightAnchor.constraint(equalToConstant: 30).isActive = true
-            titleLabel.font = .systemFont(ofSize: 12, weight: .semibold)
-            titleLabel.textColor = .white
-            titleLabel.lineBreakMode = .byTruncatingTail
+            artView.setContentCompressionResistancePriority(.required, for: .horizontal)
+            // The text takes the free width: a preferred width it may give up
+            // under pressure, so the lower-priority items collapse first.
             titleLabel.translatesAutoresizingMaskIntoConstraints = false
-            titleLabel.widthAnchor.constraint(lessThanOrEqualToConstant: 170).isActive = true
+            let preferred = titleLabel.widthAnchor.constraint(equalToConstant: 250)
+            preferred.priority = NSLayoutConstraint.Priority(750)
+            preferred.isActive = true
+            titleLabel.widthAnchor.constraint(greaterThanOrEqualToConstant: 80).isActive = true
+            titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            titleLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
             let stack = NSStackView(views: [artView, titleLabel])
             stack.orientation = .horizontal
             stack.spacing = 8
@@ -115,6 +217,7 @@ final class MacTouchBarController: NSObject, NSTouchBarDelegate {
                 openButton.topAnchor.constraint(equalTo: container.topAnchor),
                 openButton.bottomAnchor.constraint(equalTo: container.bottomAnchor),
             ])
+            item.visibilityPriority = .high
             item.view = container
             item.customizationLabel = "Now Playing"
             updateOpenLabel()
@@ -133,6 +236,8 @@ final class MacTouchBarController: NSObject, NSTouchBarDelegate {
             scrubber.target = self
             scrubber.action = #selector(scrubbed)
             scrubber.customizationLabel = "Scrubber"
+            scrubber.maximumSliderWidth = 200
+            scrubber.visibilityPriority = .normal
             scrubber.slider.setAccessibilityLabel("Playback position")
             return scrubber
         case Self.volumeSliderID:
@@ -153,6 +258,7 @@ final class MacTouchBarController: NSObject, NSTouchBarDelegate {
             item.popoverTouchBar = popBar
             item.showsCloseButton = true
             item.customizationLabel = "Volume"
+            item.visibilityPriority = .low
             volumePopover = item
             return item
         default:
@@ -165,6 +271,7 @@ final class MacTouchBarController: NSObject, NSTouchBarDelegate {
         let item = NSButtonTouchBarItem(identifier: id, image: image, target: self, action: action)
         item.customizationLabel = label
         item.view?.setAccessibilityLabel(label)
+        item.visibilityPriority = (id == Self.likeID) ? .low : (id == Self.playPauseID ? .high : .normal)
         buttons[id] = item
         return item
     }
@@ -182,7 +289,27 @@ final class MacTouchBarController: NSObject, NSTouchBarDelegate {
     }
 
     @objc private func volumeChanged() {
+        // Hold external sync off for the length of the drag; touch events say
+        // when it ends, an idle timeout covers a mouse (customisation).
+        volumeDragging = true
+        volumeIdle?.cancel()
+        let released = NSApp.currentEvent.map { $0.type == .directTouch && $0.touches(matching: .touching, in: nil).isEmpty } ?? false
         controller?.volume = volumeSlider.slider.doubleValue
+        if released {
+            endVolumeDrag()
+        } else {
+            volumeIdle = Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                guard !Task.isCancelled else { return }
+                self?.endVolumeDrag()
+            }
+        }
+    }
+
+    private func endVolumeDrag() {
+        volumeIdle?.cancel()
+        volumeDragging = false
+        if let c = controller { volumeSlider.slider.doubleValue = c.volume }
     }
 
     /// The slider fires continuously while a finger is down. Touch events say
@@ -226,13 +353,18 @@ final class MacTouchBarController: NSObject, NSTouchBarDelegate {
         let sameTrack = scrubTrackID != nil && scrubTrackID == controller?.current?.id
         scrubbing = false
         scrubTrackID = nil
-        if sameTrack, isSeekable { controller?.seek(to: target) }
+        if sameTrack, isSeekable {
+            controller?.seek(to: target)
+            // The controller's position lags the engine; keep the thumb where
+            // the finger left it until playback catches up.
+            seekHold = (target, Date().addingTimeInterval(1.5))
+        }
         refreshPosition()
     }
 
     private var isSeekable: Bool {
         guard let c = controller, let cur = c.current else { return false }
-        let live = c.dolbyRenderer != nil && c.nerd?.codec == "Live HLS"
+        let live = c.dolbyRenderer != nil && c.streamFormat?.codec == "Live HLS"
         return c.duration > 0 && c.engineLoadedId == cur.id && !live
     }
 
@@ -248,6 +380,8 @@ final class MacTouchBarController: NSObject, NSTouchBarDelegate {
             _ = controller?.isLiked
             _ = controller?.volume
             _ = controller?.engineLoadedId
+            _ = controller?.displayedLyrics
+            _ = controller?.lyricsLoading
             _ = controller?.duration
             // Position is polled while playing; while paused, observe it so an
             // outside seek still moves the thumb.
@@ -262,6 +396,9 @@ final class MacTouchBarController: NSObject, NSTouchBarDelegate {
 
     private func tint(_ id: ID, symbol: String, color: NSColor, enabled: Bool) {
         guard let item = buttons[id] else { return }
+        let look = "\(symbol)|\(color.hashValue)|\(enabled)"
+        guard buttonLook[id] != look else { return }
+        buttonLook[id] = look
         let config = NSImage.SymbolConfiguration(paletteColors: [color])
         item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: item.customizationLabel)?
             .withSymbolConfiguration(config)
@@ -271,14 +408,13 @@ final class MacTouchBarController: NSObject, NSTouchBarDelegate {
     private func refreshState() {
         guard let c = controller else { return }
         let hasTrack = c.current != nil
-        if let cur = c.current {
-            titleLabel.stringValue = cur.artist.isEmpty ? cur.title : "\(cur.title) — \(cur.artist)"
-        } else {
-            titleLabel.stringValue = "BitChord"
-        }
         updateOpenLabel()
         loadArtwork(c.current)
-        updatePolling(playing: c.isPlaying || c.isBuffering)
+        updatePolling()
+        if barVisible {
+            lyricOffsetMs = LyricsOffsetBridge.offsetMs()
+            refreshLabel()
+        }
         tint(Self.previousID, symbol: "backward.fill", color: .white, enabled: c.canPlayPrevious)
         tint(Self.nextID, symbol: "forward.fill", color: .white, enabled: c.canPlayNext)
         tint(Self.playPauseID, symbol: (c.isPlaying || c.isBuffering) ? "pause.fill" : "play.fill",
@@ -286,24 +422,66 @@ final class MacTouchBarController: NSObject, NSTouchBarDelegate {
         let liked = c.isLiked
         tint(Self.likeID, symbol: liked ? "heart.fill" : "heart",
              color: liked ? Self.green : .white, enabled: c.current?.videoId != nil)
-        volumeSlider.slider.doubleValue = c.volume
-        refreshPosition()
+        // Not during a drag on the volume slider, or it fights the finger.
+        if !volumeDragging,
+           abs(volumeSlider.slider.doubleValue - c.volume) > 0.004 {
+            volumeSlider.slider.doubleValue = c.volume
+        }
+        if barVisible { refreshPosition() }
+    }
+
+    /// The synced lyric line being sung now, else "Title — Artist".
+    private func refreshLabel() {
+        guard let c = controller else { return }
+        var text: String?
+        let lines = c.displayedLyrics
+        if c.current != nil, !lines.isEmpty {
+            let doc = lyricCache.document(for: lines)
+            if doc.synced {
+                let ms = max(0, Int64(c.livePosition(at: Date()) * 1000) - Int64(lyricOffsetMs))
+                let focus = doc.timeline.focus(at: ms, document: nil)
+                if focus.gap == nil, let i = focus.active.first, doc.rows.indices.contains(i),
+                   !doc.rows[i].isGap, doc.rows[i].leadText != "♪" {
+                    text = doc.rows[i].leadText
+                }
+            }
+        }
+        if let text {
+            titleLabel.set(text, dimmed: false)
+        } else if let cur = c.current {
+            titleLabel.set(cur.artist.isEmpty ? cur.title : "\(cur.title) — \(cur.artist)", dimmed: true)
+        } else {
+            titleLabel.set("BitChord", dimmed: true)
+        }
     }
 
     private func updateOpenLabel() {
-        openButton.setAccessibilityLabel("Now Playing: \(titleLabel.stringValue). Open player")
+        let text: String
+        if let cur = controller?.current {
+            text = cur.artist.isEmpty
+                ? String(localized: "Now Playing: \(cur.title). Open player")
+                : String(localized: "Now Playing: \(cur.title) by \(cur.artist). Open player")
+        } else {
+            text = String(localized: "Nothing playing")
+        }
+        openButton.setAccessibilityLabel(text)
     }
 
-    /// The 0.5 s poll exists only while something is playing.
-    private func updatePolling(playing: Bool) {
-        if playing {
+    /// The 4 Hz poll (position and lyric line) runs only while something is
+    /// playing and the bar is on screen; visibility changes start and stop it.
+    private func updatePolling() {
+        let playing = controller.map { $0.isPlaying || $0.isBuffering } ?? false
+        if playing && barVisible {
             guard timer == nil else { return }
-            timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+            let t = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated {
-                    guard let self, self.bar?.isVisible != false else { return }
-                    self.refreshPosition()
+                    self?.refreshPosition()
+                    self?.refreshLabel()
                 }
             }
+            // Common modes: a finger on the bar must not stall the ticks.
+            RunLoop.main.add(t, forMode: .common)
+            timer = t
         } else {
             timer?.invalidate()
             timer = nil
@@ -313,9 +491,46 @@ final class MacTouchBarController: NSObject, NSTouchBarDelegate {
     private func refreshPosition() {
         guard let c = controller, !scrubbing else { return }
         let dur = max(c.duration, 0)
-        scrubber.slider.maxValue = max(dur, 1)
-        scrubber.slider.doubleValue = min(max(c.position, 0), max(dur, 1))
-        scrubber.slider.isEnabled = isSeekable
+        var pos = c.livePosition(at: Date())
+        if let hold = seekHold {
+            if Date() < hold.until, abs(pos - hold.target) > 1.5 { pos = hold.target } else { seekHold = nil }
+        }
+        let max_ = max(dur, 1)
+        if scrubber.slider.maxValue != max_ { scrubber.slider.maxValue = max_ }
+        let value = min(max(pos, 0), max_)
+        if abs(scrubber.slider.doubleValue - value) > 0.01 { scrubber.slider.doubleValue = value }
+        let seekable = isSeekable
+        if scrubber.slider.isEnabled != seekable { scrubber.slider.isEnabled = seekable }
+    }
+
+    // MARK: Windows and text editing
+
+    /// `NSApp.touchBar` is only a fallback: also put the bar on each normal
+    /// window. Text fields keep the system's own editing bar while typing.
+    private func watchWindows() {
+        let nc = NotificationCenter.default
+        let attach: (Notification) -> Void = { [weak self] note in
+            MainActor.assumeIsolated {
+                guard let self, let bar = self.bar, let window = note.object as? NSWindow,
+                      window.canBecomeMain, window.touchBar !== bar else { return }
+                window.touchBar = bar
+            }
+        }
+        observers.append(nc.addObserver(forName: NSWindow.didBecomeKeyNotification, object: nil, queue: .main, using: attach))
+        observers.append(nc.addObserver(forName: NSWindow.didBecomeMainNotification, object: nil, queue: .main, using: attach))
+        observers.append(nc.addObserver(forName: .lyricsOffsetChanged, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.lyricOffsetMs = LyricsOffsetBridge.offsetMs()
+                if self.barVisible { self.refreshLabel() }
+            }
+        })
+        observers.append(NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.titleLabel.motionPreferenceChanged() }
+        })
+        for window in NSApp.windows where window.canBecomeMain { window.touchBar = bar }
     }
 
     private func loadArtwork(_ entry: QueueEntry?) {

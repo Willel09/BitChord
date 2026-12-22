@@ -32,6 +32,8 @@ struct CanvasPlayer: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var visible = false
+    /// The Mac window can be fully covered while the scene stays active.
+    @State private var windowVisible = true
     @State private var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
     @State private var layers: [CanvasLayerState] = []
 
@@ -63,7 +65,7 @@ struct CanvasPlayer: View {
         return CanvasSlot(url: url, fallback: fallbackURL, token: identityToken)
     }
 
-    private var active: Bool { visible && scenePhase == .active && isPlaying }
+    private var active: Bool { visible && windowVisible && scenePhase == .active && isPlaying }
 
     var body: some View {
         ZStack {
@@ -82,6 +84,9 @@ struct CanvasPlayer: View {
             layers = []
         }
         .onChange(of: desired) { reconcile() }
+        // A covered or minimized window pauses the decoder like a background
+        // scene does; it resumes when any of the window shows again.
+        .onWindowVisibilityChange { windowVisible = $0 }
         .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)) { _ in
             lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
         }

@@ -146,52 +146,7 @@ struct ToolbarSearchSourceSwitcher: View {
     }
 }
 
-#if os(macOS)
-/// The Mac titlebar's search field, placed as a first-class `ToolbarItem` so
-/// SwiftUI owns the exact trailing order: search pill, YouTube/Addons switcher,
-/// account and Downloads.
-///
-/// Relying on `.searchable(placement: .toolbar)` puts the field in a separate
-/// `com.apple.SwiftUI.search` toolbar slot at the far right after every
-/// `primaryAction` item, and mutating `NSToolbar` behind SwiftUI's back to
-/// reorder it caused SwiftUI to reconcile the toolbar on every view update and
-/// flicker the controls.
-private struct MacToolbarSearchField: View {
-    @Binding var text: String
-    var focused: FocusState<Bool>.Binding
-    var onSubmit: () -> Void
-
-    var body: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(.secondary)
-            TextField("Search", text: $text)
-                .textFieldStyle(.plain)
-                .font(.system(size: 13))
-                .focused(focused)
-                .onSubmit(onSubmit)
-            if !text.isEmpty {
-                Button {
-                    text = ""
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Clear search")
-            }
-        }
-        .padding(.horizontal, 10)
-        .frame(width: 240, height: 28)
-        .contentShape(.rect)
-        .onTapGesture {
-            focused.wrappedValue = true
-        }
-    }
-}
-#else
+#if os(iOS)
 /// The iPad top bar's search control, placed as a first-class `ToolbarItem`
 /// just ahead of the YouTube / Library / Addons switcher.
 ///
@@ -326,6 +281,11 @@ struct SearchView: View {
     /// Settings is a scene on the Mac, not an in-app cover.
     @Environment(\.openSettings) private var openSettings
     @Environment(\.openWindow) private var openWindow
+    #if os(macOS)
+    /// The main window's top-bar field, which this page mirrors; nil in a
+    /// browse window, whose Search has a field of its own.
+    @Environment(\.macWindowSearch) private var windowSearch
+    #endif
     #endif
     @State private var query = ""
     private let initialQuery: String?
@@ -557,7 +517,11 @@ struct SearchView: View {
                 // Bound to the counter rather than a flag so a second tap while
                 // the first is still being handled is still a tap.
                 .onChange(of: appModel.searchFocusTrigger) { _, _ in
+                    // The Mac's main window answers this for its own field
+                    // (RootView); a browse window must not take it.
+                    #if os(iOS)
                     focusTheField()
+                    #endif
                 }
                 .onChange(of: scope) { _, _ in
                     guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
@@ -590,11 +554,22 @@ struct SearchView: View {
                         resetToHistory()
                     }
                 }
+                #if os(iOS)
+                // On the Mac the main window consumes these for its top bar's
+                // field (RootView), so a browse window cannot swallow one.
                 .onChange(of: appModel.focusSearch) { _, focus in
                     guard focus else { return }
                     focusTheField()
                     appModel.focusSearch = false
                 }
+                #else
+                .modifier(WindowSearchSync(
+                    search: windowSearch,
+                    query: $query,
+                    source: $searchSource,
+                    onSubmit: { Task { await performSearch() } }
+                ))
+                #endif
                 .onChange(of: appModel.pendingSearchQuery) { _, pending in
                     guard let pending, !pending.isEmpty else { return }
                     query = pending
@@ -773,21 +748,42 @@ struct SearchView: View {
                     .help("Open these search results in a new window")
                 }
             }
-            // Music's titlebar order: search pill first, then the YouTube/Addons
-            // tab switcher, and lastly the window's Profile and Downloads buttons.
-            ToolbarItem(id: MacToolbarItemID.searchField, placement: .primaryAction) {
-                MacToolbarSearchField(text: $query, focused: $searchFieldFocused) {
-                    Task {
-                        await performSearch()
-                        searchFieldFocused = false
+            // A browse window's own top bar: the search capsule and its
+            // source. The main window's bar and field are the window's own
+            // (RootView), live on every page.
+            if windowSearch == nil {
+                if #available(macOS 26.0, *) {
+                    ToolbarItem(id: MacToolbarItemID.searchField, placement: .principal) { macTopBar }
+                        .sharedBackgroundVisibility(.hidden)
+                    ToolbarItem(id: MacToolbarItemID.searchSource, placement: .principal) {
+                        MacSearchSourceMenu(source: $searchSource)
+                    }
+                    .sharedBackgroundVisibility(.hidden)
+                } else {
+                    ToolbarItem(id: MacToolbarItemID.searchField, placement: .principal) { macTopBar }
+                    ToolbarItem(id: MacToolbarItemID.searchSource, placement: .principal) {
+                        MacSearchSourceMenu(source: $searchSource)
                     }
                 }
             }
-            ToolbarItem(id: MacToolbarItemID.searchSource, placement: .primaryAction) {
-                ToolbarSearchSourceSwitcher(selection: $searchSource)
-            }
             if hostsWindowControls {
                 MacWindowControls()
+            }
+        }
+    }
+
+    private var macTopBar: some View {
+        MacTopBar(
+            current: .search,
+            showsDestinations: false,
+            isSearchFocused: searchFieldFocused,
+            onActivate: { searchFieldFocused = true }
+        ) {
+            MacTopBarSearchField(text: $query, focused: $searchFieldFocused) {
+                Task {
+                    await performSearch()
+                    searchFieldFocused = false
+                }
             }
         }
     }
@@ -2182,3 +2178,37 @@ private struct LibraryPartialFailureRow: View {
         .accessibilityElement(children: .contain)
     }
 }
+
+#if os(macOS)
+/// Keeps the Search page's own query and source in step with the main
+/// window's top-bar field, both ways, and answers its Return. A no-op in a
+/// browse window (`search` nil).
+private struct WindowSearchSync: ViewModifier {
+    let search: MacWindowSearch?
+    @Binding var query: String
+    @Binding var source: SearchView.SearchSource
+    let onSubmit: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear {
+                guard let search else { return }
+                if query != search.query { query = search.query }
+                if source != search.source { source = search.source }
+            }
+            .onChange(of: search?.query) { _, text in
+                if let text, text != query { query = text }
+            }
+            .onChange(of: search?.source) { _, picked in
+                if let picked, picked != source { source = picked }
+            }
+            .onChange(of: search?.submitGeneration) { _, _ in onSubmit() }
+            .onChange(of: query) { _, text in
+                if let search, search.query != text { search.query = text }
+            }
+            .onChange(of: source) { _, picked in
+                if let search, search.source != picked { search.source = picked }
+            }
+    }
+}
+#endif

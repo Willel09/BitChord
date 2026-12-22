@@ -106,14 +106,40 @@ extension NowPlayingView {
     }
 
     private var lyricStripButton: some View {
-        Button {
+        // Its own view: the strip's label and direction follow the line at
+        // the playhead, and reading the playhead here re-ran the whole player
+        // body on every 0.25 s position tick.
+        LyricStripButton(clock: lyricsClock, offsetMs: lyricsOffsetMs) {
             Haptics.play(.expand)
             pane = pane == .lyrics ? .main : .lyrics
-        } label: {
+        }
+    }
+
+    func revealLyricsControls() {
+        lyricsControlsOpen = true
+        lyricsControlActivity += 1
+    }
+
+    func hideLyricsControls() {
+        lyricsControlsOpen = false
+    }
+}
+
+/// The one-line lyric preview above the scrubber, as a button into the lyrics.
+/// Reads the playhead itself (for the accessibility label and the line's
+/// direction) so only this strip re-renders as the position moves.
+private struct LyricStripButton: View {
+    @Environment(PlaybackController.self) private var controller
+    let clock: LyricsClock
+    let offsetMs: Int32
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
             LyricStripView(
                 lines: controller.displayedLyrics,
-                clock: lyricsClock,
-                offsetMs: lyricsOffsetMs,
+                clock: clock,
+                offsetMs: offsetMs,
                 loading: controller.lyricsLoading,
                 unavailable: controller.lyricsUnavailable,
                 hasTrack: controller.current != nil
@@ -144,7 +170,7 @@ extension NowPlayingView {
         CurrentLyricLine.line(
             in: controller.displayedLyrics,
             at: controller.position,
-            offsetMs: lyricsOffsetMs
+            offsetMs: offsetMs
         )
     }
 
@@ -162,14 +188,5 @@ extension NowPlayingView {
                 (0x1EE00...0x1EEFF).contains(value)
         }
         return false
-    }
-
-    func revealLyricsControls() {
-        lyricsControlsOpen = true
-        lyricsControlActivity += 1
-    }
-
-    func hideLyricsControls() {
-        lyricsControlsOpen = false
     }
 }
