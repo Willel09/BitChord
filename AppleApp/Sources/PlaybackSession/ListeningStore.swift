@@ -99,7 +99,8 @@ final class ListeningStore {
     /// model is in memory regardless, so the exposure is at most this much
     /// listening time if the app is killed outright.
     private let persistInterval: TimeInterval = 2
-    private var pendingPersist: (month: StoredBucket, bucket: Bucket)?
+    /// Something changed since the last write began.
+    private var persistDirty = false
     private var persistRunning = false
     private var lastPersistAt = Date.distantPast
     /// Filled by Replay after `ArtistFacts.warmup` so genre ranking is MainActor-cheap.
@@ -290,32 +291,43 @@ final class ListeningStore {
         #if DEBUG
         if Self.persistenceDisabled { return }
         #endif
-        pendingPersist = (open.snapshot(), bucket)
+        persistDirty = true
         schedulePersist()
     }
 
     /// Starts a writer unless one is already running or the interval has not
-    /// elapsed. The snapshot taken in `persist` is always the newest, so a
-    /// burst of samples collapses into one write of the final state — and the
-    /// write that lands while another is queued replaces it instead of queueing
-    /// behind it.
+    /// elapsed. The snapshot is taken when the write starts, so it is always
+    /// the newest and a burst of samples collapses into one write of the final
+    /// state. Taking it here instead of in `persist` matters: `persist` runs on
+    /// every 0.25 s playback sample, and a snapshot copies the open month's
+    /// tracks, artists and albums into fresh arrays — work the next sample
+    /// threw away, since only one write per interval lands.
     private func schedulePersist() {
-        guard !persistRunning, let snapshot = pendingPersist else { return }
-        pendingPersist = nil
+        guard !persistRunning, persistDirty else { return }
         persistRunning = true
         let wait = max(0, persistInterval - Date().timeIntervalSince(lastPersistAt))
-        persistQueue.asyncAfter(deadline: .now() + wait) { [weak self] in
+        let start: () -> Void = { [weak self] in
             guard let self else { return }
-            self.writeMonth(snapshot.month)
-            if let data = try? JSONEncoder().encode(snapshot.bucket) {
-                UserDefaults.standard.set(data, forKey: self.v1Key)
+            self.persistDirty = false
+            let snapshot = (month: self.open.snapshot(), bucket: self.bucket)
+            self.persistQueue.async { [weak self] in
+                guard let self else { return }
+                self.writeMonth(snapshot.month)
+                if let data = try? JSONEncoder().encode(snapshot.bucket) {
+                    UserDefaults.standard.set(data, forKey: self.v1Key)
+                }
+                DispatchQueue.main.async {
+                    self.lastPersistAt = Date()
+                    self.persistRunning = false
+                    // Anything recorded while this ran still has to land.
+                    self.schedulePersist()
+                }
             }
-            DispatchQueue.main.async {
-                self.lastPersistAt = Date()
-                self.persistRunning = false
-                // Anything recorded while this ran still has to land.
-                self.schedulePersist()
-            }
+        }
+        if wait > 0 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + wait, execute: start)
+        } else {
+            start()
         }
     }
 

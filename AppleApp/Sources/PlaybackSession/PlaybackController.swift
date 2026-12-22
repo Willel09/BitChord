@@ -387,7 +387,29 @@ final class PlaybackController {
     var _bestPartHeardIds: Set<String> = []
     @ObservationIgnored var bestPartFetchTask: Task<Void, Never>? = nil
     @ObservationIgnored var bestPartFetchGeneration: UInt64 = 0
-    var nerd: NerdStatsRec?
+    var nerd: NerdStatsRec? {
+        didSet {
+            let format = nerd.map(StreamFormat.init)
+            if format != streamFormat { streamFormat = format }
+        }
+    }
+    /// The stream's format fields of `nerd`, which change once per load. The
+    /// player's badge reads these: `nerd` also carries the live limiter
+    /// reduction, which moves on most position ticks and re-ran every view
+    /// that read it.
+    private(set) var streamFormat: StreamFormat?
+    struct StreamFormat: Equatable {
+        var codec: String
+        var kbps: UInt32
+        var bitDepth: UInt32
+        var sampleRate: UInt32
+        init(_ stats: NerdStatsRec) {
+            codec = stats.codec
+            kbps = stats.kbps
+            bitDepth = stats.bitDepth
+            sampleRate = stats.sampleRate
+        }
+    }
     /// True while a lossless/module lookup is still running for the playing track
     /// (upstream `NerdStats.racingLossless`).
     var racingLossless = false
@@ -873,6 +895,9 @@ final class PlaybackController {
                 }
             }
         }
+        // Lets the system coalesce this wakeup with others; the tick reads
+        // the engine clock, so a few ms of slack shows nowhere.
+        positionTimer?.tolerance = 0.03
     }
 
     /// A running output can survive in the background while iOS temporarily

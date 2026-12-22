@@ -10,11 +10,20 @@ final class LoadingMonitor: @unchecked Sendable {
     private let timer: DispatchSourceTimer
     private init() {
         timer = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "app.bitchord.BitChord.loading-monitor", qos: .utility))
-        timer.schedule(deadline: .now() + 1, repeating: 1)
+        timer.schedule(deadline: .now() + 1, repeating: 1, leeway: .milliseconds(100))
         timer.setEventHandler { [weak self] in self?.sample() }
         timer.resume()
     }
-    func setActive(_ value: Bool) { lock.lock(); active = value; lock.unlock() }
+    /// Inactive, the timer is suspended rather than left firing into the
+    /// `active` check: a once-a-second wakeup for nothing.
+    func setActive(_ value: Bool) {
+        lock.lock()
+        let changed = active != value
+        active = value
+        lock.unlock()
+        guard changed else { return }
+        if value { timer.resume() } else { timer.suspend() }
+    }
     private func sample() {
         lock.lock()
         guard active, !outstanding else { lock.unlock(); return }

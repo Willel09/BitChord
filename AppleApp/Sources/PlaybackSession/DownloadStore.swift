@@ -148,6 +148,7 @@ final class DownloadStore {
                 self.timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
                     Task { @MainActor in self?.pump(); self?.prune() }
                 }
+                self.timer?.tolerance = 0.5
                 self.pump()
             }
             return
@@ -172,6 +173,7 @@ final class DownloadStore {
             timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
                 Task { @MainActor in self?.pump(); self?.prune() }
             }
+            timer?.tolerance = 0.5
             pump()
         }
     }
