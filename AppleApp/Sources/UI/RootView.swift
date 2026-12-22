@@ -36,6 +36,7 @@ struct RootView: View {
     @State private var homeScroll = ScrollPosition()
     /// The listener's own playlists, listed in the sidebar as Music lists them.
     @State private var macPlaylists: [UserPlaylistDTO] = []
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     #endif
     @State private var homeFeed = FeedLoader(.home)
     #if os(iOS)
@@ -450,13 +451,28 @@ struct RootView: View {
         }
     }
 
+    /// The desktop streaming layout: rounded panels on a black canvas — the
+    /// library on the left, the page in the middle, lyrics or the queue on the
+    /// right — over a full-width now-playing bar along the bottom.
     private var macSplit: some View {
+        // The bar sits under the whole split view, so it spans the library
+        // as well as the page and is the same on every pushed page.
+        macSplitColumns
+            .modifier(MacPillInset(isPlayerPresented: appModel.nowPlayingPresented))
+            // Over the bar as well as the columns: the bar's Lyrics and Queue
+            // buttons open and close the right panel through this binding.
+            .environment(\.macInspectorSelection, $macInspector)
+            .background(DS.Palette.canvas.ignoresSafeArea())
+            .containerBackground(DS.Palette.canvas, for: .window)
+    }
+
+    private var macSplitColumns: some View {
         NavigationSplitView(columnVisibility: $macColumns) {
             macSidebar
-                .navigationSplitViewColumnWidth(min: 200, ideal: 220, max: 320)
+                .navigationSplitViewColumnWidth(min: 220, ideal: 280, max: 420)
         } detail: {
             ZStack {
-            HStack(spacing: 0) {
+            HStack(spacing: DS.Metrics.panelGap) {
                 // One stack for every row, bound to the window's history, so
                 // back and forward cover a page opened on any of them.
                 // While the player is up the stack is shown its root alone: a
@@ -469,27 +485,32 @@ struct RootView: View {
                     set: { if !appModel.nowPlayingPresented { navigator.path = $0 } }
                 )) {
                     macDetail
-                        .modifier(MacPillInset())
                         .navigationDestination(for: PushRoute.self) { route in
                             route.make()
-                                .modifier(MacPillInset())
                                 // The titlebar's own back button is the way back.
                                 .navigationBarBackButtonHidden(true)
                         }
                 }
                 .environment(\.inBrowseStack, true)
+                .dsPanel()
+                .focusSection()
                 // Lyrics and the queue sit beside the library as a plain
                 // column. The system inspector vends toolbar items of its own,
                 // and the window's toolbar fix-up answering them looped until
                 // AppKit killed the app.
                 if let kind = macInspector {
-                    Divider()
                     MacInspectorPane(kind: kind)
                         .frame(width: 340)
-                        .transition(.move(edge: .trailing))
+                        .dsPanel()
+                        .focusSection()
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
                 }
             }
-            .animation(.easeInOut(duration: 0.2), value: macInspector)
+            .padding(.trailing, DS.Metrics.panelGap)
+            .padding(.leading, macColumns == .detailOnly ? DS.Metrics.panelGap : 0)
+            .padding(.top, DS.Metrics.panelGap)
+            .background(DS.Palette.canvas.ignoresSafeArea())
+            .animation(Motion.once(reduceMotion, curve: .easeInOut(duration: 0.2)), value: macInspector)
             .environment(\.macInspectorSelection, $macInspector)
             // Kept mounted under the player: removing it loses navigation
             // paths, scroll offsets and local loaders.
@@ -502,6 +523,11 @@ struct RootView: View {
             }
         }
         .navigationSplitViewStyle(.balanced)
+        // The titlebar is the streaming app's dark top bar: the canvas colour
+        // straight through, so the panels read as cards below it. The full
+        // player keeps its own see-through titlebar.
+        .toolbarBackground(appModel.nowPlayingPresented ? Color.clear : DS.Palette.canvas, for: .windowToolbar)
+        .toolbarBackgroundVisibility(appModel.nowPlayingPresented ? .hidden : .visible, for: .windowToolbar)
         .overlay(alignment: .topLeading) {
             MacWindowToolbar(isPlayerPresented: appModel.nowPlayingPresented)
                 .frame(width: 0, height: 0)
@@ -521,77 +547,147 @@ struct RootView: View {
         }
     }
 
+    /// Two stacked panels on the canvas: the top-level destinations, then
+    /// "Your Library" with the library sections and the listener's playlists.
     private var macSidebar: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 2) {
+        VStack(spacing: DS.Metrics.panelGap) {
+            VStack(alignment: .leading, spacing: 2) {
                 macSideRow(.home, "Home", "house")
                 macSideRow(.explore, "Explore", "square.grid.2x2")
                 macSideRow(.radio, "Radio", "dot.radiowaves.left.and.right")
                 // Music keeps Search with the top-level destinations.
                 macSideRow(.search, "Search", "magnifyingglass")
-
-                macSectionHeader("Library")
-                macSideRow(.recent, "Recently Played", "clock")
-                macSideRow(.artists, "Artists", "music.mic")
-                macSideRow(.albums, "Albums", "square.stack")
-                macSideRow(.songs, "Songs", "music.note")
-                macSideRow(.subscriptions, "Subscriptions", "bell")
-                macSideRow(.madeForYou, "Made for You", "person.crop.square")
-                macSideRow(.downloads, "Downloads", "arrow.down.circle")
-                macSideRow(.onDevice, "On Device", "music.note.house")
-                macSideRow(.playlists, "Playlists", "music.note.list")
-                if WebDavStore.shared.isConfigured {
-                    macSideRow(.webdav, "WebDAV", "cloud")
-                }
-
-                // Music's own section. It is the reason this sidebar is a split view:
-                // the adaptable TabView could not draw it.
-                if auth.signedIn || !macPlaylists.isEmpty {
-                    macSectionHeader("Playlists")
-                    // Liked Music heads the list, as it heads the Playlists
-                    // page and the iPad sidebar: YouTube's own playlist of
-                    // what was liked, which the account's list leaves out.
-                    if auth.signedIn {
-                        macPlaylistRow(id: "VLLM", title: "Liked Music") {
-                            LikedMusicArtwork(side: 20, cornerRadius: 4, symbolScale: 0.5)
-                        }
-                    }
-                    ForEach(macPlaylists) { playlist in
-                        // Each playlist by its own artwork, as the iPad's
-                        // sidebar shows them, rather than one shared glyph.
-                        macPlaylistRow(id: playlist.browseId, title: playlist.title) {
-                            ArtworkView(url: playlist.thumbnailUrl, data: nil, side: 20)
-                                .frame(width: 20, height: 20)
-                                .clipShape(.rect(cornerRadius: 4, style: .continuous))
-                        }
-                    }
-                }
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 8)
+            .padding(8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .dsPanel()
+            .focusSection()
+
+            VStack(alignment: .leading, spacing: 0) {
+                macLibraryHeader
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        macLibraryRow(.recent, "Recently Played", "clock")
+                        macLibraryRow(.artists, "Artists", "music.mic")
+                        macLibraryRow(.albums, "Albums", "square.stack")
+                        macLibraryRow(.songs, "Songs", "music.note")
+                        macLibraryRow(.subscriptions, "Subscriptions", "bell")
+                        macLibraryRow(.madeForYou, "Made for You", "person.crop.square")
+                        macLibraryRow(.downloads, "Downloads", "arrow.down.circle")
+                        macLibraryRow(.onDevice, "On Device", "music.note.house")
+                        macLibraryRow(.playlists, "Playlists", "music.note.list")
+                        if WebDavStore.shared.isConfigured {
+                            macLibraryRow(.webdav, "WebDAV", "cloud")
+                        }
+
+                        // Music's own section. It is the reason this sidebar is a split view:
+                        // the adaptable TabView could not draw it.
+                        if auth.signedIn || !macPlaylists.isEmpty {
+                            macSectionHeader("Playlists")
+                            // Liked Music heads the list, as it heads the Playlists
+                            // page and the iPad sidebar: YouTube's own playlist of
+                            // what was liked, which the account's list leaves out.
+                            if auth.signedIn {
+                                macPlaylistRow(id: "VLLM", title: "Liked Music", subtitle: String(localized: "Playlist")) {
+                                    LikedMusicArtwork(side: DS.Metrics.rowArt, cornerRadius: DS.Metrics.artRadius, symbolScale: 0.42)
+                                }
+                            }
+                            ForEach(macPlaylists) { playlist in
+                                // Each playlist by its own artwork, as the iPad's
+                                // sidebar shows them, rather than one shared glyph.
+                                macPlaylistRow(
+                                    id: playlist.browseId,
+                                    title: playlist.title,
+                                    subtitle: playlist.subtitle.isEmpty ? String(localized: "Playlist") : playlist.subtitle
+                                ) {
+                                    ArtworkView(url: playlist.thumbnailUrl, data: nil, side: DS.Metrics.rowArt)
+                                        .frame(width: DS.Metrics.rowArt, height: DS.Metrics.rowArt)
+                                        .clipShape(.rect(cornerRadius: DS.Metrics.artRadius, style: .continuous))
+                                }
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.bottom, 8)
+                }
+                .scrollIndicators(.automatic)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .dsPanel()
+            .focusSection()
         }
+        .padding(.leading, DS.Metrics.panelGap)
+        .padding(.trailing, DS.Metrics.panelGap)
+        .padding(.top, DS.Metrics.panelGap)
+        .background(DS.Palette.canvas.ignoresSafeArea())
         .navigationTitle("BitChord")
     }
 
+    /// The library panel's title row, as the streaming apps head it.
+    private var macLibraryHeader: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "books.vertical.fill")
+                .scaledFont(size: 18, weight: .semibold)
+            Text("Your Library")
+                .scaledFont(size: 16, weight: .bold)
+                .lineLimit(1)
+            Spacer(minLength: 0)
+        }
+        .foregroundStyle(DS.Palette.textSubdued)
+        .padding(.horizontal, 16)
+        .padding(.top, 14)
+        .padding(.bottom, 8)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    /// A top-level destination: a bold label, filled glyph when selected.
     @ViewBuilder
     private func macSideRow(_ side: MacSide, _ title: LocalizedStringKey, _ icon: String) -> some View {
         let isSelected = macSide == side
         MacSidebarRow(
             isSelected: isSelected,
+            style: .destination,
             title: Text(title),
+            subtitle: nil,
             icon: Image(systemName: icon)
-                .foregroundStyle(isSelected ? Color.accentColor : Color.primary.opacity(0.85))
+                .scaledFont(size: 18, weight: .semibold)
+                .symbolVariant(isSelected ? .fill : .none)
+                .foregroundStyle(isSelected ? DS.Palette.textPrimary : DS.Palette.textSubdued)
+        ) {
+            macSideBinding.wrappedValue = side
+        }
+    }
+
+    /// A library section: a small square tile holding its glyph.
+    @ViewBuilder
+    private func macLibraryRow(_ side: MacSide, _ title: LocalizedStringKey, _ icon: String) -> some View {
+        let isSelected = macSide == side
+        MacSidebarRow(
+            isSelected: isSelected,
+            style: .section,
+            title: Text(title),
+            subtitle: nil,
+            icon: RoundedRectangle(cornerRadius: DS.Metrics.artRadius, style: .continuous)
+                .fill(DS.Palette.highlight)
+                .overlay {
+                    Image(systemName: icon)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(isSelected ? DS.Palette.accent : DS.Palette.textSubdued)
+                }
         ) {
             macSideBinding.wrappedValue = side
         }
     }
 
     @ViewBuilder
-    private func macPlaylistRow<Icon: View>(id: String, title: String, @ViewBuilder icon: () -> Icon) -> some View {
+    private func macPlaylistRow<Icon: View>(id: String, title: String, subtitle: String, @ViewBuilder icon: () -> Icon) -> some View {
         let side = MacSide.playlist(id: id, title: title)
         MacSidebarRow(
             isSelected: macSide == side,
+            style: .item,
             title: Text(title),
+            subtitle: Text(subtitle),
             icon: icon()
         ) {
             macSideBinding.wrappedValue = side
@@ -600,12 +696,13 @@ struct RootView: View {
 
     private func macSectionHeader(_ title: LocalizedStringKey) -> some View {
         Text(title)
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(.secondary)
+            .scaledFont(size: 13, weight: .bold)
+            .foregroundStyle(DS.Palette.textSubdued)
             .padding(.horizontal, 8)
-            .padding(.top, 12)
-            .padding(.bottom, 4)
+            .padding(.top, 16)
+            .padding(.bottom, 6)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityAddTraits(.isHeader)
     }
 
     @ViewBuilder
@@ -974,44 +1071,111 @@ enum MacSide: Hashable {
     }
 }
 
-/// A sidebar row drawn as a subtle translucent pill rather than AppKit's solid
-/// selection rectangle. The pill fills with `Color.primary` at low opacity when
-/// selected or hovered; the leading icon takes the accent tint when selected.
+/// A row in the library panel, in the streaming apps' style: a flat row that
+/// lights up on hover and stays lit when selected, with a thin accent bar at
+/// its leading edge so the selection does not rest on the fill alone.
 private struct MacSidebarRow<Icon: View>: View {
+    enum Style {
+        /// Home, Explore, Radio, Search: a glyph and a bold label.
+        case destination
+        /// A library section: a 32 pt tile and its name.
+        case section
+        /// A playlist: 48 pt artwork, title and a subdued subtitle.
+        case item
+    }
+
     let isSelected: Bool
+    let style: Style
     let title: Text
+    let subtitle: Text?
     let icon: Icon
     let action: () -> Void
 
     @State private var isHovered = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 8) {
+            HStack(spacing: style == .destination ? 16 : 12) {
                 icon
-                    .frame(width: 20, height: 20)
-                title
-                    .fontWeight(isSelected ? .medium : .regular)
-                    .foregroundStyle(Color.primary)
-                    .lineLimit(1)
+                    .frame(width: iconSide, height: iconSide)
+                VStack(alignment: .leading, spacing: 2) {
+                    title
+                        .scaledFont(size: titleSize, weight: titleWeight)
+                        .foregroundStyle(titleColor)
+                        .lineLimit(1)
+                    if let subtitle {
+                        subtitle
+                            .scaledFont(size: 13)
+                            .foregroundStyle(DS.Palette.textSubdued)
+                            .lineLimit(1)
+                    }
+                }
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 8)
-            .padding(.vertical, 6)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, verticalPadding)
+            .frame(maxWidth: .infinity, minHeight: minHeight, alignment: .leading)
             .background {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                RoundedRectangle(cornerRadius: DS.Metrics.cardRadius, style: .continuous)
                     .fill(backgroundColor)
             }
-            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay(alignment: .leading) {
+                if isSelected {
+                    Capsule()
+                        .fill(DS.Palette.accent)
+                        .frame(width: 3, height: min(minHeight - 16, 24))
+                        .offset(x: -1)
+                }
+            }
+            .contentShape(RoundedRectangle(cornerRadius: DS.Metrics.cardRadius, style: .continuous))
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
+        .animation(Motion.once(reduceMotion, curve: .easeOut(duration: 0.15)), value: isHovered)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    private var iconSide: CGFloat {
+        switch style {
+        case .destination: 24
+        case .section: 32
+        case .item: DS.Metrics.rowArt
+        }
+    }
+
+    private var minHeight: CGFloat {
+        switch style {
+        case .destination: 40
+        case .section: 44
+        case .item: DS.Metrics.rowHeight + 8
+        }
+    }
+
+    private var verticalPadding: CGFloat {
+        style == .item ? 8 : 4
+    }
+
+    private var titleSize: CGFloat {
+        style == .item ? 15 : 14
+    }
+
+    private var titleWeight: Font.Weight {
+        switch style {
+        case .destination: .bold
+        case .section: isSelected ? .semibold : .medium
+        case .item: isSelected ? .semibold : .regular
+        }
+    }
+
+    private var titleColor: Color {
+        if style == .destination, !isSelected, !isHovered { return DS.Palette.textSubdued }
+        return DS.Palette.textPrimary
     }
 
     private var backgroundColor: Color {
-        if isSelected { return Color.primary.opacity(0.11) }
-        if isHovered { return Color.primary.opacity(0.06) }
+        if isSelected { return DS.Palette.highlight }
+        if isHovered { return DS.Palette.highlight.opacity(0.55) }
         return .clear
     }
 }
