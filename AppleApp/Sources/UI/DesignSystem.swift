@@ -194,7 +194,11 @@ struct DSChip: View {
                 .frame(height: DS.Metrics.chipHeight)
                 .foregroundStyle(isSelected ? DS.Palette.onAccent : DS.Palette.textPrimary)
                 .background(Capsule().fill(isSelected ? DS.Palette.accent : DS.Palette.highlight))
-                .contentShape(Capsule())
+                #if os(iOS)
+                // Visual pill stays 32pt; the touch target grows to 44pt.
+                .frame(minHeight: 44)
+                #endif
+                .contentShape(Rectangle())
         }
         .buttonStyle(DSPressScale())
         .accessibilityAddTraits(isSelected ? .isSelected : [])
