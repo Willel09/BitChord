@@ -1,19 +1,17 @@
 import AppIntents
 import Foundation
 
-/// Hook the app installs (AppServices) so the intent can drive the real
-/// playback controller. Unused in the widget extension process, where the
-/// system runs `AudioPlaybackIntent`s inside the app instead.
-@MainActor
-enum TransportIntentRouter {
-    static var handler: ((String) -> Void)?
-}
-
 /// Transport command from the widget, Lock Screen and Control Center.
+/// Commands: "play" / "pause" (idempotent, sent by views that show state),
+/// "toggle", "next", "previous".
+///
 /// `AudioPlaybackIntent` makes the system run `perform()` in the app process
-/// (launching it in the background if needed), so playback changes even while
-/// the app is suspended. The legacy `widget.command` key stays as a fallback
-/// for when the app side has not installed its handler yet.
+/// (launching it in the background if needed). In the app target `perform()`
+/// resolves `AppServices.shared` directly (no view launch needed) and awaits
+/// the command. Limitation: a cold background launch still depends on the
+/// session being restorable by the controller; with an empty queue the command
+/// is rejected. The widget-extension build only writes the legacy
+/// `widget.command` key, which the app's poller consumes.
 struct WidgetTransportIntent: AudioPlaybackIntent {
     static var title: LocalizedStringResource = "BitChord Transport"
     static var isDiscoverable = false
@@ -26,11 +24,11 @@ struct WidgetTransportIntent: AudioPlaybackIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
-        if let handler = TransportIntentRouter.handler {
-            handler(command)
-        } else {
-            UserDefaults(suiteName: "group.app.bitchord.BitChord")?.set(command, forKey: "widget.command")
-        }
+        #if WIDGET_EXTENSION
+        UserDefaults(suiteName: "group.app.bitchord.BitChord")?.set(command, forKey: "widget.command")
+        #else
+        await AppServices.shared.runTransport(command)
+        #endif
         return .result()
     }
 }

@@ -43,15 +43,29 @@ final class AppServices {
     let appModel = AppModel()
     let auth = AuthController()
 
-    private init() {
-        let controller = self.controller
-        TransportIntentRouter.handler = { command in
-            switch command {
-            case "toggle": controller.togglePlayPause()
-            case "next": controller.next()
-            case "previous": controller.previous()
-            default: break
-            }
+    private init() {}
+
+    /// Runs a widget / Lock Screen / Control Center transport command and
+    /// returns once it has taken effect (or after a short timeout).
+    func runTransport(_ command: String) async {
+        let c = controller
+        // Nothing queued: reject before touching the engine.
+        guard c.current != nil || !c.queue.isEmpty else { return }
+        await waitUntilReady()
+        let wasPlaying = c.isPlaying
+        let id = c.current?.id
+        switch command {
+        case "play": if !c.isPlaying && c.state != .buffering { c.togglePlayPause() } else { return }
+        case "pause": if c.isPlaying || c.state == .buffering { c.pausePlayback() } else { return }
+        case "toggle": c.togglePlayPause()
+        case "next": c.next()
+        case "previous": c.previous()
+        default: return
+        }
+        // The controller starts work asynchronously; wait for the visible change.
+        for _ in 0..<60 {
+            if c.isPlaying != wasPlaying || c.current?.id != id { break }
+            try? await Task.sleep(for: .milliseconds(50))
         }
     }
 

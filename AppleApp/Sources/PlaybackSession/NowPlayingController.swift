@@ -939,9 +939,11 @@ private final class ModernNowPlayingSession: NowPlayingSessionDriver {
 final class WidgetStatePublisher {
     /// One serial queue so writes can never land out of order.
     private let writeQueue = DispatchQueue(label: "app.bitchord.widget-publish", qos: .utility)
-    private var lastReloadedKey: String?
     private var lastReloadAt = Date.distantPast
     private var pendingReload: DispatchWorkItem?
+    private var lastPublishedKey: String?
+    private var committedRevision = 0   // bumped on every state change
+    private var reloadedRevision = 0
 
     func publish(entry: QueueEntry?, isPlaying: Bool, canNext: Bool, canPrevious: Bool) {
         guard let entry else { return }
@@ -957,6 +959,8 @@ final class WidgetStatePublisher {
         let isExplicit = entry.isExplicit ?? false
         let artworkURL = Self.artworkFileURL()
         let key = "\(entry.id)|\(title)|\(artist)|\(isPlaying)|\(canNext)|\(canPrevious)|\(Self.digest(artwork))"
+        if key != lastPublishedKey { lastPublishedKey = key; committedRevision += 1 }
+        let revision = committedRevision
         writeQueue.async { [weak self] in
             guard let defaults = UserDefaults(suiteName: group) else { return }
             defaults.set(title, forKey: "widget.title")
@@ -971,19 +975,21 @@ final class WidgetStatePublisher {
             } else {
                 defaults.removeObject(forKey: "widget.artworkPath")
             }
-            Task { @MainActor in self?.scheduleReload(key: key) }
+            // DispatchQueue.main is FIFO, so hops keep the write order.
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.scheduleReload(revision: revision) } }
         }
     }
 
-    /// Coalesced reload: at most one per second, and the last state always
-    /// gets a trailing reload.
-    private func scheduleReload(key: String) {
+    /// Coalesced reload: at most one per second; a trailing reload always
+    /// follows any committed change since the last reload (even if the final
+    /// state equals the previous one, e.g. pause then resume).
+    private func scheduleReload(revision: Int) {
+        guard revision > reloadedRevision else { return }
         pendingReload?.cancel()
-        if key == lastReloadedKey { pendingReload = nil; return }
         let delay = max(0, 1 - Date().timeIntervalSince(lastReloadAt))
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
-            self.lastReloadedKey = key
+            self.reloadedRevision = max(self.reloadedRevision, revision)
             self.lastReloadAt = Date()
             self.pendingReload = nil
             WidgetCenter.shared.reloadTimelines(ofKind: "BitChordMediaWidget")
