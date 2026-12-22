@@ -5,7 +5,7 @@ use super::analysis::{low_energy_change, low_energy_reference, low_energy_resolu
 use super::{
     audio_analysis, AUDIBLE_ENERGY_FRACTION, BASS_SWAP_MAX_SECONDS, DEFAULT_BASS_SWAP_FRACTION,
     HANDOFF_FRACTION, MAX_BASS_SWAP_FRACTION, MAX_DISCARDED_MUSIC_SECONDS,
-    MIN_BASS_STRUCTURE_SCORE,
+    MIN_BASS_STRUCTURE_SCORE, MIN_SMART_DURATION_SECONDS,
 };
 
 /// Chooses one shared-grid beat for the low-end handoff from the low-energy
@@ -285,6 +285,9 @@ const FADE_RECOVERY_RATIO: f64 = 1.3;
 /// Wall-clock seconds a fade-out anchor may leave unplayed (the rest of the
 /// fade). Its audible part is still held to `MAX_DISCARDED_MUSIC_SECONDS`.
 const MAX_DISCARDED_FADE_SECONDS: f64 = 20.0;
+/// Each quarter of a fade must be at least this much quieter than the last
+/// (about −0.5 dB).
+const FADE_QUARTER_DECLINE: f64 = 0.94;
 
 /// The record's own fade-out, as `(fade_start, anchor)`: where the level
 /// starts falling for good and where it reaches [`FADE_OUT_ANCHOR_LEVEL`].
@@ -297,6 +300,9 @@ const MAX_DISCARDED_FADE_SECONDS: f64 = 20.0;
 /// the fade. `None` for every other ending (cold, cliff, sustained quiet outro,
 /// breakdown and return), which keeps the existing anchors.
 pub(super) fn fade_out_span(analysis: &Analysis) -> Option<(f64, f64)> {
+    if analysis.keep_fade {
+        return None;
+    }
     let curve = &analysis.energy_curve;
     if curve.len() < 8 {
         return None;
@@ -306,7 +312,11 @@ pub(super) fn fade_out_span(analysis: &Analysis) -> Option<(f64, f64)> {
     } else {
         analysis.duration
     };
-    if end <= 0.0 {
+    // Short material gets a plain crossfade at its end; an early fade anchor
+    // there would leave the fade nowhere to start.
+    if end < MIN_SMART_DURATION_SECONDS
+        || (analysis.duration > 0.0 && analysis.duration < MIN_SMART_DURATION_SECONDS)
+    {
         return None;
     }
     let resolution = low_energy_resolution(curve);
@@ -348,6 +358,9 @@ pub(super) fn fade_out_span(analysis: &Analysis) -> Option<(f64, f64)> {
     if anchor - fade_start < MIN_FADE_OUT_SECONDS || end - anchor < MIN_FADE_TAIL_SECONDS {
         return None;
     }
+    if !declines_progressively(analysis, fade_start, anchor) {
+        return None;
+    }
     // Terminal: nothing after the anchor climbs back toward the music.
     let recovers = points
         .iter()
@@ -359,31 +372,54 @@ pub(super) fn fade_out_span(analysis: &Analysis) -> Option<(f64, f64)> {
     Some((fade_start, anchor))
 }
 
+/// A fade is a level that keeps falling: split `fade_start..anchor` into
+/// quarters and every quarter must be quieter than the one before. A stepped
+/// outro (full, then a sustained half level, then a quieter section) passes
+/// the start and anchor levels but sits flat between its steps, and is an
+/// arrangement the record means to play, not a fade to mix out of.
+fn declines_progressively(analysis: &Analysis, fade_start: f64, anchor: f64) -> bool {
+    let quarter = (anchor - fade_start) / 4.0;
+    let mut previous = f64::INFINITY;
+    for index in 0..4 {
+        let from = fade_start + index as f64 * quarter;
+        let Some(level) = super::choose::energy_between(analysis, from, from + quarter) else {
+            return false;
+        };
+        if level > previous * FADE_QUARTER_DECLINE {
+            return false;
+        }
+        previous = level;
+    }
+    true
+}
+
 /// Where the outgoing track's transition ends: the best-ranked mix-out
 /// candidate inside the discarded-music budget, or the content end. Returns
 /// `(time, discarded_music_seconds)` (upstream `resolveMixOutAnchor`).
 ///
 /// A record that ends on a long fade-out offers a `fade_out` candidate (see
 /// [`fade_out_span`]), ranked above the outro and the content end and below an
-/// interior energy cliff.
+/// interior energy cliff — unless the analysis carries the `keep_fade` policy.
 pub(super) fn resolve_mix_out_anchor(outgoing: &Analysis) -> (f64, f64) {
-    rank_mix_out_anchor(outgoing, true)
+    let (time, discarded, _) = mix_out_anchor_with_kind(outgoing);
+    (time, discarded)
 }
 
-/// [`resolve_mix_out_anchor`] without the fade-out candidate: an album played
-/// in order, or spoken material, keeps the record's own fade.
-pub(super) fn resolve_mix_out_anchor_keeping_fade(outgoing: &Analysis) -> (f64, f64) {
-    rank_mix_out_anchor(outgoing, false)
+/// Whether a mix-out kind is a genuine interior cliff: the record itself
+/// changes there, so leaving at it is not cutting an ending short.
+pub(super) fn is_interior_cliff(kind: &str) -> bool {
+    matches!(kind, "energy_cliff" | "interior_mix_out")
 }
 
-fn rank_mix_out_anchor(outgoing: &Analysis, mix_out_of_fade: bool) -> (f64, f64) {
+/// [`resolve_mix_out_anchor`], with the kind of the winning candidate.
+pub(super) fn mix_out_anchor_with_kind(outgoing: &Analysis) -> (f64, f64, String) {
     let end = if outgoing.content_end > 0.0 {
         outgoing.content_end
     } else {
         outgoing.duration
     };
     if end <= 0.0 {
-        return (0.0, 0.0);
+        return (0.0, 0.0, String::new());
     }
     let mut candidates = outgoing.mix_out_candidates.clone();
     if !candidates.iter().any(|c| (c.time - end).abs() < 0.05) {
@@ -393,17 +429,15 @@ fn rank_mix_out_anchor(outgoing: &Analysis, mix_out_of_fade: bool) -> (f64, f64)
             kind: "content_end".into(),
         });
     }
-    if mix_out_of_fade {
-        if let Some((_, anchor)) = fade_out_span(outgoing) {
-            candidates.push(audio_analysis::MixCuePoint {
-                time: anchor,
-                score: 0.92,
-                kind: "fade_out".into(),
-            });
-        }
+    if let Some((_, anchor)) = fade_out_span(outgoing) {
+        candidates.push(audio_analysis::MixCuePoint {
+            time: anchor,
+            score: 0.92,
+            kind: "fade_out".into(),
+        });
     }
 
-    let mut best: Option<(f64, f64, f64)> = None; // (rank_score, time, discarded)
+    let mut best: Option<(f64, f64, f64, &str)> = None; // (rank_score, time, discarded, kind)
     for candidate in &candidates {
         let measured = audible_seconds_between(&outgoing.energy_curve, candidate.time, end);
         let discarded = measured.unwrap_or((end - candidate.time).max(0.0));
@@ -424,20 +458,22 @@ fn rank_mix_out_anchor(outgoing: &Analysis, mix_out_of_fade: bool) -> (f64, f64)
         let rank_score = candidate.score
             + mix_out_type_score(&candidate.kind)
             + pace_drop_bonus(outgoing, candidate.time);
+        let entry = (rank_score, candidate.time, discarded, candidate.kind.as_str());
         best = Some(match best {
-            None => (rank_score, candidate.time, discarded),
-            Some((score, time, discarded_seconds)) => {
-                if rank_score > score || (rank_score == score && candidate.time > time) {
-                    (rank_score, candidate.time, discarded)
+            None => entry,
+            Some(current) => {
+                if rank_score > current.0 || (rank_score == current.0 && candidate.time > current.1)
+                {
+                    entry
                 } else {
-                    (score, time, discarded_seconds)
+                    current
                 }
             }
         });
     }
     match best {
-        Some((_, time, discarded)) => (time, discarded),
-        None => (end, 0.0),
+        Some((_, time, discarded, kind)) => (time, discarded, kind.to_string()),
+        None => (end, 0.0, "content_end".into()),
     }
 }
 

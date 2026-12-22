@@ -31,7 +31,8 @@ use cache::{analyze_cached, last_sources};
 use choose::plan_from_with_phrase_bars;
 use cue::record_transition_edges;
 use edges::respect_music_edges;
-use mix_out::{resolve_mix_out_anchor, resolve_mix_out_anchor_keeping_fade};
+use edges::arrival_satisfied;
+use mix_out::{is_interior_cliff, mix_out_anchor_with_kind, resolve_mix_out_anchor};
 use vocal_overlap::vocal_activity_between;
 use wsola::phrase_switch;
 
@@ -205,88 +206,150 @@ pub fn plan_pair_with_phrase_bars(
     };
     let outgoing_duration = hinted_duration(outgoing_duration_hint, outgoing_path);
     let out = analyze_cached(outgoing_path, skip_vocals, &decode, outgoing_duration);
-    // Spoken or already-performed material is never smart-mixed. The fallback
-    // is still anchored on the outgoing content end, so it does not wait out
-    // the trailing silence and then cut.
-    if blocked_text(outgoing_text) || blocked_text(incoming_text) {
-        // Spoken material keeps its own fade: mixing out of it early would cut
-        // a sentence, and a live recording's applause is part of the record.
-        let mut plan = plain_fallback(fade, &out);
-        let (anchor, _) = resolve_mix_out_anchor_keeping_fade(&out);
-        if anchor > 0.0 {
-            plan.transition_end_seconds = anchor;
-        }
-        return plan;
+    plan_analyzed(
+        &out,
+        || {
+            let incoming_duration = hinted_duration(incoming_duration_hint, incoming_path);
+            analyze_cached(incoming_path, skip_vocals, &decode, incoming_duration)
+        },
+        &PairRequest {
+            blocked: blocked_text(outgoing_text) || blocked_text(incoming_text),
+            album_sequential,
+            fade,
+            outgoing_duration,
+            allow_effects,
+            phrase_bars,
+            loopmix_enabled,
+            tier_label,
+        },
+    )
+}
+
+/// Everything about a pair that is not its analysis.
+pub(super) struct PairRequest<'a> {
+    /// Spoken or already-performed material (upstream `BLOCKED_TEXT`).
+    pub(super) blocked: bool,
+    pub(super) album_sequential: bool,
+    pub(super) fade: f64,
+    pub(super) outgoing_duration: f64,
+    pub(super) allow_effects: bool,
+    pub(super) phrase_bars: u32,
+    pub(super) loopmix_enabled: bool,
+    pub(super) tier_label: &'a str,
+}
+
+/// The planning pipeline once the outgoing analysis is in hand. The incoming
+/// is loaded only when a smart transition is actually on the table.
+pub(super) fn plan_analyzed<A: std::ops::Deref<Target = Analysis>>(
+    analyzed_out: &Analysis,
+    load_incoming: impl FnOnce() -> A,
+    request: &PairRequest<'_>,
+) -> TransitionPlan {
+    let fade = request.fade;
+    // An album played in order, and spoken or live material, keep the
+    // record's own fade. The policy rides on the analysis itself, so every
+    // anchor resolution below — the gapless check, the phrase switch, the
+    // adaptive planner, the techniques, the fallback — reads the same answer.
+    let keep_fade = request.blocked || request.album_sequential;
+    let policy_copy;
+    let out: &Analysis = if keep_fade {
+        let mut copy = analyzed_out.clone();
+        copy.keep_fade = true;
+        policy_copy = copy;
+        &policy_copy
+    } else {
+        analyzed_out
+    };
+
+    // Spoken or already-performed material is never smart-mixed: a plain
+    // equal-power crossfade, anchored on the outgoing content end so it does
+    // not wait out the trailing silence and then cut.
+    if request.blocked {
+        return plain_fallback(fade, out);
     }
 
     // Upstream gapless path (TransitionPlanner.kt:893-905): an album played
-    // through in order skips the DJ blend, unless the outgoing track has an
-    // interior energy cliff worth mixing out of. The join itself is still a
-    // ramp — upstream's 0.12 s handoff is a cut.
-    if album_sequential {
-        // An album's fade-out is the artist's join to the next track, so it is
-        // not a reason to leave the record early.
-        let (anchor, _) = resolve_mix_out_anchor_keeping_fade(&out);
+    // through in order skips the DJ blend, unless the outgoing track has a
+    // genuine interior energy cliff worth mixing out of. An outro or a section
+    // boundary near the end is the album's own join, not a cliff. The join
+    // itself is still a ramp — upstream's 0.12 s handoff is a cut.
+    if request.album_sequential {
+        let (anchor, _, kind) = mix_out_anchor_with_kind(out);
         let end = if out.content_end > 0.0 {
             out.content_end
         } else {
             out.duration
         };
-        let has_interior_mix_out = anchor > 0.0 && anchor < end - 1.0;
+        let has_interior_mix_out = anchor > 0.0 && anchor < end - 1.0 && is_interior_cliff(&kind);
         if !has_interior_mix_out {
-            return TransitionPlan {
-                style: TransitionStyle::Gapless,
-                bass_swap: false,
-                bass_swap_fraction: DEFAULT_BASS_SWAP_FRACTION,
-                filter_sweep: 0.0,
-                vocal_overlap: 0.0,
-                fade_seconds: GAPLESS_FADE_SECONDS,
-                outgoing_hold_seconds: 0.0,
-                bridge_start_seconds: 0.0,
-                bridge_seconds: 0.0,
-                bridge_repeats: 0,
-                loopmix_out_loop_start: 0.0,
-                loopmix_out_loop_end: 0.0,
-                loopmix_in_loop_start: 0.0,
-                loopmix_in_loop_end: 0.0,
-                loopmix_fold: 1.0,
-                loopmix_enter_bars: 0,
-                loopmix_ramp_bars: 0,
-                loopmix_exit_bars: 0,
-                loopmix_total_bars: 0,
-                loopmix_out_bars: 0,
-                loopmix_in_bars: 0,
-                effect_seconds: 0.0,
-                effect_start_seconds: 0.0,
-                transition_end_seconds: 0.0,
-                cue_seconds: 0.0,
-                playback_rate: 1.0,
-                bed_fraction: 0.0,
-                bed_gain_db: 0.0,
-                dip_depth: 0.0,
-                dip_width: 0.0,
-                post_glide_seconds: 0.0,
-                outgoing_duration_seconds: outgoing_duration,
-                beat_seconds: 0.0,
-                reason: String::new(),
-            };
+            return gapless_plan(request.outgoing_duration);
         }
     }
 
-    let incoming_duration = hinted_duration(incoming_duration_hint, incoming_path);
-    let inc = analyze_cached(incoming_path, skip_vocals, &decode, incoming_duration);
+    let inc = load_incoming();
+    let inc: &Analysis = &inc;
 
     // The most ambitious move: a beat-matched, harmonically-compatible pair gets
     // a WSOLA phrase-switch before the adaptive overlap (upstream `phraseSwitch`).
-    let mut plan =
-        phrase_switch(&out, &inc).unwrap_or_else(|| {
-            plan_from_with_phrase_bars(&out, &inc, fade, allow_effects, phrase_bars, loopmix_enabled)
+    // A phrase switch is a fixed number of beats; one that would hand over
+    // before a fading-in incoming has arrived is declined, and the adaptive
+    // planner, which can lengthen the blend for it, plans the pair instead.
+    let mut plan = phrase_switch(out, inc)
+        .filter(|plan| arrival_satisfied(inc, plan))
+        .unwrap_or_else(|| {
+            plan_from_with_phrase_bars(
+                out,
+                inc,
+                fade,
+                request.allow_effects,
+                request.phrase_bars,
+                request.loopmix_enabled,
+            )
         });
-    respect_music_edges(&out, &inc, &mut plan);
-    apply_bridge(&out, &mut plan);
-    record_transition_edges(&out, &inc, &plan);
-    log_plan(&out, &inc, &plan, tier_label);
+    respect_music_edges(out, inc, &mut plan);
+    apply_bridge(out, &mut plan);
+    record_transition_edges(out, inc, &plan);
+    log_plan(out, inc, &plan, request.tier_label);
     plan
+}
+
+fn gapless_plan(outgoing_duration: f64) -> TransitionPlan {
+    TransitionPlan {
+        style: TransitionStyle::Gapless,
+        bass_swap: false,
+        bass_swap_fraction: DEFAULT_BASS_SWAP_FRACTION,
+        filter_sweep: 0.0,
+        vocal_overlap: 0.0,
+        fade_seconds: GAPLESS_FADE_SECONDS,
+        outgoing_hold_seconds: 0.0,
+        bridge_start_seconds: 0.0,
+        bridge_seconds: 0.0,
+        bridge_repeats: 0,
+        loopmix_out_loop_start: 0.0,
+        loopmix_out_loop_end: 0.0,
+        loopmix_in_loop_start: 0.0,
+        loopmix_in_loop_end: 0.0,
+        loopmix_fold: 1.0,
+        loopmix_enter_bars: 0,
+        loopmix_ramp_bars: 0,
+        loopmix_exit_bars: 0,
+        loopmix_total_bars: 0,
+        loopmix_out_bars: 0,
+        loopmix_in_bars: 0,
+        effect_seconds: 0.0,
+        effect_start_seconds: 0.0,
+        transition_end_seconds: 0.0,
+        cue_seconds: 0.0,
+        playback_rate: 1.0,
+        bed_fraction: 0.0,
+        bed_gain_db: 0.0,
+        dip_depth: 0.0,
+        dip_width: 0.0,
+        post_glide_seconds: 0.0,
+        outgoing_duration_seconds: outgoing_duration,
+        beat_seconds: 0.0,
+        reason: String::new(),
+    }
 }
 
 /// One line per planned transition, with the evidence that produced it.
@@ -398,7 +461,8 @@ fn plain_fallback(fade: f64, outgoing: &Analysis) -> TransitionPlan {
         bass_swap_fraction: DEFAULT_BASS_SWAP_FRACTION,
         filter_sweep: 0.0,
         vocal_overlap: 0.0,
-        fade_seconds: fade,
+        // The fade cannot begin before the record does.
+        fade_seconds: if end > 0.0 { fade.min(end) } else { fade },
         outgoing_hold_seconds: 0.0,
         bridge_start_seconds: 0.0,
         bridge_seconds: 0.0,

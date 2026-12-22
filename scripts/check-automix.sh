@@ -32,6 +32,11 @@ cargo test --lib analyzer::plan::tests::mix_out::a_ || exit 1
 cargo test --lib analyzer::plan::tests::mix_out::the_blend_spans_the_fade || exit 1
 cargo test --lib analyzer::plan::tests::edges::a_fade_in || exit 1
 cargo test --lib analyzer::plan::tests::edges::the_blend_lasts_until_a_fading_in_record_has_arrived || exit 1
+cargo test --lib analyzer::plan::tests::edges::a_cold_ending_keeps_the_window || exit 1
+cargo test --lib analyzer::plan::tests::edges::a_phrase_switch || exit 1
+cargo test --lib analyzer::plan::tests::mix_out::an_album || exit 1
+cargo test --lib analyzer::plan::tests::mix_out::short_material || exit 1
+cargo test --lib analyzer::plan::tests::mix_out::the_keep_fade_policy || exit 1
 
 # B: the rendered handover. Every style is mixed through the production gain
 # curves, the arm-time prime and the real effect, and the floor is checked in

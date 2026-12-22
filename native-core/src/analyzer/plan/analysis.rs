@@ -58,6 +58,13 @@ pub(super) struct Analysis {
     /// the record of what a stored analysis actually ran on.
     #[serde(default)]
     pub(super) beat_backend: String,
+    /// Planning policy, not a measurement: this record's own fade-out is to be
+    /// played, never mixed out of early (an album played in order, spoken or
+    /// live material). Set per plan on a copy of the cached analysis, so every
+    /// anchor resolution in that plan — the adaptive planner, the phrase switch,
+    /// the techniques, the fallback — sees the same policy.
+    #[serde(skip)]
+    pub(super) keep_fade: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

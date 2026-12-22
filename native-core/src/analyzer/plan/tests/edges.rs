@@ -135,6 +135,11 @@ fn a_cold_ending_ringing_past_the_plan_end_is_kept() {
 /// A 200 s record that fades in over its first twelve seconds, 2 dB a second
 /// from −24 dB, on a 1 s energy curve.
 fn fading_in(bpm: f64) -> Analysis {
+    fading_in_over(bpm, 12.0)
+}
+
+/// A record that rises from −24 dB to its loud level over `seconds`.
+fn fading_in_over(bpm: f64, seconds: f64) -> Analysis {
     let mut inc = matched(0.0, 200.0);
     inc.bpm = bpm;
     inc.beat_interval = 60.0 / bpm;
@@ -143,8 +148,8 @@ fn fading_in(bpm: f64) -> Analysis {
             let time = index as f64;
             super::audio_analysis::EnergyPoint {
                 time,
-                energy: if time < 12.0 {
-                    0.8 * 10f64.powf((time - 12.0) * 2.0 / 20.0)
+                energy: if time < seconds {
+                    0.8 * 10f64.powf((time - seconds) * (24.0 / seconds) / 20.0)
                 } else {
                     0.8
                 },
@@ -216,4 +221,83 @@ fn the_blend_lasts_until_a_fading_in_record_has_arrived() {
         short.fade_seconds,
         plan.fade_seconds
     );
+}
+
+
+fn request(album_sequential: bool) -> PairRequest<'static> {
+    PairRequest {
+        blocked: false,
+        album_sequential,
+        fade: 8.0,
+        outgoing_duration: 200.0,
+        allow_effects: false,
+        phrase_bars: 0,
+        loopmix_enabled: false,
+        tier_label: "test",
+    }
+}
+
+fn plan_pipeline(out: &Analysis, inc: &Analysis, album_sequential: bool) -> TransitionPlan {
+    plan_analyzed(out, || Arc::new(inc.clone()), &request(album_sequential))
+}
+
+/// A record at full level that stops dead at 200 s: a cold ending whose final
+/// "chord" decays in half a second.
+fn cold_ending(bpm: f64) -> Analysis {
+    let mut out = matched(0.0, 200.0);
+    out.bpm = bpm;
+    out.beat_interval = 60.0 / bpm;
+    out.content_end = 200.0;
+    with_energy(&mut out, 200.0, |t| if t < 199.5 { 0.8 } else { 0.0 });
+    out
+}
+
+#[test]
+fn a_cold_ending_keeps_the_window_a_fading_in_record_needs() {
+    // 120 → 127 BPM: a filter blend, no arrangement pull, so the blend ends at
+    // the content end and the cold-ending rule applies. It used to replace the
+    // planner's 11 s arrival window with phrase + decay, about 4.5 s.
+    let out = cold_ending(120.0);
+    let inc = fading_in(127.0);
+    assert!(final_chord_attack(&out).is_some());
+    let plan = plan_pipeline(&out, &inc, false);
+    assert!(plan.reason.starts_with("cold ending"), "{}", plan.reason);
+    assert!(plan.outgoing_hold_seconds > 0.0, "the chord is still held");
+    let arrival = fade_in_arrival(&inc, 0.0).unwrap();
+    let arrives_at = plan.cue_seconds + plan.fade_seconds * plan.playback_rate;
+    assert!(
+        arrives_at + 0.6 >= arrival,
+        "blend {:.1}s from cue {:.1}s ends before the arrival at {arrival:.1}s",
+        plan.fade_seconds,
+        plan.cue_seconds
+    );
+    assert!(plan.fade_seconds <= AUTO_TRANSITION_MAX_SECONDS + 1e-9);
+}
+
+#[test]
+fn a_phrase_switch_too_short_for_a_fade_in_falls_back_to_the_adaptive_blend() {
+    // Both records sing, so the phrase switch shrinks to its 4-beat floor —
+    // two seconds, starting the incoming 8 s into a 24 s fade-in.
+    let mut out = steady_outgoing(120.0);
+    let mut inc = fading_in_over(120.0, 24.0);
+    out.vocal_activity_mask.iter_mut().for_each(|v| *v = 0.9);
+    inc.vocal_activity_mask.iter_mut().for_each(|v| *v = 0.9);
+    let switch = phrase_switch(&out, &inc).expect("a beatmatched pair switches phrases");
+    assert!(!arrival_satisfied(&inc, &switch), "fade {}", switch.fade_seconds);
+
+    let plan = plan_pipeline(&out, &inc, false);
+    assert!(
+        plan.fade_seconds >= 11.5,
+        "the adaptive planner lengthens the blend toward the arrival: {:.1}s",
+        plan.fade_seconds
+    );
+    assert!(plan.fade_seconds > switch.fade_seconds);
+}
+
+#[test]
+fn a_phrase_switch_long_enough_for_the_fade_in_is_kept() {
+    let out = steady_outgoing(120.0);
+    let inc = fading_in(120.0);
+    let switch = phrase_switch(&out, &inc).expect("a beatmatched pair switches phrases");
+    assert!(arrival_satisfied(&inc, &switch));
 }

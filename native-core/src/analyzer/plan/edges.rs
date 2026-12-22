@@ -257,6 +257,21 @@ pub(super) fn fade_in_arrival(analysis: &Analysis, entry: f64) -> Option<f64> {
     (late >= early * 1.5).then_some(arrival)
 }
 
+/// How long a blend starting the incoming at `cue` must run for a fade-in to
+/// arrive at its loud level, in outgoing seconds. `None` when the incoming does
+/// not open on a fade-in from there.
+pub(super) fn arrival_window(incoming: &Analysis, cue: f64, rate: f64) -> Option<f64> {
+    let rate = if rate.is_finite() && rate > 0.0 { rate.max(0.5) } else { 1.0 };
+    fade_in_arrival(incoming, cue).map(|arrival| ((arrival - cue) / rate).max(0.0))
+}
+
+/// Whether a plan's blend lets a fading-in incoming arrive before the outgoing
+/// is gone (a quarter-second of slack for the grid snap).
+pub(super) fn arrival_satisfied(incoming: &Analysis, plan: &TransitionPlan) -> bool {
+    arrival_window(incoming, plan.cue_seconds, plan.playback_rate)
+        .is_none_or(|needed| plan.fade_seconds + 0.25 >= needed)
+}
+
 /// The first sustained vocal entry at or after `from`, in the mask's own
 /// resolution. Two active frames are required so one model blip cannot drag a
 /// cue back.
@@ -324,6 +339,7 @@ pub(super) fn respect_music_edges(
     let Some(chord) = final_chord_attack(outgoing) else {
         return;
     };
+    let prior_fade = plan.fade_seconds;
     if plan.transition_end_seconds < end {
         plan.transition_end_seconds = end;
     }
@@ -351,7 +367,15 @@ pub(super) fn respect_music_edges(
     } else {
         plan.fade_seconds.clamp(2.0, AUTO_TRANSITION_MAX_SECONDS)
     };
-    let fade = (phrase + decay).clamp(2.0, AUTO_TRANSITION_MAX_SECONDS);
+    let mut fade = (phrase + decay).clamp(2.0, AUTO_TRANSITION_MAX_SECONDS);
+    // A fading-in incoming keeps the window it needs to arrive: the cold
+    // ending's phrase is a floor on the blend, not a reason to end it while
+    // the next record is still several dB down. Never longer than the window
+    // the planner already gave it, nor than the record itself.
+    if let Some(needed) = arrival_window(incoming, plan.cue_seconds, plan.playback_rate) {
+        fade = fade.max(needed.min(prior_fade));
+    }
+    let fade = fade.min(plan.transition_end_seconds.max(2.0));
     plan.fade_seconds = fade;
     plan.outgoing_hold_seconds = (fade - decay).clamp(0.0, (fade - 0.05).max(0.0));
     // The nerd stats have to describe the blend that actually plays. The
