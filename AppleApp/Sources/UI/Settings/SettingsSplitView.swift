@@ -40,7 +40,7 @@ struct SettingsSplitView<Section: Hashable & Identifiable, SidebarLabel: View, D
                                     .background {
                                         if isSelected {
                                             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                                .fill(Color.primary.opacity(0.11))
+                                                .fill(selectedFill)
                                         }
                                     }
                                     .contentShape(Rectangle())
@@ -52,6 +52,9 @@ struct SettingsSplitView<Section: Hashable & Identifiable, SidebarLabel: View, D
                     .padding(.vertical, 8)
                 }
             }
+            #if os(iOS)
+            .background(DS.Palette.base)
+            #endif
             .navigationSplitViewColumnWidth(min: 255, ideal: 275, max: 320)
             .toolbar(removing: .sidebarToggle)
             .navigationTitle("Settings")
@@ -64,13 +67,32 @@ struct SettingsSplitView<Section: Hashable & Identifiable, SidebarLabel: View, D
         }
     }
 
+    /// Selected-row pill. Opaque on iPad; on Mac the translucent system tint, so
+    /// the native sidebar material shows through.
+    private var selectedFill: Color {
+        #if os(iOS)
+        DS.Palette.highlight
+        #else
+        Color.primary.opacity(0.11)
+        #endif
+    }
+
+    /// Search field well. Opaque on iPad, translucent on Mac like the native field.
+    private var searchFill: Color {
+        #if os(iOS)
+        DS.Palette.elevated
+        #else
+        Color.primary.opacity(0.06)
+        #endif
+    }
+
     /// The search field pinned above the sidebar rows. A plain text field with
     /// a magnifier, rather than `.searchable`, so it sits inside the sidebar
     /// column instead of the system placing it in the toolbar.
     private var settingsSearchField: some View {
         HStack(spacing: 6) {
             Image(systemName: "magnifyingglass")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(DS.Palette.textSubdued)
                 .font(.callout)
             TextField("Search settings", text: $searchText)
                 .textFieldStyle(.plain)
@@ -80,7 +102,7 @@ struct SettingsSplitView<Section: Hashable & Identifiable, SidebarLabel: View, D
                     searchText = ""
                 } label: {
                     Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(DS.Palette.textSubdued)
                         .font(.callout)
                 }
                 .buttonStyle(.plain)
@@ -90,7 +112,7 @@ struct SettingsSplitView<Section: Hashable & Identifiable, SidebarLabel: View, D
         .padding(.vertical, 7)
         .background {
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color.primary.opacity(0.06))
+                .fill(searchFill)
         }
         .padding(.horizontal, 12)
         .padding(.top, 8)

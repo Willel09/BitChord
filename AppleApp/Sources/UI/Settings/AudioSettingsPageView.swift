@@ -34,6 +34,9 @@ struct AudioSettingsPageView: View {
                     }
                 } header: {
                     Text(page.title)
+                        .scaledFont(size: 15, weight: .bold, relativeTo: .subheadline)
+                        .foregroundStyle(DS.Palette.textPrimary)
+                        .textCase(nil)
                 } footer: {
                     Text(footer)
                 }
@@ -58,12 +61,20 @@ struct AudioSettingsPageView: View {
                         }
                     } header: {
                         Text("Current Track")
+                            .scaledFont(size: 15, weight: .bold, relativeTo: .subheadline)
+                            .foregroundStyle(DS.Palette.textPrimary)
+                            .textCase(nil)
                     } footer: {
                         Text("New stream requests use your saved preference. Already loaded or queued audio may keep its current format.")
                     }
                 }
             }
             .formStyle(.grouped)
+            #if os(iOS)
+            .scrollContentBackground(.hidden)
+            .background(DS.Palette.base)
+            #endif
+            .tint(DS.Palette.accent)
             .navigationTitle(page.title)
             .onAppear {
                 if let focus {
@@ -344,11 +355,11 @@ struct AudioSettingsPageView: View {
     private func valueRow(_ label: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(label).font(.subheadline.weight(.medium))
-            Text(value).foregroundStyle(.secondary).textSelection(.enabled)
+            Text(value).foregroundStyle(DS.Palette.textSubdued).textSelection(.enabled)
         }
     }
     private func note(_ text: String) -> some View {
-        Text(text).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        Text(text).font(.footnote).foregroundStyle(DS.Palette.textSubdued).fixedSize(horizontal: false, vertical: true)
     }
 }
 

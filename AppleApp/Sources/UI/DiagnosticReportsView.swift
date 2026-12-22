@@ -17,7 +17,7 @@ struct DiagnosticReportsView: View {
             Section {
                 Text("Recent technical events stay on this device. Reports exclude credentials and private paths. Audio capture is available separately in Audio Pipeline.")
                     .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(DS.Palette.textSubdued)
             }
             Section("Report") {
                 Button {
@@ -29,7 +29,7 @@ struct DiagnosticReportsView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Text(message ?? savedReport.lastPathComponent)
                             .font(.callout)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(DS.Palette.textSubdued)
                             .textSelection(.enabled)
                         ShareLink("Share Diagnostic Report", item: savedReport)
                         #if os(macOS)
@@ -55,10 +55,15 @@ struct DiagnosticReportsView: View {
                 if savedReport == nil, let message {
                     Text(message)
                         .font(.callout)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(DS.Palette.textSubdued)
                 }
             }
         }
+        #if os(iOS)
+        .scrollContentBackground(.hidden)
+        .background(DS.Palette.base)
+        #endif
+        .tint(DS.Palette.accent)
         .navigationTitle("Diagnostic Reports")
     }
 

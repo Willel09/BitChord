@@ -75,11 +75,11 @@ struct ResonanceSettingsView: View {
                 case .connected:
                     Text("Connected. Listens will scrobble to this server.")
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(DS.Palette.textSubdued)
                 case .rejected:
                     Text("That server, username or API key was rejected. Check each one and try again.")
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(DS.Palette.textSubdued)
                 case .idle, .checking:
                     EmptyView()
                 }
@@ -102,11 +102,19 @@ struct ResonanceSettingsView: View {
                 }
             } header: {
                 Text("Resonance")
+                    .scaledFont(size: 15, weight: .bold, relativeTo: .subheadline)
+                    .foregroundStyle(DS.Palette.textPrimary)
+                    .textCase(nil)
             } footer: {
                 Text("Scrobble to your own Resonance server. Create the API key on your server first, then type the server, username and key in — nothing is filled in for you.")
             }
         }
         .formStyle(.grouped)
+        #if os(iOS)
+        .scrollContentBackground(.hidden)
+        .background(DS.Palette.base)
+        #endif
+        .tint(DS.Palette.accent)
         .navigationTitle("Resonance")
         .onChange(of: enabled) { _, value in
             AppSettings.shared.setResonanceEnabled(value: value)

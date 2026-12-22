@@ -24,7 +24,7 @@ struct QualityPickerPage: View {
                                 .foregroundStyle(.primary)
                             Text(option.detail)
                                 .font(.subheadline)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(DS.Palette.textSubdued)
                         }
                         Spacer()
                         if selection == option.id {
@@ -36,6 +36,11 @@ struct QualityPickerPage: View {
                 }
             }
         }
+        #if os(iOS)
+        .scrollContentBackground(.hidden)
+        .background(DS.Palette.base)
+        #endif
+        .tint(DS.Palette.accent)
         .navigationTitle(title)
     }
 }
@@ -61,7 +66,7 @@ struct AutomixPerformancePage: View {
                                 .foregroundStyle(.primary)
                             Text(mode.2)
                                 .font(.subheadline)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(DS.Palette.textSubdued)
                         }
                         Spacer()
                         if selection == mode.0 {
@@ -73,6 +78,11 @@ struct AutomixPerformancePage: View {
                 }
             }
         }
+        #if os(iOS)
+        .scrollContentBackground(.hidden)
+        .background(DS.Palette.base)
+        #endif
+        .tint(DS.Palette.accent)
         .navigationTitle("Automix Performance")
     }
 }
@@ -92,6 +102,11 @@ struct SpotifyCanvasAuthView: View {
             }
         }
         .formStyle(.grouped)
+        #if os(iOS)
+        .scrollContentBackground(.hidden)
+        .background(DS.Palette.base)
+        #endif
+        .tint(DS.Palette.accent)
         .navigationTitle("Spotify Canvas")
     }
 }

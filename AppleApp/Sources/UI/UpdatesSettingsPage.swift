@@ -15,7 +15,7 @@ struct UpdatesSettingsPage: View {
                 Picker("Update channel", selection: $channel) {
                     ForEach(UpdateChannel.allCases) { Text($0.label).tag($0) }
                 }
-                Text(channel.detail).font(.callout).foregroundStyle(.secondary)
+                Text(channel.detail).font(.callout).foregroundStyle(DS.Palette.textSubdued)
             } header: {
                 Text("Update Channel")
             } footer: {
@@ -27,8 +27,8 @@ struct UpdatesSettingsPage: View {
                     if let date = release.publishedAt { LabeledContent("Published on", value: date.formatted(date: .abbreviated, time: .omitted)) }
                     Button("What’s New") { showingRelease = true }
                 }
-                Text(checker.status).font(.callout).foregroundStyle(.secondary)
-                if let date = checker.lastCheckedAt { Text("Last successful check: \(date.formatted())").font(.caption).foregroundStyle(.secondary) }
+                Text(checker.status).font(.callout).foregroundStyle(DS.Palette.textSubdued)
+                if let date = checker.lastCheckedAt { Text("Last successful check: \(date.formatted())").font(.caption).foregroundStyle(DS.Palette.textSubdued) }
                 Button {
                     Task { await checker.check() }
                 } label: {
@@ -54,6 +54,11 @@ struct UpdatesSettingsPage: View {
             #endif
         }
         .formStyle(.grouped)
+        #if os(iOS)
+        .scrollContentBackground(.hidden)
+        .background(DS.Palette.base)
+        #endif
+        .tint(DS.Palette.accent)
         .navigationTitle("Version & Updates")
         .task { await checker.pollOnce() }
         .sheet(isPresented: $showingRelease) {

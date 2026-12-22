@@ -119,7 +119,7 @@ struct SettingsLine<Trailing: View>: View {
                     if let badge {
                         Text(badge.uppercased())
                             .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(DS.Palette.onAccent)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
                             .background(Color.accentColor, in: Capsule())
@@ -128,7 +128,7 @@ struct SettingsLine<Trailing: View>: View {
                 if let subtitleLabel {
                     subtitleLabel
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(DS.Palette.textSubdued)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -378,24 +378,24 @@ struct SettingsSliderRow: View {
         if let verbatimTitle {
             if let verbatimSubtitle {
                 return SettingsLine(glyph: glyph, title: verbatimTitle, subtitle: verbatimSubtitle) {
-                    Text(valueText).foregroundStyle(.secondary).monospacedDigit()
+                    Text(valueText).foregroundStyle(DS.Palette.textSubdued).monospacedDigit()
                 }
             } else if let subtitle {
                 return SettingsLine(glyph: glyph, title: verbatimTitle, subtitle: subtitle) {
-                    Text(valueText).foregroundStyle(.secondary).monospacedDigit()
+                    Text(valueText).foregroundStyle(DS.Palette.textSubdued).monospacedDigit()
                 }
             } else {
                 return SettingsLine(glyph: glyph, title: verbatimTitle) {
-                    Text(valueText).foregroundStyle(.secondary).monospacedDigit()
+                    Text(valueText).foregroundStyle(DS.Palette.textSubdued).monospacedDigit()
                 }
             }
         } else if let verbatimSubtitle {
             return SettingsLine(glyph: glyph, title: title, subtitle: verbatimSubtitle) {
-                Text(valueText).foregroundStyle(.secondary).monospacedDigit()
+                Text(valueText).foregroundStyle(DS.Palette.textSubdued).monospacedDigit()
             }
         } else {
             return SettingsLine(glyph: glyph, title: title, subtitle: subtitle) {
-                Text(valueText).foregroundStyle(.secondary).monospacedDigit()
+                Text(valueText).foregroundStyle(DS.Palette.textSubdued).monospacedDigit()
             }
         }
     }

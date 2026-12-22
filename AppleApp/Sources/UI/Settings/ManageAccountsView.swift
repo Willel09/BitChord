@@ -55,6 +55,9 @@ struct ManageAccountsView: View {
                 }
             } header: {
                 Text("Saved Accounts")
+                    .scaledFont(size: 15, weight: .bold, relativeTo: .subheadline)
+                    .foregroundStyle(DS.Palette.textPrimary)
+                    .textCase(nil)
             } footer: {
                 if !accounts.isEmpty {
                     Text("Removing an account only affects this device. The Google account itself is not deleted.")
@@ -93,6 +96,11 @@ struct ManageAccountsView: View {
         #else
         .listStyle(.inset)
         #endif
+        #if os(iOS)
+        .scrollContentBackground(.hidden)
+        .background(DS.Palette.base)
+        #endif
+        .tint(DS.Palette.accent)
         .navigationTitle("Manage Accounts")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
@@ -139,7 +147,7 @@ struct ManageAccountsView: View {
                     if isActive {
                         Text("ACTIVE")
                             .scaledFont(size: 9, weight: .semibold)
-                            .foregroundStyle(.white)
+                            .foregroundStyle(DS.Palette.onAccent)
                             .padding(.horizontal, 5)
                             .padding(.vertical, 1.5)
                             .background(Color.accentColor, in: Capsule())
@@ -148,13 +156,13 @@ struct ManageAccountsView: View {
                 if !account.email.isEmpty {
                     Text(account.email)
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(DS.Palette.textSubdued)
                         .textCase(nil)
                 }
                 if !account.profiles.isEmpty {
                     Text("\(account.profiles.count) channel\(account.profiles.count == 1 ? "" : "s")")
                         .scaledFont(size: 11)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(DS.Palette.textSubdued)
                 }
             }
 

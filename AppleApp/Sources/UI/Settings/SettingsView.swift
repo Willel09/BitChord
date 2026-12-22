@@ -513,7 +513,7 @@ struct SettingsView: View {
         VStack(spacing: 4) {
             HStack(spacing: 10) {
                 Text("BitChord \(update.currentIdentity.version)")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(DS.Palette.textSubdued)
                 Link("GitHub", destination: URL(string: "https://github.com/bagumamartin/BitChord")!)
                     .foregroundStyle(Color.accentColor)
                     .buttonStyle(.plain)
@@ -532,7 +532,7 @@ struct SettingsView: View {
             .font(.footnote)
             Text("Native Apple Music Client for YouTube Music")
                 .font(.caption)
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(DS.Palette.textSubdued)
         }
         .frame(maxWidth: .infinity)
         .multilineTextAlignment(.center)
@@ -564,6 +564,9 @@ struct SettingsView: View {
                                     ForEach(entries) { row in rowInList(row) }
                                 } header: {
                                     Text(section.title)
+                                        .scaledFont(size: 15, weight: .bold, relativeTo: .subheadline)
+                                        .foregroundStyle(DS.Palette.textPrimary)
+                                        .textCase(nil)
                                 } footer: {
                                     footer(for: section)
                                 }
@@ -580,7 +583,7 @@ struct SettingsView: View {
                     let resultCount = sections.reduce(0) { $0 + $1.rows.count }
                     Text("\(resultCount) results")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(DS.Palette.textSubdued)
                         .accessibilityLabel(searchResultAnnouncement.isEmpty ? "\(resultCount) results" : searchResultAnnouncement)
                         .accessibilityIdentifier("settings-search-result-count")
                     ForEach(sections) { built in
@@ -590,6 +593,9 @@ struct SettingsView: View {
                             }
                         } header: {
                             Text(built.section.title)
+                                .scaledFont(size: 15, weight: .bold, relativeTo: .subheadline)
+                                .foregroundStyle(DS.Palette.textPrimary)
+                                .textCase(nil)
                         }
                         .id(built.section.id)
                     }
@@ -597,7 +603,11 @@ struct SettingsView: View {
                 }
             }
             .formStyle(.grouped)
-            .tint(Color.accentColor)
+            #if os(iOS)
+            .scrollContentBackground(.hidden)
+            .background(DS.Palette.base)
+            #endif
+            .tint(DS.Palette.accent)
             .navigationTitle("Settings")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.large)
@@ -749,12 +759,12 @@ struct SettingsView: View {
             } else {
                 Section {
                     ForEach(entries.filter { !cleanupTitles.contains($0.title) }) { row in rowInList(row) }
-                } header: { Text(section.title) } footer: { if search.isEmpty { footer(for: section) } }
+                } header: { sectionHeader(Text(section.title)) } footer: { if search.isEmpty { footer(for: section) } }
             }
             if section == .downloads {
                 Section {
                     ForEach(entries.filter { cleanupTitles.contains($0.title) }) { row in rowInList(row) }
-                } header: { Text("Free Storage") } footer: {
+                } header: { sectionHeader(Text("Free Storage")) } footer: {
                     Text("Cache actions remove temporary files. Data import and backup are on Your Data & Backup.")
                 }
             }
@@ -766,7 +776,21 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .tint(Color.accentColor)
+        #if os(iOS)
+        .scrollContentBackground(.hidden)
+        .background(DS.Palette.base)
+        #endif
+        .tint(DS.Palette.accent)
+    }
+
+    /// Section heading on the dark page: bold, white, sentence case. Takes a
+    /// `Text` built at the call site so literals such as "Free Storage" stay
+    /// localizable (a `String` parameter would render them verbatim).
+    private func sectionHeader(_ title: Text) -> some View {
+        title
+            .scaledFont(size: 15, weight: .bold, relativeTo: .subheadline)
+            .foregroundStyle(DS.Palette.textPrimary)
+            .textCase(nil)
     }
 
     @ViewBuilder private func settingsSectionPage(_ section: SettingsSection) -> some View {

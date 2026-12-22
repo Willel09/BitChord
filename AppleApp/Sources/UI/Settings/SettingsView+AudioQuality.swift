@@ -108,7 +108,7 @@ extension SettingsView {
             } label: {
                 SettingsLine(glyph: glyph, title: title, subtitle: subtitle, badge: badge) {
                     Text(AudioQualityOption.label(selection.wrappedValue, in: options))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(DS.Palette.textSubdued)
                 }
             }
             #endif

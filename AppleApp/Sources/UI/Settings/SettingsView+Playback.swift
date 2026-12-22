@@ -38,7 +38,7 @@ extension SettingsView {
                     range: 0...12, step: 1)
                     .disabled(controller.settingsAudioReadout.processingBypass != nil)
                 if let reason = controller.settingsAudioReadout.processingBypass {
-                    Text(reason).font(.footnote).foregroundStyle(.secondary)
+                    Text(reason).font(.footnote).foregroundStyle(DS.Palette.textSubdued)
                 }
             }
         }
@@ -63,7 +63,7 @@ extension SettingsView {
             }
             .disabled(!automix)
             .accessibilityHint(automix ? "Choose the phrase length for AutoMix effects" : "Enable Automix to use phrase timing")
-            if !automix { Text("Inactive · enable Automix to use phrase timing.").font(.footnote).foregroundStyle(.secondary) }
+            if !automix { Text("Inactive · enable Automix to use phrase timing.").font(.footnote).foregroundStyle(DS.Palette.textSubdued) }
         }
         rows.child("Smart Sequencing", "sequence", "order", "suggestions", "autoplay", "transition", "shuffle",
                  "automix") {
@@ -104,7 +104,7 @@ extension SettingsView {
                     ? "Allows Automix to transition between compatible tracks by beat-matching their instrumental loops"
                     : "Enable Automix to use LoopMix"
             )
-            if !automix { Text("Inactive · enable Automix to use LoopMix.").font(.footnote).foregroundStyle(.secondary) }
+            if !automix { Text("Inactive · enable Automix to use LoopMix.").font(.footnote).foregroundStyle(DS.Palette.textSubdued) }
         }
         rows.row("Skip Silence", "silence", "skip silence", "silence trimming", "gaps", "trim", "crossfade",
                  "transition", "automix", "dead air") {
@@ -132,7 +132,7 @@ extension SettingsView {
         }
         rows.child("Non-music Segments", "automix", "boundaries", "segments") {
             Text("Non-music segments and audible boundaries are always used by Automix.")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(DS.Palette.textSubdued)
         }
 
         // MARK: Rest of playback
@@ -147,7 +147,7 @@ extension SettingsView {
         }
         rows.child("Play Music Videos over Cellular", "video", "cellular", "mobile data") {
             SettingsSubToggle(title: "Play Music Videos over Cellular", isOn: $videoOverCellular).disabled(!showMusicVideos)
-            if !showMusicVideos { Text("Inactive · Show Music Videos is off.").font(.footnote).foregroundStyle(.secondary) }
+            if !showMusicVideos { Text("Inactive · Show Music Videos is off.").font(.footnote).foregroundStyle(DS.Palette.textSubdued) }
         }
         rows.row("Diagnostic Reports", "debug", "log", "report", "diagnostics") {
             PushLink("Diagnostic Reports") { DiagnosticReportsView() }
@@ -288,7 +288,7 @@ extension SettingsView {
                     subtitle: "Up to \(controller.automixInferenceThreads) inference worker\(controller.automixInferenceThreads == 1 ? "" : "s")"
                 ) {
                     Text(Self.automixPerfLabel(automixPerf))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(DS.Palette.textSubdued)
                 }
             }
         }
