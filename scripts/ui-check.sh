@@ -40,6 +40,6 @@ xcodebuild -project BitChord.xcodeproj -scheme BitChord -destination "$destinati
     -configuration Debug -derivedDataPath "$derived" \
     CODE_SIGNING_ALLOWED=NO CODE_SIGN_IDENTITY="" build -quiet 2>&1 \
     | grep -E '^/.*error:' | sort -u | head -80
-status=${pipestatus[1]}
-if (( status == 0 )); then echo "BUILD OK (${1:-mac})"; else echo "BUILD FAILED (${1:-mac}) status=$status"; fi
-exit $status
+rc=${pipestatus[1]}
+if (( rc == 0 )); then echo "BUILD OK (${1:-mac})"; else echo "BUILD FAILED (${1:-mac}) rc=$rc"; fi
+exit $rc
