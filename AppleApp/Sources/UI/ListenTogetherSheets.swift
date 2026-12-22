@@ -115,9 +115,10 @@ struct CreatePartySheet: View {
                     .accessibilityHint("Starts a new party with this nickname and size")
                 }
             }
+            #if os(iOS)
             .scrollContentBackground(.hidden)
             .background(DS.Palette.elevated)
-            .listRowBackground(DS.Palette.highlight)
+            #endif
             .tint(DS.Palette.accent)
             .formStyle(.grouped)
             .navigationTitle("Create a party")
@@ -237,9 +238,10 @@ struct JoinPartySheet: View {
                     .accessibilityHint("Looks up the party with this code without joining it")
                 }
             }
+            #if os(iOS)
             .scrollContentBackground(.hidden)
             .background(DS.Palette.elevated)
-            .listRowBackground(DS.Palette.highlight)
+            #endif
             .tint(DS.Palette.accent)
             .formStyle(.grouped)
             .navigationTitle("Join a party")
@@ -391,9 +393,10 @@ struct JoinConfirmSheet: View {
                         .accessibilityHint("Closes this sheet without joining")
                 }
             }
+            #if os(iOS)
             .scrollContentBackground(.hidden)
             .background(DS.Palette.elevated)
-            .listRowBackground(DS.Palette.highlight)
+            #endif
             .tint(DS.Palette.accent)
             .formStyle(.grouped)
             .navigationTitle("Join")
@@ -506,9 +509,10 @@ struct InviteSheet: View {
                     Text(PartyCopy.inviteFooter)
                 }
             }
+            #if os(iOS)
             .scrollContentBackground(.hidden)
             .background(DS.Palette.elevated)
-            .listRowBackground(DS.Palette.highlight)
+            #endif
             .tint(DS.Palette.accent)
             .formStyle(.grouped)
             .navigationTitle("Invite")
@@ -691,9 +695,10 @@ struct PartyServerEditor: View {
                 }
             }
         }
+        #if os(iOS)
         .scrollContentBackground(.hidden)
         .background(DS.Palette.elevated)
-        .listRowBackground(DS.Palette.highlight)
+        #endif
         .tint(DS.Palette.accent)
         .formStyle(.grouped)
         .navigationTitle("Party server")

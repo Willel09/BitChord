@@ -17,9 +17,10 @@ struct LyricsProviderSheet: View {
                     providerRow(source)
                 }
             }
+            #if os(iOS)
             .scrollContentBackground(.hidden)
             .background(DS.Palette.elevated)
-            .listRowBackground(DS.Palette.highlight)
+            #endif
             .tint(DS.Palette.accent)
             .navigationTitle("Lyrics source")
             #if os(iOS)
@@ -115,7 +116,7 @@ struct LyricsProviderSheet: View {
                 .accessibilityLabel("Found")
         case .notFound:
             Image(systemName: "xmark.circle")
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(DS.Palette.textSubdued)
                 .accessibilityLabel("Nothing found")
         case .blocked:
             Image(systemName: "hand.raised.circle")
@@ -123,7 +124,7 @@ struct LyricsProviderSheet: View {
                 .accessibilityLabel("Provider blocks third-party apps")
         case .notFetched:
             Image(systemName: "circle.dotted")
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(DS.Palette.textSubdued)
                 .accessibilityLabel("Waiting")
         }
     }

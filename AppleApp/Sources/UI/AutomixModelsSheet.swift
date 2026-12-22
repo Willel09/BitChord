@@ -488,7 +488,7 @@ struct AutomixModelsSheet: View {
                             }
                             Text("Models are downloaded once and verified via SHA-256. Manage anytime in Settings.")
                                 .font(.caption2)
-                                .foregroundStyle(.tertiary)
+                                .foregroundStyle(DS.Palette.textSubdued)
                                 .multilineTextAlignment(.center)
                         }
                         .padding(.horizontal, 20)
@@ -698,9 +698,10 @@ struct AutomixModelsPage: View {
                 Text("Beat This! (beat and downbeat detection, optionally accelerated by Core ML), open-unmix umxhq (vocal detection), and the Core ML compilation of the same Beat This! checkpoint. All are downloaded once and verified against a pinned checksum.")
             }
         }
+        #if os(iOS)
         .scrollContentBackground(.hidden)
         .background(DS.Palette.elevated)
-        .listRowBackground(DS.Palette.highlight)
+        #endif
         .tint(DS.Palette.accent)
         .formStyle(.grouped)
         .navigationTitle("Automix Models")

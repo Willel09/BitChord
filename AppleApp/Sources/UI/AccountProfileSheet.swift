@@ -159,9 +159,10 @@ struct AccountProfileSheet: View {
                     }
                 }
             }
+            #if os(iOS)
             .scrollContentBackground(.hidden)
             .background(DS.Palette.elevated)
-            .listRowBackground(DS.Palette.highlight)
+            #endif
             .tint(DS.Palette.accent)
             #if os(iOS)
             .listStyle(.insetGrouped)
@@ -321,7 +322,7 @@ struct AccountProfileSheet: View {
                                 .foregroundStyle(DS.Palette.onAccent)
                                 .padding(.horizontal, 5)
                                 .padding(.vertical, 1.5)
-                                .background(Color.accentColor.opacity(0.85), in: Capsule())
+                                .background(DS.Palette.accent, in: Capsule())
                         }
                     }
                     if !profile.handle.isEmpty {
