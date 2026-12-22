@@ -195,8 +195,9 @@ private struct MoodTile: View {
                         .rotationEffect(.degrees(25))
                         .offset(x: geo.size.width * 0.62, y: geo.size.height * 0.34)
                 }
+                LinearGradient(colors: [.black.opacity(0.45), .clear], startPoint: .top, endPoint: .init(x: 0.5, y: 0.7))
                 Text(category.title)
-                    .font(.system(size: 20, weight: .bold))
+                    .scaledFont(size: 20, weight: .bold, relativeTo: .headline)
                     .foregroundStyle(.white)
                     .shadow(color: .black.opacity(0.25), radius: 3, x: 0, y: 1)
                     .lineLimit(2)

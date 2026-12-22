@@ -1689,7 +1689,7 @@ struct SearchView: View {
                     RecentSearchStore.clear()
                     historyRevision &+= 1
                 }
-                .font(.system(size: 13, weight: .bold))
+                .scaledFont(size: 13, weight: .bold, relativeTo: .footnote)
                 .foregroundStyle(DS.Palette.textSubdued)
             }
 
@@ -1733,11 +1733,11 @@ struct SearchView: View {
 
                     VStack(alignment: .leading, spacing: 3) {
                         Text(entity.title)
-                            .font(DS.Typeface.cardTitle)
+                            .scaledFont(size: 15, weight: .semibold, relativeTo: .subheadline)
                             .foregroundStyle(DS.Palette.textPrimary)
                             .lineLimit(1)
                         Text(isQuery ? "Search" : (entity.subtitle.isEmpty ? entity.typeLabel : "\(entity.subtitle) · \(entity.typeLabel)"))
-                            .font(DS.Typeface.caption)
+                            .scaledFont(size: 13, relativeTo: .footnote)
                             .foregroundStyle(DS.Palette.textSubdued)
                             .lineLimit(1)
                     }
@@ -1763,8 +1763,7 @@ struct SearchView: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
         .frame(width: recentCardWidth, alignment: .leading)
-        .background(DS.Palette.surface, in: RoundedRectangle(cornerRadius: DS.Metrics.cardRadius, style: .continuous))
-        .dsHover(radius: DS.Metrics.cardRadius, rest: .clear)
+        .dsHover(radius: DS.Metrics.cardRadius, rest: DS.Palette.surface)
 
         // A recent track gets the same menu as a result row, so it can be
         // queued or filed without interrupting what is playing — upstream's
@@ -2133,8 +2132,10 @@ private struct SearchCategoryTile: View {
                     .offset(x: geometry.size.width * 0.58, y: geometry.size.height * 0.38)
                 }
 
+                // Dark wash so white type holds contrast on bright tiles.
+                LinearGradient(colors: [.black.opacity(0.45), .clear], startPoint: .top, endPoint: .init(x: 0.5, y: 0.7))
                 Text(category.title)
-                    .font(.system(size: 17, weight: .bold))
+                    .scaledFont(size: 17, weight: .bold, relativeTo: .headline)
                     .foregroundStyle(.white)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)

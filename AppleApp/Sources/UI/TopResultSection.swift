@@ -11,6 +11,22 @@ struct TopResultSection: View {
     @Environment(PlaybackController.self) private var controller
     @Environment(AppModel.self) private var appModel
 
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    #endif
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    /// Phone widths and accessibility sizes: smaller art, details stacked below.
+    private var compact: Bool {
+        #if os(iOS)
+        return sizeClass == .compact || typeSize.isAccessibilitySize
+        #else
+        return typeSize.isAccessibilitySize
+        #endif
+    }
+    private var artSide: CGFloat { compact ? 72 : 92 }
+    private var pagePad: CGFloat { compact ? 16 : 24 }
+
     let hit: SearchHitDTO
     let scope: SearchView.Scope
     /// "Go to album" needs a query rather than an id, because the album page is
@@ -24,10 +40,10 @@ struct TopResultSection: View {
                 .font(DS.Typeface.section)
                 .foregroundStyle(DS.Palette.textPrimary)
                 .accessibilityAddTraits(.isHeader)
-                .padding(.horizontal, 24)
+                .padding(.horizontal, pagePad)
 
             card
-                .padding(.horizontal, 24)
+                .padding(.horizontal, pagePad)
         }
         .padding(.top, 12)
         .padding(.bottom, 20)
@@ -37,7 +53,8 @@ struct TopResultSection: View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .top, spacing: 14) {
                 artwork
-                details
+                if !typeSize.isAccessibilitySize { details }
+                Spacer(minLength: 0)
                 Menu {
                     menu
                 } label: {
@@ -51,12 +68,11 @@ struct TopResultSection: View {
                 .help("More")
                 .accessibilityLabel("More")
             }
+            if typeSize.isAccessibilitySize { details }
             actionsRow
         }
-        .padding(14)
-        .padding(6)
-        .background(DS.Palette.surface, in: RoundedRectangle(cornerRadius: DS.Metrics.cardRadius, style: .continuous))
-        .dsHover(radius: DS.Metrics.cardRadius)
+        .padding(compact ? 12 : 20)
+        .dsHover(radius: DS.Metrics.cardRadius, rest: DS.Palette.surface)
         .contentShape(Rectangle())
         .onTapGesture(perform: togglePlayback)
         .liftPreview {
@@ -83,11 +99,11 @@ struct TopResultSection: View {
                     artworkPlaceholder
                 }
             }
-            .frame(width: 92, height: 92)
+            .frame(width: artSide, height: artSide)
             .modifier(ArtworkClipModifier(isArtist: isArtist))
         } else {
             artworkPlaceholder
-                .frame(width: 92, height: 92)
+                .frame(width: artSide, height: artSide)
         }
     }
 
@@ -116,7 +132,7 @@ struct TopResultSection: View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(alignment: .firstTextBaseline, spacing: 5) {
                 Text(hit.title)
-                    .font(.system(size: 28, weight: .heavy))
+                    .scaledFont(size: compact ? 20 : 28, weight: .heavy, relativeTo: .title)
                     .foregroundStyle(DS.Palette.textPrimary)
                     .minimumScaleFactor(0.7)
                     .lineLimit(2)
@@ -126,7 +142,7 @@ struct TopResultSection: View {
                 }
             }
             Text(typeLabel)
-                .font(DS.Typeface.micro)
+                .scaledFont(size: 11, weight: .semibold, relativeTo: .caption2)
                 .foregroundStyle(DS.Palette.textPrimary)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 4)
@@ -137,7 +153,7 @@ struct TopResultSection: View {
                 // would fire both. The card's menu carries the credited-artist
                 // actions instead (OpenArtistAction in SongActionButtons).
                 Text(subtitle)
-                    .font(DS.Typeface.caption)
+                    .scaledFont(size: 13, relativeTo: .footnote)
                     .foregroundStyle(DS.Palette.textSubdued)
                     .lineLimit(1)
             }
@@ -187,10 +203,10 @@ struct TopResultSection: View {
                 }
             } label: {
                 Label("Add to Playlist", systemImage: "text.badge.plus")
-                    .font(.system(size: 13, weight: .bold))
+                    .scaledFont(size: 13, weight: .bold, relativeTo: .footnote)
                     .foregroundStyle(DS.Palette.textPrimary)
                     .padding(.horizontal, 14)
-                    .frame(height: 36)
+                    .frame(minHeight: 44)
                     .overlay(Capsule().strokeBorder(DS.Palette.textMuted, lineWidth: 1))
                     .contentShape(Capsule())
             }
@@ -216,7 +232,7 @@ struct TopResultSection: View {
         return current.id == entry.id || (hit.videoId != nil && current.videoId == hit.videoId)
     }
 
-    private var typeLabel: String {
+    private var typeLabel: LocalizedStringKey {
         switch (hit.browseType ?? "").uppercased() {
         case "ARTIST": return "Artist"
         case "ALBUM": return "Album"

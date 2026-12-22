@@ -54,7 +54,7 @@ struct MoodGenrePlaylistsView: View {
                                                 Image(systemName: "chevron.right")
                                                     .font(.caption.weight(.semibold))
                                             }
-                                            .font(.system(size: 13, weight: .bold))
+                                            .scaledFont(size: 13, weight: .bold, relativeTo: .footnote)
                                             .foregroundStyle(DS.Palette.textSubdued)
                                         }
                                     }
