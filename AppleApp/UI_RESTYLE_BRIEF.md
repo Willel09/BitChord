@@ -57,7 +57,7 @@ Only presentation changes.
 - `lazy-audit-macos.md` / `lazy-audit-ios.md` — usability/a11y findings. Fix the ones in your files while restyling.
 
 ## Must-fix rules from the audits
-- **Never white on green.** Anything on `DS.Palette.accent` uses black (`DS.Palette.onAccent`). Check `.borderedProminent` buttons, badges, swipe tints in your files — give them `.foregroundStyle(DS.Palette.onAccent)` or a custom style.
+- **Never white on green.** Anything on `DS.Palette.accent` uses `DS.Palette.onAccent` (black in dark mode). Check `.borderedProminent` buttons, badges, swipe tints in your files — give them `.foregroundStyle(DS.Palette.onAccent)` or a custom style.
 - Green as text only on dark surfaces.
 - Hit targets ≥ 44pt on iOS, ≥ 32pt on Mac (`.contentShape` + frame).
 - Every icon-only button has an `accessibilityLabel`; selected states get `.isSelected`; hover-only controls must also appear on keyboard focus and exist as `accessibilityAction`s.

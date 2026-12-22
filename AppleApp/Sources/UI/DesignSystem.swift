@@ -37,10 +37,13 @@ enum DS {
         static let textMuted = dynamic(dark: 0x7C7C7C, light: 0x8A8A8A)
 
         /// The single brand accent.
-        static let accent = Color(hex: 0x1ED760)
-        static let accentPressed = Color(hex: 0x1AA34A)
-        /// Text/glyph drawn on top of `accent`.
-        static let onAccent = Color.black
+        /// Bright green on dark surfaces; a darker green in Light mode so green
+        /// text keeps ≥ 4.5:1 on white.
+        static let accent = dynamic(dark: 0x1ED760, light: 0x117A37)
+        static let accentPressed = dynamic(dark: 0x1AA34A, light: 0x0D5F2B)
+        /// Text/glyph drawn on top of `accent` (black on bright green, white
+        /// on the darker light-mode green).
+        static let onAccent = dynamic(dark: 0x000000, light: 0xFFFFFF)
 
         static let danger = Color(hex: 0xF15E6C)
 
@@ -188,10 +191,10 @@ struct DSChip: View {
     var body: some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 13, weight: .medium))
+                .scaledFont(size: 13, weight: .medium, relativeTo: .subheadline)
                 .lineLimit(1)
                 .padding(.horizontal, 14)
-                .frame(height: DS.Metrics.chipHeight)
+                .frame(minHeight: DS.Metrics.chipHeight)
                 .foregroundStyle(isSelected ? DS.Palette.onAccent : DS.Palette.textPrimary)
                 .background(Capsule().fill(isSelected ? DS.Palette.accent : DS.Palette.highlight))
                 #if os(iOS)
