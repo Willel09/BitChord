@@ -181,6 +181,7 @@ struct RecapDetailView: View {
             .padding(.horizontal, 24)
             .padding(.vertical, 20)
         }
+        .dsPageBackground()
         .navigationTitle(title)
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)

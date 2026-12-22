@@ -21,7 +21,9 @@ struct TopResultSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Top result")
-                .font(.headline)
+                .font(DS.Typeface.section)
+                .foregroundStyle(DS.Palette.textPrimary)
+                .accessibilityAddTraits(.isHeader)
                 .padding(.horizontal, 24)
 
             card
@@ -32,8 +34,8 @@ struct TopResultSection: View {
     }
 
     private var card: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 14) {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(alignment: .top, spacing: 14) {
                 artwork
                 details
                 Menu {
@@ -41,8 +43,8 @@ struct TopResultSection: View {
                 } label: {
                     Image(systemName: "ellipsis")
                         .scaledFont(size: 16, weight: .semibold)
-                        .foregroundStyle(.secondary)
-                        .frame(width: 36, height: 36)
+                        .foregroundStyle(DS.Palette.textSubdued)
+                        .frame(width: 44, height: 44)
                         .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
@@ -52,11 +54,9 @@ struct TopResultSection: View {
             actionsRow
         }
         .padding(14)
-        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(.separator.opacity(0.5), lineWidth: 0.5)
-        )
+        .padding(6)
+        .background(DS.Palette.surface, in: RoundedRectangle(cornerRadius: DS.Metrics.cardRadius, style: .continuous))
+        .dsHover(radius: DS.Metrics.cardRadius)
         .contentShape(Rectangle())
         .onTapGesture(perform: togglePlayback)
         .liftPreview {
@@ -83,11 +83,11 @@ struct TopResultSection: View {
                     artworkPlaceholder
                 }
             }
-            .frame(width: 72, height: 72)
+            .frame(width: 92, height: 92)
             .modifier(ArtworkClipModifier(isArtist: isArtist))
         } else {
             artworkPlaceholder
-                .frame(width: 72, height: 72)
+                .frame(width: 92, height: 92)
         }
     }
 
@@ -97,14 +97,14 @@ struct TopResultSection: View {
             if isArtist {
                 content.clipShape(Circle())
             } else {
-                content.clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                content.clipShape(RoundedRectangle(cornerRadius: DS.Metrics.artRadius, style: .continuous))
             }
         }
     }
 
     private var artworkPlaceholder: some View {
-        RoundedRectangle(cornerRadius: 10, style: .continuous)
-            .fill(.quaternary)
+        RoundedRectangle(cornerRadius: DS.Metrics.artRadius, style: .continuous)
+            .fill(DS.Palette.highlight)
             .overlay(
                 Image(systemName: "music.note")
                     .font(.title2)
@@ -116,28 +116,36 @@ struct TopResultSection: View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(alignment: .firstTextBaseline, spacing: 5) {
                 Text(hit.title)
-                    .font(.headline.weight(.semibold))
+                    .font(.system(size: 28, weight: .heavy))
+                    .foregroundStyle(DS.Palette.textPrimary)
+                    .minimumScaleFactor(0.7)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
                 if hit.isExplicit == true {
                     ExplicitMark(color: .secondary, size: 13)
                 }
             }
+            Text(typeLabel)
+                .font(DS.Typeface.micro)
+                .foregroundStyle(DS.Palette.textPrimary)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .background(Capsule().fill(DS.Palette.base))
             if let subtitle = hit.subtitle, !subtitle.isEmpty {
                 // Plain text rather than the player's per-artist credit links:
                 // the whole card toggles playback on tap, and a link inside it
                 // would fire both. The card's menu carries the credited-artist
                 // actions instead (OpenArtistAction in SongActionButtons).
                 Text(subtitle)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .font(DS.Typeface.caption)
+                    .foregroundStyle(DS.Palette.textSubdued)
                     .lineLimit(1)
             }
             if let album = hit.albumName, !album.isEmpty, let artist = hit.subtitle {
                 Button(album) { onGoToAlbum("\(artist) \(album)") }
                     .buttonStyle(.plain)
                     .font(.subheadline)
-                    .foregroundStyle(.tint)
+                    .foregroundStyle(DS.Palette.textSubdued)
                     .lineLimit(1)
             }
         }
@@ -148,20 +156,22 @@ struct TopResultSection: View {
     private var actionsRow: some View {
         HStack(spacing: 10) {
             Button(action: togglePlayback) {
-                if isBufferingThis {
-                    HStack(spacing: 6) {
-                        ProgressView().controlSize(.small)
-                        Text("Loading")
+                Group {
+                    if isBufferingThis {
+                        ProgressView().controlSize(.small).tint(DS.Palette.onAccent)
+                    } else {
+                        Image(systemName: isPlayingThis ? "pause.fill" : "play.fill")
+                            .font(.system(size: 18, weight: .bold))
+                            .contentTransition(.symbolEffect(.replace))
                     }
-                    .font(.callout.weight(.semibold))
-                } else {
-                    Label(isPlayingThis ? "Pause" : "Play", systemImage: isPlayingThis ? "pause.fill" : "play.fill")
-                        .font(.callout.weight(.semibold))
-                        .contentTransition(.symbolEffect(.replace))
                 }
+                .foregroundStyle(DS.Palette.onAccent)
+                .frame(width: 48, height: 48)
+                .background(Circle().fill(DS.Palette.accent))
+                .contentShape(Circle())
             }
-            .buttonStyle(.bordered)
-            .tint(isPlayingThis || isBufferingThis ? Color.accentColor : nil)
+            .buttonStyle(DSPressScale())
+            // Shown on hover on the Mac; the card tap and this button both toggle.
             .accessibilityLabel(isBufferingThis ? "Pause playback while loading" : (isPlayingThis ? "Pause" : "Play"))
             Button {
                 if let videoId = hit.videoId {
@@ -177,9 +187,14 @@ struct TopResultSection: View {
                 }
             } label: {
                 Label("Add to Playlist", systemImage: "text.badge.plus")
-                    .font(.callout.weight(.semibold))
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(DS.Palette.textPrimary)
+                    .padding(.horizontal, 14)
+                    .frame(height: 36)
+                    .overlay(Capsule().strokeBorder(DS.Palette.textMuted, lineWidth: 1))
+                    .contentShape(Capsule())
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(DSPressScale())
             .disabled(hit.videoId == nil)
         }
     }
@@ -199,6 +214,15 @@ struct TopResultSection: View {
         guard let current = controller.current else { return false }
         let entry = hit.asEntry()
         return current.id == entry.id || (hit.videoId != nil && current.videoId == hit.videoId)
+    }
+
+    private var typeLabel: String {
+        switch (hit.browseType ?? "").uppercased() {
+        case "ARTIST": return "Artist"
+        case "ALBUM": return "Album"
+        case "PLAYLIST": return "Playlist"
+        default: return hit.isVideo == true ? "Video" : "Song"
+        }
     }
 
     private var isPlayingThis: Bool { isCurrentTrack && controller.isPlaying }
