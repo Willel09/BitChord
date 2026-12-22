@@ -83,12 +83,16 @@ struct MiniPlayerView: View {
                     .fill(DS.Palette.divider)
                     .frame(height: 1)
                 HStack {
-                    Button("Open BitChord") {
+                    Button {
                         NSApp.activate()
                         NSApp.windows.first { $0.canBecomeMain }?.makeKeyAndOrderFront(nil)
+                    } label: {
+                        Text("Open BitChord").frame(minHeight: 32).contentShape(.rect)
                     }
                     Spacer()
-                    Button("Mini Player") { openWindow(id: MiniPlayerWindow.id) }
+                    Button { openWindow(id: MiniPlayerWindow.id) } label: {
+                        Text("Mini Player").frame(minHeight: 32).contentShape(.rect)
+                    }
                 }
                 .buttonStyle(.borderless)
                 .scaledFont(size: 13, weight: .semibold)
@@ -99,6 +103,8 @@ struct MiniPlayerView: View {
                     Label("Window Behavior", systemImage: "macwindow")
                 }
                 .menuStyle(.borderlessButton)
+                .frame(minHeight: 32)
+                .contentShape(.rect)
                 .foregroundStyle(DS.Palette.textSubdued)
             }
         }
@@ -126,11 +132,25 @@ struct MiniPlayerView: View {
         }
         .buttonStyle(DSPressScale())
         .disabled(controller.current == nil && controller.queue.isEmpty)
-        .help(controller.isPlaying ? "Pause" : "Play")
-        .accessibilityLabel(controller.isPlaying ? "Pause" : "Play")
+        .help(showsPause ? "Pause" : "Play")
+        .accessibilityLabel(showsPause ? "Pause" : "Play")
     }
 
+    /// The artwork opens the full player in the main window.
     private var artwork: some View {
+        Button {
+            NSApp.activate()
+            appModel.nowPlayingPresented = true
+        } label: {
+            artworkImage
+        }
+        .buttonStyle(DSPressScale())
+        .disabled(controller.current == nil)
+        .help("Open Now Playing")
+        .accessibilityLabel("Open Now Playing")
+    }
+
+    private var artworkImage: some View {
         Group {
             if controller.current != nil {
                 VideoSurface(cornerRadius: DS.Metrics.artRadius) {
@@ -146,11 +166,7 @@ struct MiniPlayerView: View {
         .frame(width: 56, height: 56)
         .clipShape(.rect(cornerRadius: DS.Metrics.artRadius, style: .continuous))
         .shadow(color: .black.opacity(0.35), radius: 6, y: 3)
-        .onTapGesture {
-            guard controller.current != nil else { return }
-            NSApp.activate()
-            appModel.nowPlayingPresented = true
-        }
+        .contentShape(.rect)
     }
 
     private var progress: some View {
@@ -164,7 +180,9 @@ struct MiniPlayerView: View {
                     ),
                     in: 0...max(duration, 1)
                 )
-                .controlSize(.mini)
+                .controlSize(.regular)
+                .frame(minHeight: 32)
+                .contentShape(.rect)
                 .tint(DS.Palette.accent)
                 .disabled(duration <= 0)
                 .accessibilityLabel("Playback position")

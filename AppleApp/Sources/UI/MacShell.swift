@@ -62,7 +62,9 @@ struct MacPillInset: ViewModifier {
     @State private var windowWidth: CGFloat = 0
 
     /// The bar's band: 72 pt of controls with an 8 pt canvas gutter above and
-    /// below. `ToastHost` keeps its banners clear of this band.
+    /// below, 88 pt in all. `ToastHost` keeps its banners 96 pt clear of the
+    /// window's bottom, so the band must not grow past that: the narrow
+    /// window's icon bar goes above the panels instead of on top of the bar.
     static let barHeight: CGFloat = DS.Metrics.nowPlayingBarHeight
     static let gutter: CGFloat = DS.Metrics.panelGap
 
@@ -75,24 +77,29 @@ struct MacPillInset: ViewModifier {
         // toolbar's sidebar button away.
         let compact = windowWidth > 0 && windowWidth < 900
         VStack(spacing: 0) {
-            content
-            VStack(spacing: Self.gutter) {
-                if compact {
-                    MacCompactNavigationBar()
-                }
-                PlaybackPill()
-                    .frame(maxWidth: .infinity, minHeight: Self.barHeight)
+            if compact {
+                MacCompactNavigationBar()
+                    .padding(.top, Self.gutter)
+                    .opacity(isPlayerPresented ? 0 : 1)
+                    .allowsHitTesting(!isPlayerPresented)
+                    .accessibilityHidden(isPlayerPresented)
+                    .frame(height: isPlayerPresented ? 0 : nil, alignment: .bottom)
+                    .clipped()
+                    .background(DS.Palette.canvas)
             }
-            .padding(.horizontal, Self.gutter)
-            .padding(.vertical, Self.gutter)
-            .frame(maxWidth: .infinity)
-            .background(DS.Palette.canvas)
-            .opacity(isPlayerPresented ? 0 : 1)
-            .allowsHitTesting(!isPlayerPresented)
-            .accessibilityHidden(isPlayerPresented)
-            .frame(height: isPlayerPresented ? 0 : nil, alignment: .top)
-            .clipped()
-            .focusSection()
+            content
+            PlaybackPill()
+                .frame(maxWidth: .infinity, minHeight: Self.barHeight, maxHeight: Self.barHeight)
+                .padding(.horizontal, Self.gutter)
+                .padding(.vertical, Self.gutter)
+                .frame(maxWidth: .infinity)
+                .background(DS.Palette.canvas)
+                .opacity(isPlayerPresented ? 0 : 1)
+                .allowsHitTesting(!isPlayerPresented)
+                .accessibilityHidden(isPlayerPresented)
+                .frame(height: isPlayerPresented ? 0 : nil, alignment: .top)
+                .clipped()
+                .focusSection()
         }
         .background(WindowWidthReader { windowWidth = $0 }.frame(width: 0, height: 0))
     }
@@ -116,10 +123,10 @@ private struct MacCompactNavigationBar: View {
         HStack(spacing: 4) {
             ForEach(tabs.indices, id: \.self) { index in
                 let (tab, title, symbol) = tabs[index]
+                let isSelected = isSelected(tab)
                 Button {
                     appModel.requestedTab = tab
                 } label: {
-                    let isSelected = selectedTab == tab.rawValue
                     Label(title, systemImage: symbol)
                         .labelStyle(.iconOnly)
                         .symbolVariant(isSelected ? .fill : .none)
@@ -135,7 +142,7 @@ private struct MacCompactNavigationBar: View {
                 .buttonStyle(DSPressScale())
                 .help(title)
                 .accessibilityLabel(title)
-                .accessibilityAddTraits(selectedTab == tab.rawValue ? .isSelected : [])
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
             }
         }
         .padding(.horizontal, 6)
@@ -145,6 +152,18 @@ private struct MacCompactNavigationBar: View {
         // fill needs no Reduce Transparency fallback.
         .background(DS.Palette.elevated, in: Capsule())
         .frame(maxWidth: .infinity)
+    }
+
+    /// The Mac remembers the sidebar row as its library section (Songs,
+    /// Albums, a playlist's Playlists…), never as `.library` itself: any of
+    /// them lights the Library button.
+    private func isSelected(_ tab: AppModel.Tab) -> Bool {
+        let stored = AppModel.Tab(rawValue: selectedTab) ?? .home
+        guard tab == .library else { return stored == tab }
+        switch stored {
+        case .home, .explore, .radio, .search: return false
+        default: return true
+        }
     }
 }
 
@@ -223,7 +242,7 @@ private struct MacAccountToolbarButton: View {
                         .foregroundStyle(DS.Palette.textSubdued)
                 }
             }
-            .frame(width: 28, height: 28)
+            .frame(width: 32, height: 32)
             .contentShape(Circle())
         } primaryAction: {
             // One click opens the sheet, as the menu's only item does; the

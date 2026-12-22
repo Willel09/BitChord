@@ -459,6 +459,9 @@ struct RootView: View {
         // as well as the page and is the same on every pushed page.
         macSplitColumns
             .modifier(MacPillInset(isPlayerPresented: appModel.nowPlayingPresented))
+            // Over the bar as well as the columns: the bar's Lyrics and Queue
+            // buttons open and close the right panel through this binding.
+            .environment(\.macInspectorSelection, $macInspector)
             .background(DS.Palette.canvas.ignoresSafeArea())
             .containerBackground(DS.Palette.canvas, for: .window)
     }
