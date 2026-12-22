@@ -1,4 +1,5 @@
 import SwiftUI
+import ImageIO
 import BitChordShared
 #if canImport(UIKit)
 import UIKit
@@ -71,37 +72,62 @@ struct PlaybackPill: View {
     @State private var miniTint: Color = PlaybackPill.restTint
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var iOSPill: some View {
-        HStack(spacing: isRegularWidth ? 8 : 4) {
-            if isRegularWidth {
-                padLeadingTransport
-            }
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-            Button {
-                appModel.nowPlayingPresented = true
-            } label: {
-                HStack(spacing: inline ? 8 : 10) {
-                    artwork(side: inline ? 30 : 40, radius: inline ? 6 : DS.Metrics.artRadius)
-                    info
-                    Spacer(minLength: 4)
+    /// At accessibility text sizes on iPhone the title and artist get their
+    /// own row (two lines each) and the controls sit below, all still there.
+    private var stacksForLargeText: Bool {
+        dynamicTypeSize.isAccessibilitySize && !isRegularWidth && !inline
+    }
+
+    private var openPlayerButton: some View {
+        Button {
+            appModel.nowPlayingPresented = true
+        } label: {
+            HStack(spacing: inline ? 8 : 10) {
+                artwork(side: inline ? 30 : 40, radius: inline ? 6 : DS.Metrics.artRadius)
+                info
+                Spacer(minLength: 4)
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(miniPlayerAccessibilityLabel)
+        .accessibilityHint("Opens Now Playing")
+        // The horizontal swipe skips, which a screen reader cannot do:
+        // the same skips as named actions on the pill.
+        .accessibilityAction(named: "Previous") { accessibilitySkip(forward: false) }
+        .accessibilityAction(named: "Next") { accessibilitySkip(forward: true) }
+    }
+
+    @ViewBuilder
+    private var iOSPillContent: some View {
+        if stacksForLargeText {
+            VStack(alignment: .leading, spacing: 2) {
+                openPlayerButton
+                HStack(spacing: 0) {
+                    Spacer(minLength: 0)
+                    buttons
                 }
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(miniPlayerAccessibilityLabel)
-            .accessibilityHint("Opens Now Playing")
-            // The horizontal swipe skips, which a screen reader cannot do:
-            // the same skips as named actions on the pill.
-            .accessibilityAction(named: "Previous") { accessibilitySkip(forward: false) }
-            .accessibilityAction(named: "Next") { accessibilitySkip(forward: true) }
-
-            if isRegularWidth {
-                padTrailingControls
-            } else {
-                buttons
+        } else {
+            HStack(spacing: isRegularWidth ? 8 : 4) {
+                if isRegularWidth {
+                    padLeadingTransport
+                }
+                openPlayerButton
+                if isRegularWidth {
+                    padTrailingControls
+                } else {
+                    buttons
+                }
             }
         }
+    }
+
+    private var iOSPill: some View {
+        iOSPillContent
         .padding(.leading, 8)
         .padding(.trailing, inline ? 4 : 2)
         .padding(.vertical, inline ? 0 : 6)
@@ -117,7 +143,7 @@ struct PlaybackPill: View {
             id: controller.current?.id ?? "",
             bytes: controller.current?.artworkData?.count ?? 0
         )) {
-            updateMiniTint()
+            await updateMiniTint()
         }
         .contentShape(.rect)
         // Long press: what is coming next. Upstream's mini player answers a long
@@ -211,24 +237,42 @@ struct PlaybackPill: View {
     /// Neutral card colour with nothing playing or before the sleeve loads.
     static let restTint = Color(hex: 0x2A2A2A)
 
-    private func updateMiniTint() {
+    /// Decodes and samples the sleeve off the main actor: ImageIO shrinks
+    /// it to a 24pt thumbnail first, so the palette never decodes full size.
+    private func updateMiniTint() async {
         guard let current = controller.current else {
             miniTint = Self.restTint
             return
         }
-        let sampled = ArtworkPalette.pageTint(
-            from: current.artworkData,
-            seed: current.id.hashValue,
-            dark: true
-        ).accent
-        let tint = Self.darkened(sampled)
+        let data = current.artworkData
+        let seed = current.id.hashValue
+        let tint = await Task.detached(priority: .utility) {
+            let small = data.flatMap(Self.thumbnailPNG)
+            let sampled = ArtworkPalette.pageTint(from: small, seed: seed, dark: true).accent
+            return Self.darkened(sampled)
+        }.value
+        guard !Task.isCancelled else { return }
         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.35)) {
             miniTint = tint
         }
     }
 
+    private nonisolated static func thumbnailPNG(_ data: Data) -> Data? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let thumb = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                  kCGImageSourceCreateThumbnailFromImageAlways: true,
+                  kCGImageSourceThumbnailMaxPixelSize: 24,
+              ] as CFDictionary)
+        else { return nil }
+        let out = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(out, "public.png" as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(dest, thumb, nil)
+        guard CGImageDestinationFinalize(dest) else { return nil }
+        return out as Data
+    }
+
     /// Caps lightness and saturation so white text keeps ≥ 4.5:1 on any sleeve.
-    private static func darkened(_ color: Color) -> Color {
+    private nonisolated static func darkened(_ color: Color) -> Color {
         var h: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
         UIColor(color).getHue(&h, saturation: &s, brightness: &b, alpha: &a)
         return Color(
@@ -330,7 +374,8 @@ struct PlaybackPill: View {
 
     /// Shuffle · previous · round white play · next · repeat.
     private var macTransport: some View {
-        HStack(spacing: 8) {
+        let locked = PartyStore.shared.state.controlsLocked
+        return HStack(spacing: 8) {
             barButton("Shuffle", system: "shuffle", active: controller.shuffleEnabled) {
                 controller.toggleShuffle()
             }
@@ -338,14 +383,14 @@ struct PlaybackPill: View {
             barButton("Previous", system: "backward.end.fill") {
                 controller.previous()
             }
-            .disabled(!controller.canPlayPrevious)
+            .disabled(!controller.canPlayPrevious || locked)
 
             macPlayButton
 
             barButton("Next", system: "forward.end.fill") {
                 controller.next()
             }
-            .disabled(!controller.canPlayNext)
+            .disabled(!controller.canPlayNext || locked)
 
             Button {
                 withAnimation(.spring(response: 0.28, dampingFraction: 0.8)) {
@@ -424,7 +469,6 @@ struct PlaybackPill: View {
                 }
             }
             AirPlayRouteButton()
-                .frame(width: 20, height: 20)
                 .frame(width: 32, height: 32)
                 .help("AirPlay")
                 .accessibilityLabel("AirPlay")
@@ -476,19 +520,12 @@ struct PlaybackPill: View {
         return controller.volume < 0.5 ? "speaker.wave.1.fill" : "speaker.wave.2.fill"
     }
 
-    /// Wide bars show the volume popover's contents in place: the same mute
-    /// toggle and the same slider, always visible.
+    /// Wide bars add an always-visible slider beside the speaker. The speaker
+    /// keeps its own hover / click-to-pin popover (with the mute toggle); the
+    /// slider carries mute as a named action of its own.
     private var inlineVolume: some View {
         HStack(spacing: 2) {
-            Button { toggleMute() } label: {
-                Image(systemName: speakerIcon)
-                    .scaledFont(size: 14, weight: .semibold)
-                    .frame(width: 32, height: 32)
-                    .contentShape(.rect)
-            }
-            .buttonStyle(BarIconStyle(active: false))
-            .help(controller.volume == 0 ? "Unmute" : "Mute")
-            .accessibilityLabel(controller.volume == 0 ? "Unmute" : "Mute")
+            volumeButton
 
             PillSlider(
                 volume: Binding(
@@ -498,6 +535,9 @@ struct PlaybackPill: View {
                 showsLeadingIcon: false
             )
             .frame(width: 93)
+            .accessibilityAction(named: controller.volume == 0 ? Text("Unmute") : Text("Mute")) {
+                toggleMute()
+            }
         }
     }
 
@@ -523,7 +563,7 @@ struct PlaybackPill: View {
         .buttonStyle(BarIconStyle(active: false))
         .help("Volume")
         .accessibilityLabel("Volume")
-        .accessibilityValue("\(Int(controller.volume * 100)) percent")
+        .accessibilityValue(String(localized: "\(Int(controller.volume * 100)) percent"))
         .onHover { hovering in
             volumeButtonHovering = hovering
             if hovering {
@@ -549,7 +589,7 @@ struct PlaybackPill: View {
             Button { toggleMute() } label: {
                 Image(systemName: speakerIcon)
                     .scaledFont(size: 13, weight: .semibold)
-                    .frame(width: 20, height: 20)
+                    .frame(width: 32, height: 32)
                     .contentShape(.rect)
             }
             .buttonStyle(.plain)
@@ -655,7 +695,7 @@ struct PlaybackPill: View {
 
     private var miniPlayerAccessibilityLabel: String {
         var parts = [controller.current?.title ?? "Not Playing", controller.current?.artist ?? ""]
-        if controller.current?.videoId != nil { parts.append(controller.isLiked ? "Liked" : "Not liked") }
+        if controller.current?.videoId != nil { parts.append(controller.isLiked ? String(localized: "Liked") : String(localized: "Not liked")) }
         return parts.filter { !$0.isEmpty }.joined(separator: ", ")
     }
 
@@ -772,7 +812,7 @@ struct PlaybackPill: View {
         .help(controller.isLiked ? "Remove from Liked" : "Like")
         .accessibilityLabel(controller.isLiked ? "Remove from Liked" : "Like")
         .accessibilityAddTraits(controller.isLiked ? .isSelected : [])
-        .disabled(controller.current == nil)
+        .disabled(controller.current?.videoId == nil)
     }
 
     /// Cross-device Connect: a speaker-and-phone glyph at rest, green once a
@@ -1030,7 +1070,8 @@ struct PlaybackPill: View {
                     .contentShape(.rect)
             }
             .buttonStyle(.plain)
-            .disabled(!controller.canPlayPrevious)
+            .opacity(locked ? 0.3 : 1)
+            .disabled(!controller.canPlayPrevious || locked)
             .accessibilityLabel("Previous")
 
             if controller.isBuffering {
@@ -1098,7 +1139,6 @@ struct PlaybackPill: View {
                 }
 
             AirPlayRouteButton()
-                .frame(width: 22, height: 22)
                 .frame(width: 44, height: 44)
                 .accessibilityLabel("AirPlay")
 
@@ -1127,6 +1167,7 @@ private struct BarIconStyle: ButtonStyle {
         let showsDot: Bool
         let rest: Color
         @Environment(\.isEnabled) private var isEnabled
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
         @State private var hovering = false
 
         var body: some View {
@@ -1142,7 +1183,7 @@ private struct BarIconStyle: ButtonStyle {
                     }
                 }
                 .opacity(isEnabled ? (configuration.isPressed ? 0.7 : 1) : 0.35)
-                .scaleEffect(configuration.isPressed ? 0.94 : 1)
+                .scaleEffect(configuration.isPressed && !reduceMotion ? 0.94 : 1)
                 .onHover { hovering = $0 && isEnabled }
                 .animation(.easeOut(duration: 0.12), value: hovering)
                 .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
@@ -1165,7 +1206,7 @@ private struct BarPlayStyle: ButtonStyle {
 
         var body: some View {
             configuration.label
-                .scaleEffect(configuration.isPressed ? 0.96 : (hovering && !reduceMotion ? 1.06 : 1))
+                .scaleEffect(reduceMotion ? 1 : (configuration.isPressed ? 0.96 : (hovering ? 1.06 : 1)))
                 .opacity(isEnabled ? 1 : 0.4)
                 .onHover { hovering = $0 && isEnabled }
                 .animation(.easeOut(duration: 0.12), value: hovering)
@@ -1174,32 +1215,40 @@ private struct BarPlayStyle: ButtonStyle {
     }
 }
 
-/// Elapsed time · seek track · remaining time, always visible.
+/// Elapsed time · seek track · remaining time, always visible. While the
+/// thumb is dragged the times follow it locally; the seek lands on release.
 private struct MacBarSeekBar: View {
     @Environment(PlaybackController.self) private var controller
+    @State private var dragFraction: Double?
 
     var body: some View {
         let duration = controller.duration
         let hasDuration = duration > 0
-        let position = min(max(controller.position, 0), max(duration, 0))
+        let locked = PartyStore.shared.state.controlsLocked
+        let played = min(max(controller.position, 0), max(duration, 0))
+        let position = dragFraction.map { $0 * duration } ?? played
         HStack(spacing: 8) {
             Text(hasDuration ? clock(position) : "-:--")
                 .frame(width: 40, alignment: .trailing)
             BarTrack(
-                fraction: hasDuration ? position / duration : 0,
+                fraction: hasDuration ? played / duration : 0,
                 window: transitionFractions,
                 mixing: controller.smartMixInProgress,
-                onScrub: { fraction in controller.seek(to: fraction * duration) }
+                commitsOnRelease: true,
+                onScrub: { fraction in controller.seek(to: fraction * duration) },
+                onDragChanged: { dragFraction = $0 }
             )
-            .disabled(!hasDuration)
+            .disabled(!hasDuration || locked)
             .accessibilityElement()
-            .accessibilityLabel("Playback position")
-            .accessibilityValue(hasDuration ? "\(clock(position)) of \(clock(duration))" : "Not available")
+            .accessibilityLabel(String(localized: "Playback position"))
+            .accessibilityValue(hasDuration
+                ? String(localized: "\(clock(position)) of \(clock(duration))")
+                : String(localized: "Not available"))
             .accessibilityAdjustableAction { direction in
-                guard hasDuration else { return }
+                guard hasDuration, !PartyStore.shared.state.controlsLocked else { return }
                 switch direction {
-                case .increment: controller.seek(to: min(duration, position + 5))
-                case .decrement: controller.seek(to: max(0, position - 5))
+                case .increment: controller.seek(to: min(duration, played + 5))
+                case .decrement: controller.seek(to: max(0, played - 5))
                 default: break
                 }
             }
@@ -1213,8 +1262,9 @@ private struct MacBarSeekBar: View {
     /// The planned Automix transition, as fractions of the track.
     private var transitionFractions: ClosedRange<Double>? {
         let duration = controller.duration
+        // Already normalised to 0…1 by the controller (see Common.swift).
         guard duration > 0, let w = controller.smartTransitionWindow, w.end > w.start else { return nil }
-        return (w.start / duration)...(w.end / duration)
+        return w.start...w.end
     }
 
     private func clock(_ seconds: Double, remaining: Bool = false) -> String {
@@ -1233,16 +1283,20 @@ private struct BarTrack: View {
     var fraction: Double
     var window: ClosedRange<Double>? = nil
     var mixing = false
+    /// Seek bars commit once on release; the volume slider follows live.
+    var commitsOnRelease = false
     var onScrub: (Double) -> Void
+    var onDragChanged: (Double?) -> Void = { _ in }
 
     @Environment(\.isEnabled) private var isEnabled
     @State private var hovering = false
-    @State private var dragging = false
+    @State private var dragFraction: Double?
+    private var dragging: Bool { dragFraction != nil }
 
     var body: some View {
         GeometryReader { geo in
             let w = max(geo.size.width, 1)
-            let f = min(max(fraction, 0), 1)
+            let f = min(max(dragFraction ?? fraction, 0), 1)
             let lit = (hovering || dragging) && isEnabled
             ZStack(alignment: .leading) {
                 Capsule().fill(DS.Palette.textPrimary.opacity(0.3))
@@ -1283,10 +1337,17 @@ private struct BarTrack: View {
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { g in
-                        dragging = true
-                        onScrub(min(max(g.location.x / w, 0), 1))
+                        guard isEnabled else { return }
+                        let x = min(max(g.location.x / w, 0), 1)
+                        dragFraction = x
+                        onDragChanged(x)
+                        if !commitsOnRelease { onScrub(x) }
                     }
-                    .onEnded { _ in dragging = false }
+                    .onEnded { _ in
+                        if commitsOnRelease, let x = dragFraction { onScrub(x) }
+                        dragFraction = nil
+                        onDragChanged(nil)
+                    }
             )
             .animation(.easeOut(duration: 0.12), value: lit)
             .animation(.easeInOut(duration: 0.45), value: mixing)
@@ -1314,7 +1375,7 @@ struct PillSlider: View {
         }
         .accessibilityElement()
         .accessibilityLabel("Volume")
-        .accessibilityValue("\(Int(volume * 100)) percent")
+        .accessibilityValue(String(localized: "\(Int(volume * 100)) percent"))
         .accessibilityAdjustableAction { direction in
             switch direction {
             case .increment: volume = min(1, volume + 0.1)
