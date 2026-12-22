@@ -435,6 +435,7 @@ struct NowPlayingMorePopover: View {
         .buttonStyle(.plain)
         .help(label)
         .accessibilityLabel(label)
+        .accessibilityAddTraits(active ? .isSelected : [])
     }
 
     private func popoverRow(
@@ -498,6 +499,15 @@ struct NowPlayingMorePopover: View {
     }
 }
 
+/// The menu's destructive red: the design system's coral on dark, a deeper
+/// red on a light popover where the coral would be too faint to read.
+private enum MenuPalette {
+    static let danger = Color(nsColor: NSColor(name: nil) { appearance in
+        let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) != .aqua
+        return NSColor(hex: isDark ? 0xF15E6C : 0xC4283A)
+    })
+}
+
 private struct PopoverMenuRow: View {
     let title: String
     let systemImage: String
@@ -512,11 +522,11 @@ private struct PopoverMenuRow: View {
             HStack(spacing: 10) {
                 Image(systemName: systemImage)
                     .scaledFont(size: 14, weight: .medium)
-                    .foregroundStyle(destructive ? DS.Palette.danger : DS.Palette.textSubdued)
+                    .foregroundStyle(destructive ? MenuPalette.danger : DS.Palette.textSubdued)
                     .frame(width: 18)
                 Text(title)
                     .font(.system(size: 14))
-                    .foregroundStyle(destructive ? DS.Palette.danger : DS.Palette.textPrimary)
+                    .foregroundStyle(destructive ? MenuPalette.danger : DS.Palette.textPrimary)
                     .lineLimit(1)
                 Spacer(minLength: 4)
                 if let trailingSystemImage {
@@ -1222,7 +1232,7 @@ struct PlaylistPickerView: View {
                                 }
                                 Spacer()
                                 Image(systemName: selected.contains(list.playlistId) ? "checkmark.circle.fill" : "circle")
-                                    .foregroundStyle(selected.contains(list.playlistId) ? Color.accentColor : .secondary)
+                                    .foregroundStyle(selected.contains(list.playlistId) ? DS.Palette.accent : .secondary)
                                     .font(.title3)
                             }
                             .contentShape(.rect)
@@ -1385,7 +1395,7 @@ struct ConfirmationDialog<ConfirmLabel: View>: View {
                 // text on a bright fill.
                 Button(action: { onConfirm(); dismiss() }) {
                     confirmLabel()
-                        .font(.system(size: 15, weight: .bold))
+                        .scaledFont(size: 15, weight: .bold, relativeTo: .body)
                         .foregroundStyle(destructive ? Color.black : DS.Palette.base)
                         .frame(maxWidth: .infinity)
                         .frame(minHeight: 44)
@@ -1395,7 +1405,7 @@ struct ConfirmationDialog<ConfirmLabel: View>: View {
                 .buttonStyle(DSPressScale(scale: 0.98))
                 Button(role: .cancel) { dismiss() } label: {
                     Text("Cancel")
-                        .font(.system(size: 15, weight: .bold))
+                        .scaledFont(size: 15, weight: .bold, relativeTo: .body)
                         .foregroundStyle(DS.Palette.textPrimary)
                         .frame(maxWidth: .infinity)
                         .frame(minHeight: 44)

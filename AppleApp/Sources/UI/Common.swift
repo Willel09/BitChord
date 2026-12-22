@@ -912,6 +912,10 @@ struct SongRow: View {
     @Environment(\.rowSelection) private var rowSelection
     #if os(macOS)
     @Environment(\.rowFocus) private var rowFocus
+    @FocusState private var focusedLocally: Bool
+    /// Keyboard focus on this row, from the page's shared binding when there
+    /// is one and from the row's own focus state always.
+    private var isFocused: Bool { focusedLocally || rowFocus?.wrappedValue == entry.id }
     #endif
 
     /// How many lines a track's text may take.
@@ -943,7 +947,7 @@ struct SongRow: View {
     /// focused row, not just under the pointer.
     private var revealsControls: Bool {
         #if os(macOS)
-        hovering || isSelected || rowFocus?.wrappedValue == entry.id
+        hovering || isSelected || isFocused
         #else
         true
         #endif
@@ -958,7 +962,7 @@ struct SongRow: View {
     /// The playing track's green, darkened on a light page where the bright
     /// accent would fail contrast as text.
     private var activeTint: Color {
-        colorScheme == .dark ? DS.Palette.accent : Color(hex: 0x117A37)
+        DS.Palette.accent
     }
 
     private var tableMode: Bool {
@@ -970,26 +974,40 @@ struct SongRow: View {
     }
 
     var body: some View {
-        Group {
+        // The row's main content is one VoiceOver element carrying the row's
+        // actions; the "…" menu stays a separate, reachable sibling.
+        HStack(spacing: 0) {
             #if os(macOS)
-            rowContent
-                .modifier(MacRowInteraction(
-                    id: entry.id,
-                    play: play,
-                    selection: rowSelection
-                ))
+            mainElement(
+                rowContent
+                    .modifier(MacRowInteraction(
+                        id: entry.id,
+                        play: play,
+                        selection: rowSelection
+                    ))
+                    // Tracked here too, so the hover-only controls show for
+                    // keyboard focus on pages that install no shared binding.
+                    .focused($focusedLocally)
+            )
+            moreMenu
+                // Not fully transparent: SwiftUI drops a zero-opacity view
+                // from the accessibility tree, and VoiceOver must still find
+                // the menu on a row the pointer is not over.
+                .opacity(revealsControls ? 1 : 0.001)
+                .allowsHitTesting(revealsControls)
+                .padding(.trailing, tableMode ? 8 : 4)
             #else
             // A phone row is the play button itself: there is no pointer to
             // select with, and a double click would mean starting it twice.
             // The "…" sits beside the button, not inside its label, so its
             // menu opens instead of the tap starting the track.
-            HStack(spacing: 0) {
+            mainElement(
                 Button(action: play) {
                     rowContent
                 }
                 .buttonStyle(.plain)
-                moreMenu
-            }
+            )
+            moreMenu
             #endif
         }
         .background {
@@ -1000,7 +1018,7 @@ struct SongRow: View {
         .overlay {
             // A visible keyboard focus ring: the selected tint alone is faint
             // on the dark page.
-            if rowFocus?.wrappedValue == entry.id {
+            if isFocused {
                 RoundedRectangle(cornerRadius: DS.Metrics.artRadius, style: .continuous)
                     .strokeBorder(DS.Palette.textPrimary.opacity(0.55), lineWidth: 1.5)
                     .allowsHitTesting(false)
@@ -1009,23 +1027,6 @@ struct SongRow: View {
         #endif
         .onHover { hovering = $0 }
         .animation(.easeOut(duration: 0.12), value: hovering)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(accessibilityLabel)
-        .accessibilityAddTraits(active || isSelected ? [.isButton, .isSelected] : .isButton)
-        // The element ignores its children, so its actions belong on the element
-        // rather than inside the row: VoiceOver's press and "Play" both start it,
-        // as they did when the row was a Button. The row's other everyday
-        // actions are named too, so they are not swipe- or hover-only.
-        .accessibilityAction { play() }
-        .accessibilityAction(named: "Play") { play() }
-        .accessibilityAction(named: "Play Next") {
-            (playNext ?? { controller.playNext(entry) })()
-            toast.queueNotice("Playing next: \(entry.title)")
-        }
-        .accessibilityAction(named: "Add to Queue") {
-            (addToQueue ?? { controller.addToQueue(entry) })()
-            toast.queueNotice("Added to queue: \(entry.title)")
-        }
         .songContextMenu(entry, playlistBrowseId: playlistBrowseId, playlistOwned: playlistOwned)
         #if os(iOS)
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
@@ -1080,6 +1081,25 @@ struct SongRow: View {
             }
         }
         #endif
+    }
+
+    /// The row's single VoiceOver element: one sentence, the play press, and
+    /// the everyday actions by name, so none of them is swipe- or hover-only.
+    private func mainElement<Content: View>(_ content: Content) -> some View {
+        content
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(accessibilityLabel)
+            .accessibilityAddTraits(active || isSelected ? [.isButton, .isSelected] : .isButton)
+            .accessibilityAction { play() }
+            .accessibilityAction(named: "Play") { play() }
+            .accessibilityAction(named: "Play Next") {
+                (playNext ?? { controller.playNext(entry) })()
+                toast.queueNotice("Playing next: \(entry.title)")
+            }
+            .accessibilityAction(named: "Add to Queue") {
+                (addToQueue ?? { controller.addToQueue(entry) })()
+                toast.queueNotice("Added to queue: \(entry.title)")
+            }
     }
 
     /// The lane itself, shared by both platforms' interaction wrappers.
@@ -1160,7 +1180,7 @@ struct SongRow: View {
                     toast.queueNotice("Playing next: \(entry.title)")
                 } label: {
                     Image(systemName: "text.line.first.and.arrowtriangle.forward")
-                        .frame(width: 28, height: 32)
+                        .frame(width: 32, height: 32)
                         .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
@@ -1171,7 +1191,7 @@ struct SongRow: View {
                     toast.queueNotice("Added to queue: \(entry.title)")
                 } label: {
                     Image(systemName: "text.badge.plus")
-                        .frame(width: 28, height: 32)
+                        .frame(width: 32, height: 32)
                         .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
@@ -1189,15 +1209,10 @@ struct SongRow: View {
                     .foregroundStyle(DS.Palette.textSubdued)
                     .frame(minWidth: tableMode ? 44 : nil, alignment: .trailing)
             }
-            #if os(macOS)
-            moreMenu
-                .opacity(revealsControls ? 1 : 0)
-                .allowsHitTesting(revealsControls)
-            #endif
         }
         .padding(.vertical, tableMode ? 8 : 4)
         .padding(.leading, 8)
-        .padding(.trailing, tableMode ? 8 : 4)
+        .padding(.trailing, 4)
         .frame(minHeight: DS.Metrics.rowHeight)
         .contentShape(.rect)
     }

@@ -420,7 +420,13 @@ struct DetailView: View {
 
         return VStack(alignment: .leading, spacing: 0) {
             ZStack(alignment: .bottomLeading) {
-                heroImage(url: page.thumbnailUrl, data: headerArt, height: artHeight)
+                // Clipped here rather than on the whole stack, so the glass
+                // band below can run past the picture's foot.
+                Color.clear
+                    .frame(height: artHeight)
+                    .frame(maxWidth: .infinity)
+                    .overlay { heroImage(url: page.thumbnailUrl, data: headerArt, height: artHeight) }
+                    .clipped()
 
                 if let canvasURL {
                     CanvasPlayer(url: canvasURL, fallbackURL: canvasFallbackURL, isPlaying: true)
@@ -443,6 +449,13 @@ struct DetailView: View {
                 )
                 .frame(height: artHeight)
                 .allowsHitTesting(false)
+
+                // Upstream's glass across the picture's foot, under the name.
+                mergeBand
+                    .frame(height: 80)
+                    .frame(maxWidth: .infinity)
+                    .offset(y: 20)
+                    .allowsHitTesting(false)
 
                 VStack(alignment: .leading, spacing: 6) {
                     if let signature = artistSignature, signature.artistName == title {
@@ -474,18 +487,34 @@ struct DetailView: View {
                     if let listeners {
                         Text("\(listeners) monthly listeners")
                             .scaledFont(size: 14, relativeTo: .subheadline)
-                            .foregroundStyle(.white.opacity(0.85))
+                            .foregroundStyle(.white.opacity(0.9))
                             .lineLimit(1)
                     }
                 }
                 .padding(.horizontal, pagePadding)
                 .padding(.bottom, 14)
                 .frame(maxWidth: contentMaxWidth, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                // A scrim sized to the text itself, so the white name keeps
+                // at least 4.5:1 over a white photo however short the hero
+                // is (a landscape window included).
+                .background(alignment: .bottom) {
+                    LinearGradient(
+                        stops: [
+                            .init(color: .clear, location: 0),
+                            .init(color: .black.opacity(0.6), location: 0.35),
+                            .init(color: .black.opacity(0.78), location: 1)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                    .padding(.top, -56)
+                    .allowsHitTesting(false)
+                }
                 .environment(\.colorScheme, .dark)
             }
             .frame(height: artHeight)
             .frame(maxWidth: .infinity)
-            .clipped()
 
             // Upstream's header is the name (or its logo) alone: the
             // subscriber and listener counts also close the page, in About.
@@ -607,6 +636,14 @@ struct DetailView: View {
                             .scaledFont(size: 14, weight: .bold, relativeTo: .subheadline)
                             .foregroundStyle(DS.Palette.textPrimary)
                             .lineLimit(1)
+                            // The whole line's height is the target, not
+                            // just the glyphs.
+                            #if os(iOS)
+                            .frame(minHeight: 44)
+                            #else
+                            .frame(minHeight: 32)
+                            #endif
+                            .contentShape(.rect)
                     }
                     .buttonStyle(.plain)
                 } else {
@@ -694,15 +731,49 @@ struct DetailView: View {
                 releaseSecondaryControls(page, tint: tint)
                 Spacer(minLength: 0)
             } else {
-                releaseSecondaryControls(page, tint: tint)
-                Spacer(minLength: 0)
-                CircleIconButton(icon: Image(.bchShuffle), label: "Shuffle", active: shuffling) {
-                    playContext(page, shuffled: true)
+                // A phone row is six controls wide. It keeps its gaps when
+                // they fit, closes them on a narrow screen, and at the very
+                // narrowest (or at large text) breaks onto a second line, so
+                // every control stays on screen.
+                ViewThatFits(in: .horizontal) {
+                    compactReleaseRow(page, tint: tint, spacing: 8, isPlaying: isPlaying, shuffling: shuffling)
+                    compactReleaseRow(page, tint: tint, spacing: 0, isPlaying: isPlaying, shuffling: shuffling)
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 0) {
+                            releaseSecondaryControls(page, tint: tint)
+                            Spacer(minLength: 0)
+                        }
+                        HStack(spacing: 8) {
+                            Spacer(minLength: 0)
+                            compactPlayControls(page, isPlaying: isPlaying, shuffling: shuffling)
+                        }
+                    }
                 }
-                DSPlayButton(isPlaying: isPlaying, size: 56) { playContext(page) }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func compactReleaseRow(
+        _ page: DetailPageModel,
+        tint: ArtworkPalette.PageTint,
+        spacing: CGFloat,
+        isPlaying: Bool,
+        shuffling: Bool
+    ) -> some View {
+        HStack(spacing: spacing) {
+            releaseSecondaryControls(page, tint: tint)
+            Spacer(minLength: 0)
+            compactPlayControls(page, isPlaying: isPlaying, shuffling: shuffling)
+        }
+    }
+
+    @ViewBuilder
+    private func compactPlayControls(_ page: DetailPageModel, isPlaying: Bool, shuffling: Bool) -> some View {
+        CircleIconButton(icon: Image(.bchShuffle), label: "Shuffle", active: shuffling) {
+            playContext(page, shuffled: true)
+        }
+        DSPlayButton(isPlaying: isPlaying, size: 56) { playContext(page) }
     }
 
     /// Save, Download, Search and More: the same controls in either layout.
@@ -738,17 +809,7 @@ struct DetailView: View {
     /// The collection's download state as the row's arrow, opening the same
     /// download rows the More menu carries.
     private func downloadMenu(_ page: DetailPageModel) -> some View {
-        let store = DownloadStore.shared
-        let owner = store.collections.first { $0.browseId == browseId }
-        let requests = owner?.requests ?? []
-        let downloaded = !requests.isEmpty && store.savedEntries(for: browseId).count == requests.count
-        return CircleMenuButton(
-            label: downloaded ? "Downloaded" : "Download",
-            systemImage: downloaded ? "arrow.down.circle.fill" : "arrow.down.circle",
-            active: downloaded
-        ) {
-            CollectionDownloadActions(browseId: browseId, title: page.title)
-        }
+        CollectionDownloadButton(browseId: browseId, title: page.title)
     }
 
     /// Plays or pauses this page as a context, with the current shuffle state.
@@ -864,7 +925,11 @@ struct DetailView: View {
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .foregroundStyle(DS.Palette.textSubdued)
+                        #if os(iOS)
+                        .frame(width: 44, height: 44)
+                        #else
                         .frame(width: 32, height: 32)
+                        #endif
                         .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
@@ -993,6 +1058,31 @@ struct DetailView: View {
         .clipped()
     }
 
+    /// One pane of glass across the artwork/page join, masked to arrive from
+    /// nothing and leave to nothing so neither of its own edges shows.
+    /// Skipped with Reduce Motion's blur sibling (`reduce_dynamic_blur`), like
+    /// upstream, leaving the gradient to settle the join on its own.
+    @ViewBuilder
+    private var mergeBand: some View {
+        if PlatformSettings.shared.getBoolean(key: "reduce_dynamic_blur", default: false) {
+            EmptyView()
+        } else {
+            Rectangle()
+                .fill(.ultraThinMaterial)
+                .mask(
+                    LinearGradient(
+                        stops: [
+                            .init(color: .clear, location: 0),
+                            .init(color: .black, location: 0.5),
+                            .init(color: .clear, location: 1),
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+        }
+    }
+
     /// The page behind everything: the base colour with the artwork's tint
     /// washing down from the top.
     private func pageWash(tint: ArtworkPalette.PageTint) -> some View {
@@ -1103,7 +1193,7 @@ struct DetailView: View {
                 CircleIconButton(
                     icon: Image(systemName: latestReleaseSaved ? "checkmark" : "plus"),
                     label: latestReleaseSaved ? "Remove from Library" : "Add to Library",
-                    size: 40,
+                    size: 44,
                     active: latestReleaseSaved,
                     disabled: savingLatestRelease
                 ) {
@@ -1907,10 +1997,14 @@ private struct CollapsingCover: ViewModifier {
             content.visualEffect { view, proxy in
                 let scrolled = max(0, 10 - proxy.frame(in: .scrollView).minY)
                 let progress = min(scrolled / 240, 1)
+                // Shrinking from the top lifts the foot by this much; the lag
+                // never exceeds it, so the cover can't slide onto the title.
+                let shrink = 0.3 * progress
+                let lag = min(scrolled * 0.25, proxy.size.height * shrink)
                 return view
-                    .scaleEffect(1 - 0.3 * progress, anchor: .bottom)
+                    .scaleEffect(1 - shrink, anchor: .top)
                     .opacity(1 - progress)
-                    .offset(y: scrolled * 0.45)
+                    .offset(y: lag)
             }
         } else {
             content
@@ -1987,6 +2081,33 @@ private struct SubscribeCapsule: View {
     }
 }
 
+/// The action row's download arrow. Its own view, so the download store is
+/// read only here (and only as far as needed) rather than by the whole header.
+private struct CollectionDownloadButton: View {
+    let browseId: String
+    let title: String
+
+    var body: some View {
+        let downloaded = isDownloaded
+        CircleMenuButton(
+            label: downloaded ? "Downloaded" : "Download",
+            systemImage: downloaded ? "arrow.down.circle.fill" : "arrow.down.circle",
+            active: downloaded
+        ) {
+            CollectionDownloadActions(browseId: browseId, title: title)
+        }
+    }
+
+    /// Every song of the collection saved. A collection never downloaded has
+    /// no owner, so the saved-songs scan is skipped for it.
+    private var isDownloaded: Bool {
+        let store = DownloadStore.shared
+        guard let owner = store.collections.first(where: { $0.browseId == browseId }),
+              !owner.requests.isEmpty else { return false }
+        return store.savedEntries(for: browseId).count == owner.requests.count
+    }
+}
+
 /// A glyph that opens a menu: the row's "…", and the download arrow.
 private struct CircleMenuButton<Content: View>: View {
     let label: String
@@ -2018,6 +2139,7 @@ private struct CircleMenuButton<Content: View>: View {
         .menuStyle(.borderlessButton)
         #endif
         .accessibilityLabel(label)
+        .accessibilityAddTraits(active ? .isSelected : [])
         .help(label)
     }
 }
