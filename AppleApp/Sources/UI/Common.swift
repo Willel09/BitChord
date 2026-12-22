@@ -913,6 +913,10 @@ struct SongRow: View {
     #if os(macOS)
     @Environment(\.rowFocus) private var rowFocus
     @FocusState private var focusedLocally: Bool
+    /// Keyboard and VoiceOver focus on the row's own "…", so tabbing or
+    /// swiping onto it shows it even on a row that isn't selected.
+    @FocusState private var menuFocused: Bool
+    @AccessibilityFocusState private var menuAccessibilityFocused: Bool
     /// Keyboard focus on this row, from the page's shared binding when there
     /// is one and from the row's own focus state always.
     private var isFocused: Bool { focusedLocally || rowFocus?.wrappedValue == entry.id }
@@ -947,7 +951,7 @@ struct SongRow: View {
     /// focused row, not just under the pointer.
     private var revealsControls: Bool {
         #if os(macOS)
-        hovering || isSelected || isFocused
+        hovering || isSelected || isFocused || menuFocused || menuAccessibilityFocused
         #else
         true
         #endif
@@ -990,6 +994,8 @@ struct SongRow: View {
                     .focused($focusedLocally)
             )
             moreMenu
+                .focused($menuFocused)
+                .accessibilityFocused($menuAccessibilityFocused)
                 // Not fully transparent: SwiftUI drops a zero-opacity view
                 // from the accessibility tree, and VoiceOver must still find
                 // the menu on a row the pointer is not over.
