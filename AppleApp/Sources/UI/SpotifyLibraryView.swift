@@ -59,7 +59,7 @@ struct SpotifyLibraryView: View {
                     Text("Connect Spotify to browse your library, Liked Songs and playlists. The sp_dc cookie from an open Spotify web session is all BitChord needs — it stays in the Keychain and is never sent anywhere but Spotify.")
                         .fixedSize(horizontal: false, vertical: true)
                     Text("Add it in Settings › Spotify Canvas, then come back.")
-                        .font(DS.Typeface.caption)
+                        .scaledFont(size: 13)
                         .foregroundStyle(DS.Palette.textSubdued)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -68,7 +68,7 @@ struct SpotifyLibraryView: View {
             } else {
                 if let error {
                     Section {
-                        Text(error).foregroundStyle(DS.Palette.danger)
+                        Text(error).foregroundStyle(LibraryColors.danger)
                     }
                 }
                 Section {
@@ -90,11 +90,11 @@ struct SpotifyLibraryView: View {
                                 .clipShape(RoundedRectangle(cornerRadius: DS.Metrics.artRadius))
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(playlist.name)
-                                        .font(DS.Typeface.rowTitle)
+                                        .scaledFont(size: 16)
                                         .foregroundStyle(DS.Palette.textPrimary)
                                         .lineLimit(1)
                                     if let owner = playlist.owner, !owner.isEmpty {
-                                        Text("Playlist • \(owner)").font(DS.Typeface.caption).foregroundStyle(DS.Palette.textSubdued).lineLimit(1)
+                                        Text("Playlist • \(owner)").scaledFont(size: 13).foregroundStyle(DS.Palette.textSubdued).lineLimit(1)
                                     }
                                 }
                                 Spacer(minLength: 8)

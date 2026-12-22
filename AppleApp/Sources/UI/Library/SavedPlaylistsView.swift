@@ -143,6 +143,7 @@ struct SavedPlaylistsView: View {
     @State private var activeImportID: UUID?
     @State private var showImportMessage = false
     @State private var importMessage = ""
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var local = LocalLibrary.shared
     @State private var m3uPlaylists: [LocalM3uPlaylist] = []
 
@@ -320,10 +321,10 @@ struct SavedPlaylistsView: View {
     private var signedOutPrompt: some View {
         VStack(spacing: 10) {
             Text("Sign in for your playlists")
-                .font(DS.Typeface.title)
+                .scaledFont(size: 24, weight: .bold)
                 .foregroundStyle(DS.Palette.textPrimary)
             Text("Playlists you save on YouTube Music show up here. Imports stay on this device either way.")
-                .font(DS.Typeface.body)
+                .scaledFont(size: 14)
                 .foregroundStyle(DS.Palette.textSubdued)
                 .multilineTextAlignment(.center)
             Button("Sign In") { auth.loginPresented = true }
@@ -341,14 +342,14 @@ struct SavedPlaylistsView: View {
                 .foregroundStyle(DS.Palette.textSubdued)
                 .accessibilityHidden(true)
             Text("No playlists on this device yet")
-                .font(DS.Typeface.title)
+                .scaledFont(size: 24, weight: .bold)
                 .foregroundStyle(DS.Palette.textPrimary)
                 .multilineTextAlignment(.center)
             Text("Import a CSV or TSV playlist, or add a music folder to discover local M3U playlists.")
-                .font(DS.Typeface.body)
+                .scaledFont(size: 14)
                 .foregroundStyle(DS.Palette.textSubdued)
                 .multilineTextAlignment(.center)
-            HStack {
+            let actions = Group {
                 Button("Import Playlist File", systemImage: "doc.badge.plus") { showImportPicker = true }
                     .buttonStyle(LibraryPillButtonStyle(prominent: true))
                 PushLink { LocalMusicView() } label: {
@@ -362,6 +363,13 @@ struct SavedPlaylistsView: View {
                 }
                 .buttonStyle(DSPressScale())
             }
+            Group {
+                if dynamicTypeSize.isAccessibilitySize {
+                    VStack(spacing: 10) { actions }
+                } else {
+                    HStack { actions }
+                }
+            }
             .padding(.top, 10)
         }
         .frame(maxWidth: .infinity)
@@ -370,7 +378,7 @@ struct SavedPlaylistsView: View {
     }
 
     /// A 64pt library row: square art tile, title, subdued subtitle.
-    private func deviceRow(title: String, subtitle: String) -> some View {
+    private func deviceRow(title: String, subtitle: LocalizedStringKey) -> some View {
         HStack(spacing: 12) {
             ZStack {
                 RoundedRectangle(cornerRadius: DS.Metrics.artRadius, style: .continuous)
@@ -382,11 +390,11 @@ struct SavedPlaylistsView: View {
             .frame(width: 64, height: 64)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(DS.Typeface.rowTitle)
+                    .scaledFont(size: 16)
                     .foregroundStyle(DS.Palette.textPrimary)
                     .lineLimit(1)
                 Text(subtitle)
-                    .font(DS.Typeface.caption)
+                    .scaledFont(size: 13)
                     .foregroundStyle(DS.Palette.textSubdued)
                     .lineLimit(1)
             }
@@ -401,7 +409,7 @@ struct SavedPlaylistsView: View {
     private var deviceSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("On This Device")
-                .font(DS.Typeface.section)
+                .scaledFont(size: 22, weight: .bold)
                 .foregroundStyle(DS.Palette.textPrimary)
             VStack(spacing: 0) {
                 ForEach(devicePlaylists) { playlist in
@@ -427,7 +435,7 @@ struct SavedPlaylistsView: View {
                     } label: {
                         deviceRow(
                             title: playlist.name,
-                            subtitle: "Playlist • \(playlist.tracks.count) \(playlist.tracks.count == 1 ? "song" : "songs")"
+                            subtitle: playlist.tracks.count == 1 ? "Playlist • 1 song" : "Playlist • \(playlist.tracks.count) songs"
                         )
                     }
                     .buttonStyle(.plain)

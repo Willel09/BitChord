@@ -69,7 +69,7 @@ struct UnifiedAlbumsView: View {
                             if hasDevice {
                                 VStack(alignment: .leading, spacing: 10) {
                                     Text("On This Device")
-                                        .font(DS.Typeface.section)
+                                        .scaledFont(size: 22, weight: .bold)
                                         .foregroundStyle(DS.Palette.textPrimary)
                                         .padding(.horizontal, inset)
                                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 165, maximum: 215), spacing: 18)], spacing: 24) {
@@ -149,7 +149,7 @@ struct UnifiedAlbumsView: View {
         VStack(alignment: .leading, spacing: 10) {
             if let title {
                 Text(title)
-                    .font(DS.Typeface.section)
+                    .scaledFont(size: 22, weight: .bold)
                     .foregroundStyle(DS.Palette.textPrimary)
                     .padding(.horizontal, inset)
             }
@@ -174,10 +174,10 @@ struct UnifiedAlbumsView: View {
                     .foregroundStyle(DS.Palette.textSubdued)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("On This Device")
-                        .font(DS.Typeface.cardTitle)
+                        .scaledFont(size: 15, weight: .semibold)
                         .foregroundStyle(DS.Palette.textPrimary)
                     Text("Scan a folder to see its \(kind) here too.")
-                        .font(DS.Typeface.caption)
+                        .scaledFont(size: 13)
                         .foregroundStyle(DS.Palette.textSubdued)
                 }
                 Spacer(minLength: 0)

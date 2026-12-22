@@ -87,6 +87,7 @@ struct LibraryGridView: View {
                         .foregroundStyle(.primary)
                         .frame(width: 34, height: 34)
                         .toolbarChrome(in: Circle())
+                        .minimumHitTarget(44)
                 }
                 .buttonStyle(ProfileCircleButtonStyle())
                 .accessibilityLabel("Sort \(title)")

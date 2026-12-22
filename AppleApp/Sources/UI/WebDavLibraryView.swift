@@ -92,13 +92,13 @@ struct WebDavLibraryView: View {
                                 Text(conflictTitle)
                                     .foregroundStyle(DS.Palette.textPrimary)
                                 Text("Same song in Downloads and on this share. Choose which copy wins.")
-                                    .font(DS.Typeface.caption)
+                                    .scaledFont(size: 13)
                                     .foregroundStyle(DS.Palette.textSubdued)
                             }
                             Spacer()
                             Image(systemName: "chevron.right")
                                 .font(.caption)
-                                .foregroundStyle(DS.Palette.textMuted)
+                                .foregroundStyle(DS.Palette.textSubdued)
                         }
                     }
                     .buttonStyle(.plain)
@@ -162,13 +162,13 @@ struct WebDavLibraryView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(store.subtitle)
-                .font(DS.Typeface.body)
+                .scaledFont(size: 14)
                 .foregroundStyle(DS.Palette.textSubdued)
                 .lineLimit(1)
                 .truncationMode(.middle)
             Text(countLabel)
-                .font(DS.Typeface.caption)
-                .foregroundStyle(DS.Palette.textMuted)
+                .scaledFont(size: 13)
+                .foregroundStyle(DS.Palette.textSubdued)
         }
         .padding(.vertical, 2)
         .accessibilityElement(children: .combine)
@@ -216,11 +216,11 @@ private struct AlbumHeader: View {
             .clipShape(.rect(cornerRadius: DS.Metrics.artRadius, style: .continuous))
             VStack(alignment: .leading, spacing: 1) {
                 Text(album.name ?? "Unknown album")
-                    .font(DS.Typeface.cardTitle)
+                    .scaledFont(size: 15, weight: .semibold)
                     .foregroundStyle(DS.Palette.textPrimary)
                     .lineLimit(1)
                 Text("Album • \(album.songs.count) tracks")
-                    .font(DS.Typeface.caption)
+                    .scaledFont(size: 13)
                     .foregroundStyle(DS.Palette.textSubdued)
             }
         }

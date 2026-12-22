@@ -262,14 +262,14 @@ struct DownloadsView: View {
 
     private var heroActionBar: some View {
         let empty = filteredAndSortedTracks.isEmpty
-        return HStack(spacing: 8) {
+        let row = HStack(spacing: 8) {
             Button {
                 controller.play(filteredAndSortedTracks.map(QueueEntry.from), context: "Downloads", contextID: "downloads:songs", shuffleRequested: true, shuffleStart: true)
             } label: {
                 Image(systemName: "shuffle")
                     .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(Color.primary)
-                    .frame(width: 36, height: 36)
+                    .frame(width: 44, height: 44)
                     .background(Color.primary.opacity(0.08), in: Circle())
                     .contentShape(Circle())
             }
@@ -300,6 +300,11 @@ struct DownloadsView: View {
             searchToggleButton
             moreMenuButton
         }
+        // Reflow: scroll sideways rather than squeeze when the row doesn't fit.
+        return ViewThatFits(in: .horizontal) {
+            row
+            ScrollView(.horizontal, showsIndicators: false) { row }
+        }
     }
 
     private var sortMenuButton: some View {
@@ -311,7 +316,7 @@ struct DownloadsView: View {
             Image(systemName: "line.3.horizontal.decrease")
                 .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(Color.primary)
-                .frame(width: 36, height: 36)
+                .frame(width: 44, height: 44)
                 .background(Color.primary.opacity(0.08), in: Circle())
                 .contentShape(Circle())
         }
@@ -331,7 +336,7 @@ struct DownloadsView: View {
             Image(systemName: searchActive ? "xmark" : "magnifyingglass")
                 .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(searchActive ? Color.accentColor : Color.primary)
-                .frame(width: 36, height: 36)
+                .frame(width: 44, height: 44)
                 .background(Color.primary.opacity(0.08), in: Circle())
                 .contentShape(Circle())
         }
@@ -351,7 +356,7 @@ struct DownloadsView: View {
             Image(systemName: "ellipsis")
                 .font(.system(size: 16, weight: .medium))
                 .foregroundStyle(Color.primary)
-                .frame(width: 36, height: 36)
+                .frame(width: 44, height: 44)
                 .background(Color.primary.opacity(0.08), in: Circle())
                 .contentShape(Circle())
         }
@@ -401,12 +406,15 @@ struct DownloadsView: View {
                             .foregroundStyle(selectedTab == tab ? Color.primary : Color.secondary)
                             .padding(.horizontal, 14)
                             .padding(.vertical, 7)
+                            .frame(minHeight: 44)
+                            .contentShape(Capsule())
                             .background(
                                 selectedTab == tab ? Color.primary.opacity(0.14) : Color.clear,
                                 in: Capsule()
                             )
                     }
                     .buttonStyle(.plain)
+                    .accessibilityAddTraits(selectedTab == tab ? .isSelected : [])
                 }
             }
             .padding(3)
@@ -431,6 +439,8 @@ struct DownloadsView: View {
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .foregroundStyle(.secondary)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Clear Search")
@@ -650,7 +660,7 @@ struct DownloadsView: View {
                     Button("Delete", role: .destructive) {
                         confirmDelete = true
                     }
-                    .buttonStyle(LibraryPillButtonStyle())
+                    .buttonStyle(LibraryPillButtonStyle(horizontalPadding: 16))
                     .disabled(selectedPaths.isEmpty)
                 }
                 .padding(.horizontal, 16)

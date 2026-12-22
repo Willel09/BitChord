@@ -150,10 +150,10 @@ struct LibraryLandingView: View {
     private var signedInPrompt: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Sign in for your library")
-                .font(DS.Typeface.title)
+                .scaledFont(size: 24, weight: .bold)
                 .foregroundStyle(DS.Palette.textPrimary)
             Text("Liked playlists, albums and artists you save show up here.")
-                .font(DS.Typeface.body)
+                .scaledFont(size: 14)
                 .foregroundStyle(DS.Palette.textSubdued)
             Button("Sign In") {
                 auth.loginPresented = true
@@ -217,11 +217,19 @@ struct LibraryLandingView: View {
                 cardPreviewShelf(.libraryArtists, title: "Artists", items: Array(artistsShelf.items.prefix(10)), circular: true) {
                     UnifiedArtistsView()
                 }
+            } else if filter == .artists {
+                emptyCategory(.libraryArtists, title: "Artists", message: "Artists you follow show up here.") {
+                    UnifiedArtistsView()
+                }
             }
 
             // 3. Albums
             if shows(.albums), let albumsShelf, !albumsShelf.items.isEmpty {
                 cardPreviewShelf(.libraryAlbums, title: "Albums", items: Array(albumsShelf.items.prefix(10))) {
+                    UnifiedAlbumsView()
+                }
+            } else if filter == .albums {
+                emptyCategory(.libraryAlbums, title: "Albums", message: "Albums you save show up here.") {
                     UnifiedAlbumsView()
                 }
             }
@@ -235,6 +243,10 @@ struct LibraryLandingView: View {
                     context: "Songs",
                     contextID: "library:songs"
                 ) {
+                    UnifiedSongsView()
+                }
+            } else if filter == .songs {
+                emptyCategory(.librarySongs, title: "Songs", message: "Songs you add to your library show up here.") {
                     UnifiedSongsView()
                 }
             }
@@ -287,7 +299,7 @@ struct LibraryLandingView: View {
     ) -> some View {
         HStack {
             Text(title)
-                .font(DS.Typeface.section)
+                .scaledFont(size: 22, weight: .bold)
                 .foregroundStyle(DS.Palette.textPrimary)
                 .accessibilityAddTraits(.isHeader)
             Spacer()
@@ -301,6 +313,23 @@ struct LibraryLandingView: View {
             .buttonStyle(.plain)
         }
         .padding(.horizontal, inset)
+    }
+
+    /// A category chosen from the chips whose preview data is empty: still
+    /// shows the heading and its "Show all" route, with a line of copy.
+    private func emptyCategory<Destination: View>(
+        _ tab: AppModel.Tab,
+        title: String,
+        message: LocalizedStringKey,
+        @ViewBuilder destination: @escaping () -> Destination
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            shelfHeader(tab, title: title, destination: destination)
+            Text(message)
+                .scaledFont(size: 14)
+                .foregroundStyle(DS.Palette.textSubdued)
+                .padding(.horizontal, inset)
+        }
     }
 
     private func cardPreviewShelf<Destination: View>(
@@ -336,13 +365,13 @@ struct LibraryLandingView: View {
                     .clipShape(Circle())
                     VStack(spacing: 2) {
                     Text(card.title)
-                        .font(DS.Typeface.cardTitle)
+                        .scaledFont(size: 15, weight: .semibold)
                         .foregroundStyle(DS.Palette.textPrimary)
                         .lineLimit(1)
                         .multilineTextAlignment(.center)
                     if let subtitle = card.subtitle, !subtitle.isEmpty {
                         Text(subtitle)
-                            .font(DS.Typeface.caption)
+                            .scaledFont(size: 13)
                             .foregroundStyle(DS.Palette.textSubdued)
                             .lineLimit(1)
                             .multilineTextAlignment(.center)
@@ -549,7 +578,7 @@ struct LibraryLandingView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("SMB")
-                    .font(DS.Typeface.section)
+                    .scaledFont(size: 22, weight: .bold)
                     .foregroundStyle(DS.Palette.textPrimary)
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
@@ -609,11 +638,11 @@ struct LibraryLandingView: View {
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(share.name)
-                        .font(DS.Typeface.cardTitle)
+                        .scaledFont(size: 15, weight: .semibold)
                         .foregroundStyle(DS.Palette.textPrimary)
                         .lineLimit(1)
                     Text(share.stateLabel)
-                        .font(DS.Typeface.caption)
+                        .scaledFont(size: 13)
                         .foregroundStyle(DS.Palette.textSubdued)
                         .lineLimit(1)
                 }
@@ -638,12 +667,12 @@ struct LibraryLandingView: View {
                     .clipShape(RoundedRectangle(cornerRadius: DS.Metrics.artRadius, style: .continuous))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
-                        .font(DS.Typeface.cardTitle)
+                        .scaledFont(size: 15, weight: .semibold)
                         .foregroundStyle(DS.Palette.textPrimary)
                         .lineLimit(1)
                     if !subtitle.isEmpty {
                         Text(subtitle)
-                            .font(DS.Typeface.caption)
+                            .scaledFont(size: 13)
                             .foregroundStyle(DS.Palette.textSubdued)
                             .lineLimit(1)
                     }
@@ -691,11 +720,11 @@ struct LibraryLandingView: View {
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
-                        .font(DS.Typeface.cardTitle)
+                        .scaledFont(size: 15, weight: .semibold)
                         .foregroundStyle(DS.Palette.textPrimary)
                         .lineLimit(1)
                     Text(subtitle)
-                        .font(DS.Typeface.caption)
+                        .scaledFont(size: 13)
                         .foregroundStyle(DS.Palette.textSubdued)
                         .lineLimit(1)
                 }
@@ -833,12 +862,12 @@ struct LikedMusicTile: View {
                 LikedMusicArtwork(side: side)
 
                 Text("Liked Music")
-                    .font(DS.Typeface.cardTitle)
+                    .scaledFont(size: 15, weight: .semibold)
                     .foregroundStyle(DS.Palette.textPrimary)
                     .lineLimit(1)
 
                 Text("Playlist • Songs you liked")
-                    .font(DS.Typeface.caption)
+                    .scaledFont(size: 13)
                     .foregroundStyle(DS.Palette.textSubdued)
                     .lineLimit(1)
             }
@@ -862,18 +891,49 @@ extension EnvironmentValues {
 /// with black text used on empty states; otherwise a green pill with black text.
 struct LibraryPillButtonStyle: ButtonStyle {
     var prominent: Bool = false
+    var horizontalPadding: CGFloat = 24
+    @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
+        let destructive = configuration.role == .destructive
+        // Black on white, black on the green accent, black on the red:
+        // never `onAccent` over a white fill (it is white in Light mode).
         configuration.label
-            .font(.system(size: 14, weight: .bold))
-            .foregroundStyle(DS.Palette.onAccent)
-            .padding(.horizontal, 24)
+            .scaledFont(size: 14, weight: .bold)
+            .foregroundStyle(prominent && !destructive ? Color.black : (destructive ? LibraryColors.onDanger : DS.Palette.onAccent))
+            .padding(.horizontal, horizontalPadding)
             .frame(minHeight: 44)
-            .background(Capsule().fill(prominent ? Color.white : DS.Palette.accent))
+            .background(Capsule().fill(
+                destructive ? LibraryColors.danger : (prominent ? Color.white : DS.Palette.accent)
+            ))
             .contentShape(Capsule())
             .scaleEffect(configuration.isPressed ? 0.96 : 1)
-            .opacity(configuration.isPressed ? 0.85 : 1)
+            .opacity(isEnabled ? (configuration.isPressed ? 0.85 : 1) : 0.4)
     }
+}
+
+/// Colours the design system doesn't carry that Library screens need.
+enum LibraryColors {
+    /// Text on `danger` fills: white on the dark-red light value, black on the pink dark value.
+    static let onDanger: Color = {
+        #if os(iOS)
+        Color(uiColor: UIColor { $0.userInterfaceStyle == .light ? .white : .black })
+        #else
+        Color(nsColor: NSColor(name: nil) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .aqua ? .white : .black
+        })
+        #endif
+    }()
+    /// Error red that holds contrast on both the dark and light page.
+    static let danger: Color = {
+        #if os(iOS)
+        Color(uiColor: UIColor { $0.userInterfaceStyle == .light ? UIColor(hex: 0xC4283A) : UIColor(hex: 0xF15E6C) })
+        #else
+        Color(nsColor: NSColor(name: nil) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .aqua ? NSColor(hex: 0xC4283A) : NSColor(hex: 0xF15E6C)
+        })
+        #endif
+    }()
 }
 
 /// The Library's empty state: big bold title, subdued text, white pill button.
@@ -921,11 +981,11 @@ struct LibraryEmptyState: View {
                 .padding(.bottom, 6)
                 .accessibilityHidden(true)
             Text(title)
-                .font(DS.Typeface.title)
+                .scaledFont(size: 24, weight: .bold)
                 .foregroundStyle(DS.Palette.textPrimary)
                 .multilineTextAlignment(.center)
             subtitleLabel
-                .font(DS.Typeface.body)
+                .scaledFont(size: 14)
                 .foregroundStyle(DS.Palette.textSubdued)
                 .multilineTextAlignment(.center)
             if let buttonTitle, let action {

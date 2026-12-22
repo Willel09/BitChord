@@ -167,7 +167,7 @@ struct OnDeviceView: View {
 
     private var heroActionBar: some View {
         let empty = local.visibleTracks.isEmpty
-        return HStack(spacing: 8) {
+        let row = HStack(spacing: 8) {
             Button {
                 controller.play(
                     local.visibleTracks.map(QueueEntry.from),
@@ -178,7 +178,7 @@ struct OnDeviceView: View {
                 Image(systemName: "shuffle")
                     .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(Color.primary)
-                    .frame(width: 36, height: 36)
+                    .frame(width: 44, height: 44)
                     .background(Color.primary.opacity(0.08), in: Circle())
                     .contentShape(Circle())
             }
@@ -212,6 +212,11 @@ struct OnDeviceView: View {
             searchToggleButton
             moreMenuButton
         }
+        // Reflow: scroll sideways rather than squeeze when the row doesn't fit.
+        return ViewThatFits(in: .horizontal) {
+            row
+            ScrollView(.horizontal, showsIndicators: false) { row }
+        }
     }
 
     private var sortMenuButton: some View {
@@ -223,7 +228,7 @@ struct OnDeviceView: View {
             Image(systemName: "line.3.horizontal.decrease")
                 .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(Color.primary)
-                .frame(width: 36, height: 36)
+                .frame(width: 44, height: 44)
                 .background(Color.primary.opacity(0.08), in: Circle())
                 .contentShape(Circle())
         }
@@ -243,7 +248,7 @@ struct OnDeviceView: View {
             Image(systemName: searchActive ? "xmark" : "magnifyingglass")
                 .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(searchActive ? Color.accentColor : Color.primary)
-                .frame(width: 36, height: 36)
+                .frame(width: 44, height: 44)
                 .background(Color.primary.opacity(0.08), in: Circle())
                 .contentShape(Circle())
         }
@@ -262,7 +267,7 @@ struct OnDeviceView: View {
             Image(systemName: "ellipsis")
                 .font(.system(size: 16, weight: .medium))
                 .foregroundStyle(Color.primary)
-                .frame(width: 36, height: 36)
+                .frame(width: 44, height: 44)
                 .background(Color.primary.opacity(0.08), in: Circle())
                 .contentShape(Circle())
         }
@@ -294,12 +299,15 @@ struct OnDeviceView: View {
                             .foregroundStyle(selectedTab == tab ? Color.primary : Color.secondary)
                             .padding(.horizontal, 14)
                             .padding(.vertical, 7)
+                            .frame(minHeight: 44)
+                            .contentShape(Capsule())
                             .background(
                                 selectedTab == tab ? Color.primary.opacity(0.14) : Color.clear,
                                 in: Capsule()
                             )
                     }
                     .buttonStyle(.plain)
+                    .accessibilityAddTraits(selectedTab == tab ? .isSelected : [])
                 }
             }
             .padding(3)
@@ -321,6 +329,8 @@ struct OnDeviceView: View {
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .foregroundStyle(.secondary)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Clear Search")

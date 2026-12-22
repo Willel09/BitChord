@@ -113,19 +113,19 @@ struct SMBLibraryView: View {
                         .foregroundStyle(DS.Palette.textSubdued)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(share.name)
-                            .font(DS.Typeface.cardTitle)
+                            .scaledFont(size: 15, weight: .semibold)
                             .foregroundStyle(DS.Palette.textPrimary)
                             .lineLimit(1)
                         Text(share.folderPath)
-                            .font(DS.Typeface.caption)
+                            .scaledFont(size: 13)
                             .foregroundStyle(DS.Palette.textSubdued)
                             .lineLimit(1)
                             .truncationMode(.middle)
                     }
                     Spacer()
                     Text(share.stateLabel)
-                        .font(DS.Typeface.caption)
-                        .foregroundStyle(DS.Palette.textMuted)
+                        .scaledFont(size: 13)
+                        .foregroundStyle(DS.Palette.textSubdued)
                     Button(role: .destructive) {
                         store.removeShare(id: share.id)
                     } label: {
@@ -254,11 +254,11 @@ private struct SMBAlbumHeader: View {
                 .clipShape(.rect(cornerRadius: DS.Metrics.artRadius, style: .continuous))
             VStack(alignment: .leading, spacing: 1) {
                 Text(album.name)
-                    .font(DS.Typeface.cardTitle)
+                    .scaledFont(size: 15, weight: .semibold)
                     .foregroundStyle(DS.Palette.textPrimary)
                     .lineLimit(1)
                 Text(subtitle)
-                    .font(DS.Typeface.caption)
+                    .scaledFont(size: 13)
                     .foregroundStyle(DS.Palette.textSubdued)
             }
         }
