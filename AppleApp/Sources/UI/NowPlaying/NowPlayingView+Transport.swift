@@ -77,9 +77,9 @@ extension NowPlayingView {
                         .frame(minWidth: 48, alignment: .trailing)
                 }
             }
-            .font(.caption.monospacedDigit().weight(.medium))
-            .foregroundStyle(.white.opacity(0.7))
-            .shadow(color: .black.opacity(0.4), radius: 3, y: 1)
+            .font(.caption.monospacedDigit())
+            .foregroundStyle(DS.Palette.textSubdued)
+            .shadow(color: .black.opacity(0.3), radius: 2, y: 1)
         }
     }
 
@@ -164,82 +164,110 @@ extension NowPlayingView {
         }
     }
 
-    /// Music's order: shuffle · previous · play-in-circle · next · repeat.
-    /// Play sits on a white disc so it never disappears into a bright wash.
-    /// The transport row.
-    ///
-    /// Every control carries an explicit `accessibilityLabel` as well as a
-    /// `.help()`. The help text is macOS-only, so on iOS these were unlabelled
-    /// template images and VoiceOver announced the asset name — "bch shuffle,
-    /// button" — rather than what the button does. The labels are the same
-    /// strings, so the two platforms say the same thing.
-    /// Transport: skip, play, skip — and nothing else.
-    ///
-    /// Shuffle and repeat are not here. They live in the queue-modes pill
-    /// (`queueModesPill`), which is their single home on every platform and
-    /// pane; repeating them beside the playback keys put the same two switches
-    /// on screen twice with nothing saying they are the same switch.
+    /// The streaming-app transport: shuffle · previous · play · next · repeat,
+    /// spread evenly. Play is a big white disc with a black glyph so it never
+    /// disappears into a bright wash. Shuffle and repeat are the same switches
+    /// the queue-modes row carries; they turn green with a dot when on.
     var playerTransport: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 0) {
+            Button {
+                Haptics.play(controller.shuffleEnabled ? .toggleOff : .toggleOn)
+                controller.toggleShuffle()
+            } label: {
+                PlayerToggleGlyph(active: controller.shuffleEnabled, rest: DS.Palette.textPrimary) {
+                    Image(systemName: "shuffle").scaledFont(size: 21, weight: .semibold)
+                }
+            }
+            .buttonStyle(DSPressScale())
+            .help("Shuffle")
+            .accessibilityLabel(controller.shuffleEnabled ? "Shuffle on" : "Shuffle off")
+            .accessibilityAddTraits(controller.shuffleEnabled ? .isSelected : [])
+
+            Spacer(minLength: 4)
+
             Button {
                 Haptics.play(.skipPrevious)
                 controller.previous()
             } label: {
-                Image(.bchPrevious)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 53, height: 53)
-                    .scaleEffect(y: 0.85)
+                Image(systemName: "backward.end.fill")
+                    .scaledFont(size: 30, weight: .regular)
+                    .frame(width: 52, height: 52)
+                    .contentShape(Rectangle())
                     .playerGlyph()
             }
-            .buttonStyle(.plain)
+            .buttonStyle(DSPressScale(scale: 0.9))
             .disabled(!controller.canPlayPrevious)
             .help("Previous")
             .accessibilityLabel("Previous track")
+
+            Spacer(minLength: 4)
 
             Button {
                 Haptics.play(controller.isPlaying ? .pause : .resume)
                 controller.togglePlayPause()
             } label: {
                 ZStack {
+                    Circle()
+                        .fill(Color.white)
+                        .shadow(color: .black.opacity(0.3), radius: 8, y: 3)
                     if controller.isBuffering {
                         ProgressView()
                             .controlSize(.regular)
-                            .tint(.white)
-                            .frame(width: 38, height: 38)
+                            .tint(.black)
                     } else {
-                        Image(controller.isPlaying ? .bchTransportPause : .bchTransportPlay)
-                            .resizable()
-                            .scaledToFit()
-                            .frame(width: 74, height: 74)
-                            .playerGlyph()
+                        Image(systemName: controller.isPlaying ? "pause.fill" : "play.fill")
+                            .font(.system(size: 28, weight: .bold))
+                            .foregroundStyle(Color.black)
+                            .offset(x: controller.isPlaying ? 0 : 2)
+                            .contentTransition(.symbolEffect(.replace))
                     }
                 }
-                .frame(width: 92, height: 92)
-                .contentShape(Rectangle())
+                .frame(width: 66, height: 66)
+                .frame(width: 72, height: 72)
+                .contentShape(Circle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(DSPressScale(scale: 0.94))
             .disabled(controller.current == nil && !controller.isBuffering)
             .help(controller.isPlaying ? "Pause" : "Play")
             .accessibilityLabel(controller.isBuffering ? "Buffering" : (controller.isPlaying ? "Pause" : "Play"))
+
+            Spacer(minLength: 4)
 
             Button {
                 Haptics.play(.skipNext)
                 controller.next()
             } label: {
-                Image(.bchNext)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 53, height: 53)
-                    .scaleEffect(y: 0.85)
+                Image(systemName: "forward.end.fill")
+                    .scaledFont(size: 30, weight: .regular)
+                    .frame(width: 52, height: 52)
+                    .contentShape(Rectangle())
                     .playerGlyph()
             }
-            .buttonStyle(.plain)
+            .buttonStyle(DSPressScale(scale: 0.9))
             .disabled(!controller.canPlayNext)
             .help("Next")
             .accessibilityLabel("Next track")
+
+            Spacer(minLength: 4)
+
+            Button {
+                Haptics.play(.select)
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.8)) { controller.cycleRepeat() }
+            } label: {
+                PlayerToggleGlyph(active: controller.repeatMode != .off, rest: DS.Palette.textPrimary) {
+                    Image(systemName: controller.repeatMode == .one ? "repeat.1" : "repeat")
+                        .scaledFont(size: 21, weight: .semibold)
+                        .contentTransition(.symbolEffect(.replace))
+                }
+            }
+            .buttonStyle(DSPressScale())
+            .help("Repeat")
+            .accessibilityLabel(repeatLabel)
+            .accessibilityAddTraits(controller.repeatMode != .off ? .isSelected : [])
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(DS.Palette.textPrimary)
+        .padding(.horizontal, 18)
+        .frame(maxWidth: 460)
     }
 
     var repeatLabel: String {
@@ -256,14 +284,9 @@ extension NowPlayingView {
         Button {
             showMorePopover.toggle()
         } label: {
-            Image(systemName: "ellipsis")
-                .scaledFont(size: 15, weight: .semibold)
-                .foregroundStyle(.white)
-                .frame(width: 34, height: 34)
-                .background(.white.opacity(0.18), in: Circle())
-                .contentShape(Circle())
+            moreGlyph
         }
-        .buttonStyle(.plain)
+        .buttonStyle(DSPressScale())
         .popover(isPresented: $showMorePopover, arrowEdge: .bottom) {
             if let current = controller.current {
                 NowPlayingMorePopover(
@@ -290,19 +313,25 @@ extension NowPlayingView {
                 )
             }
         } label: {
-            Image(systemName: "ellipsis")
-                .scaledFont(size: 15, weight: .semibold)
-                .foregroundStyle(.white)
-                .frame(width: 34, height: 34)
-                .background(.white.opacity(0.18), in: Circle())
-                .contentShape(Circle())
+            moreGlyph
         }
+        .accessibilityLabel("More")
         // .fixed keeps the menu's top-to-bottom order even when it opens
         // upward from the lower half of the screen; the default .priority
         // flips the entire menu upside-down in that case.
         .menuOrder(.fixed)
         .help("More")
         #endif
+    }
+
+    /// A flat white ellipsis in a 44pt target, the streaming-app "more".
+    private var moreGlyph: some View {
+        Image(systemName: "ellipsis")
+            .scaledFont(size: 20, weight: .bold)
+            .foregroundStyle(DS.Palette.textPrimary)
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+            .playerGlyph()
     }
 
     static func timestamp(_ seconds: Double) -> String {

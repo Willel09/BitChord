@@ -16,8 +16,14 @@ import AppKit
 /// vertex grid and is what tore the artwork's edges. Blobs drift once on a
 /// track change, then rest.
 struct MeshBackdrop: View {
+    /// `.wash` is the original animated blob mesh; `.player` is the
+    /// streaming-app Now Playing look: a solid artwork tint at the top that
+    /// fades into near-black. Both read the same artwork palette.
+    enum Style { case wash, player }
+
     var seed: Int
     var artwork: Data? = nil
+    var style: Style = .wash
 
     @State private var phase: Double = 0
     @State private var base: Color = .black
@@ -35,7 +41,9 @@ struct MeshBackdrop: View {
 
     var body: some View {
         Group {
-            if legacyMesh {
+            if style == .player {
+                playerGradient
+            } else if legacyMesh {
                 // v1.5's backdrop behind its switch: one static wash, no
                 // animated blobs. The colour still follows the artwork; only
                 // the motion is gone.
@@ -109,6 +117,29 @@ struct MeshBackdrop: View {
         .onChange(of: artwork) { _, data in apply(ArtworkPalette.meshBlobs(from: data, seed: seed), animated: true) }
     }
 
+    /// The player's vertical gradient: the artwork's dominant colour, darkened
+    /// so white text always reads on it, fading to the page colour by about
+    /// two thirds of the height and to near-black at the foot. Static, so it
+    /// needs no Reduce Motion handling beyond the cross-fade on a new track.
+    private var playerGradient: some View {
+        LinearGradient(
+            stops: [
+                .init(color: PlayerTint.top(blob0), location: 0),
+                .init(color: PlayerTint.mid(blob0), location: 0.38),
+                .init(color: DS.Palette.base, location: 0.72),
+                .init(color: Color(hex: 0x0A0A0A), location: 1),
+            ],
+            startPoint: .top,
+            endPoint: .bottom
+        )
+        .background(Color.black)
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .onAppear { apply(ArtworkPalette.meshBlobs(from: artwork, seed: seed), animated: false) }
+        .onChange(of: seed) { _, new in apply(ArtworkPalette.meshBlobs(from: artwork, seed: new), animated: true) }
+        .onChange(of: artwork) { _, data in apply(ArtworkPalette.meshBlobs(from: data, seed: seed), animated: true) }
+    }
+
     private func settle(seed: Int, artwork: Data?, first: Bool) {
         apply(ArtworkPalette.meshBlobs(from: artwork, seed: seed), animated: !first)
         guard !reduceAnimation else { return }
@@ -126,9 +157,61 @@ struct MeshBackdrop: View {
             blob3 = mesh.blobs[3]
         }
         if animated && !reduceAnimation {
-            withAnimation(.easeInOut(duration: 1.4), run)
+            withAnimation(.easeInOut(duration: style == .player ? 0.45 : 1.4), run)
         } else {
             run()
         }
+    }
+}
+
+/// Derives the player's tint from an artwork colour: the hue and saturation
+/// kept, the brightness capped so white text and glyphs stay readable on any
+/// sleeve — a white or yellow cover included.
+enum PlayerTint {
+    static func top(_ color: Color) -> Color { shade(color, brightness: 0.42, saturation: 0.85) }
+    static func mid(_ color: Color) -> Color { shade(color, brightness: 0.24, saturation: 0.8) }
+    /// The lyrics surface: a deeper, more saturated variant, as a solid fill.
+    static func lyrics(_ color: Color) -> Color { shade(color, brightness: 0.36, saturation: 0.95) }
+
+    private static func shade(_ color: Color, brightness bCap: CGFloat, saturation sCap: CGFloat) -> Color {
+        var h: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        #if os(macOS)
+        NSColor(color).usingColorSpace(.deviceRGB)?.getHue(&h, saturation: &s, brightness: &b, alpha: &a)
+        #else
+        UIColor(color).getHue(&h, saturation: &s, brightness: &b, alpha: &a)
+        #endif
+        return Color(hue: Double(h), saturation: Double(min(sCap, s)), brightness: Double(min(bCap, max(0.12, b))))
+    }
+}
+
+/// A solid artwork-coloured fill for the lyrics surfaces, sampled once per
+/// track (never per frame) from the same palette the backdrop uses.
+struct ArtworkTintFill: View {
+    var seed: Int
+    var artwork: Data?
+    var opacity: Double = 1
+
+    @State private var tint: Color = Color(hex: 0x2A2A2A)
+
+    private var reduceAnimation: Bool {
+        PlatformSettings.shared.getBoolean(key: "reduce_animation", default: false)
+    }
+
+    var body: some View {
+        tint
+            .opacity(opacity)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .onAppear { tint = Self.resolve(artwork, seed) }
+            .onChange(of: seed) { _, new in update(Self.resolve(artwork, new)) }
+            .onChange(of: artwork) { _, data in update(Self.resolve(data, seed)) }
+    }
+
+    private func update(_ value: Color) {
+        if reduceAnimation { tint = value } else { withAnimation(.easeInOut(duration: 0.45)) { tint = value } }
+    }
+
+    private static func resolve(_ data: Data?, _ seed: Int) -> Color {
+        PlayerTint.lyrics(ArtworkPalette.meshBlobs(from: data, seed: seed).blobs[0])
     }
 }

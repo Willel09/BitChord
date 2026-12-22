@@ -16,7 +16,7 @@ extension NowPlayingView {
     /// Compact credits row that stays at the head of the lyrics surface while
     /// the playback deck can independently slide away for focused reading.
     var lyricsHeader: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 0) {
             Button {
                 Haptics.play(.tap)
                 pane = .main
@@ -37,7 +37,8 @@ extension NowPlayingView {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 5) {
                     Text(controller.current?.title ?? "Nothing playing")
-                        .font(.headline.weight(.semibold))
+                        .scaledFont(size: 16, weight: .bold)
+                        .foregroundStyle(DS.Palette.textPrimary)
                         .lineLimit(1)
                     if controller.current?.isExplicit == true {
                         ExplicitMark(color: .white.opacity(0.65), size: 13)
@@ -46,14 +47,15 @@ extension NowPlayingView {
                 ArtistCreditText(
                     credit: controller.current?.artist ?? "",
                     artistId: controller.current?.artistId,
-                    font: .subheadline,
-                    color: .white.opacity(0.7)
+                    font: .system(size: 14, weight: .regular),
+                    color: DS.Palette.textSubdued
                 )
             }
+            .padding(.leading, 12)
             .frame(maxWidth: .infinity, alignment: .leading)
             if auth.signedIn, controller.current?.videoId != nil {
                 GlassCircleButton(
-                    system: controller.isLiked ? "star.fill" : "star",
+                    system: controller.isLiked ? "heart.fill" : "heart",
                     selected: controller.isLiked,
                     label: controller.isLiked ? "Remove Like" : "Like"
                 ) { controller.toggleLike() }
@@ -83,10 +85,11 @@ extension NowPlayingView {
                 .help(sharePicking ? "Stop picking lyrics" : "Share lyrics")
             }
         }
-        .padding(.horizontal, 24)
-        .padding(.top, 8)
-        .padding(.bottom, 14)
-        .foregroundStyle(.white)
+        .padding(.leading, 24)
+        .padding(.trailing, 14)
+        .padding(.top, 4)
+        .padding(.bottom, 10)
+        .foregroundStyle(DS.Palette.textPrimary)
     }
 
     /// One line of the lyric being sung now — or why there is not one.

@@ -73,14 +73,27 @@ struct SleeveArt: View {
             )
         }
         .frame(width: side, height: side)
-        .clipShape(.rect(cornerRadius: 12, style: .continuous))
-        .shadow(color: .black.opacity(0.45), radius: 24, y: 10)
+        .clipShape(.rect(cornerRadius: PlayerArtStyle.radius(for: side), style: .continuous))
+        .shadow(
+            color: .black.opacity(side < 120 ? 0.3 : 0.5),
+            radius: side < 120 ? 6 : 24,
+            y: side < 120 ? 3 : 12
+        )
         .scaleEffect(isPlaying ? 1 : 0.86)
         .animation(
             reduceMotion ? nil : .spring(response: 0.85, dampingFraction: 0.75),
             value: isPlaying
         )
         .frame(width: side, height: side)
+    }
+}
+
+/// The player's artwork card: 8pt corners on the big sleeve, the row radius
+/// on the small header thumbnails.
+enum PlayerArtStyle {
+    static let radius: CGFloat = 8
+    static func radius(for side: CGFloat) -> CGFloat {
+        side < 120 ? DS.Metrics.artRadius : radius
     }
 }
 

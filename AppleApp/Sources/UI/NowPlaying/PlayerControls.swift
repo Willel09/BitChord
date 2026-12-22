@@ -22,25 +22,28 @@ struct GlassCircleButton: View {
     var icon: ImageResource? = nil
     var selected: Bool = false
     var label: String
+    /// The glyph's point size; the hit area is always 44pt.
+    var glyphSize: CGFloat = 19
     var action: () -> Void
 
     var body: some View {
         Button(action: action) {
             Group {
                 if let icon {
-                    Image(icon).resizable().scaledToFit().frame(width: 15, height: 15)
+                    Image(icon).resizable().scaledToFit().frame(width: glyphSize, height: glyphSize)
                 } else if let system {
-                    Image(systemName: system).scaledFont(size: 15, weight: .semibold)
+                    Image(systemName: system).scaledFont(size: glyphSize, weight: .regular)
                 }
             }
-            .foregroundStyle(.white)
-            .frame(width: 34, height: 34)
-            // Upstream `CircleGlyph`'s disc: 18% white, 34% when active.
-            .background(.white.opacity(selected ? 0.34 : 0.18), in: Circle())
-            .contentShape(Circle())
+            // Streaming-app chrome: a flat glyph, white at rest and accent
+            // green when on — no disc. Green only on the dark player.
+            .foregroundStyle(selected ? DS.Palette.accent : DS.Palette.textPrimary)
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+            .playerGlyph()
             .animation(.easeInOut(duration: 0.18), value: selected)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(DSPressScale())
         .accessibilityLabel(label)
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
     }
