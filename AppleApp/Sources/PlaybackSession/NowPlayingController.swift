@@ -1,5 +1,7 @@
 import Foundation
 import Observation
+import WidgetKit
+import ImageIO
 #if os(macOS)
 import AppKit
 #else
@@ -935,6 +937,12 @@ private final class ModernNowPlayingSession: NowPlayingSessionDriver {
 /// container resolution and must never block the UI.
 @MainActor
 final class WidgetStatePublisher {
+    /// One serial queue so writes can never land out of order.
+    private let writeQueue = DispatchQueue(label: "app.bitchord.widget-publish", qos: .utility)
+    private var lastReloadedKey: String?
+    private var lastReloadAt = Date.distantPast
+    private var pendingReload: DispatchWorkItem?
+
     func publish(entry: QueueEntry?, isPlaying: Bool, canNext: Bool, canPrevious: Bool) {
         guard let entry else { return }
         let group = "group.app.bitchord.BitChord"
@@ -948,7 +956,8 @@ final class WidgetStatePublisher {
         let artwork = entry.artworkData
         let isExplicit = entry.isExplicit ?? false
         let artworkURL = Self.artworkFileURL()
-        DispatchQueue.global(qos: .utility).async {
+        let key = "\(entry.id)|\(title)|\(artist)|\(isPlaying)|\(canNext)|\(canPrevious)|\(Self.digest(artwork))"
+        writeQueue.async { [weak self] in
             guard let defaults = UserDefaults(suiteName: group) else { return }
             defaults.set(title, forKey: "widget.title")
             defaults.set(artist, forKey: "widget.artist")
@@ -956,15 +965,54 @@ final class WidgetStatePublisher {
             defaults.set(canNext, forKey: "widget.canNext")
             defaults.set(canPrevious, forKey: "widget.canPrevious")
             defaults.set(isExplicit, forKey: "widget.explicit")
-            if let artwork {
-                if let url = artworkURL {
-                    try? artwork.write(to: url, options: .atomic)
-                    defaults.set(url.path, forKey: "widget.artworkPath")
-                }
+            if let artwork, let url = artworkURL, let jpeg = Self.downsampledJPEG(artwork, maxEdge: 600) {
+                try? jpeg.write(to: url, options: .atomic)
+                defaults.set(url.path, forKey: "widget.artworkPath")
             } else {
                 defaults.removeObject(forKey: "widget.artworkPath")
             }
+            Task { @MainActor in self?.scheduleReload(key: key) }
         }
+    }
+
+    /// Coalesced reload: at most one per second, and the last state always
+    /// gets a trailing reload.
+    private func scheduleReload(key: String) {
+        pendingReload?.cancel()
+        if key == lastReloadedKey { pendingReload = nil; return }
+        let delay = max(0, 1 - Date().timeIntervalSince(lastReloadAt))
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.lastReloadedKey = key
+            self.lastReloadAt = Date()
+            self.pendingReload = nil
+            WidgetCenter.shared.reloadTimelines(ofKind: "BitChordMediaWidget")
+        }
+        pendingReload = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    nonisolated private static func digest(_ data: Data?) -> Int {
+        guard let data else { return 0 }
+        var h = Hasher()
+        h.combine(data.count)
+        h.combine(data.prefix(64))
+        h.combine(data.suffix(64))
+        return h.finalize()
+    }
+
+    nonisolated private static func downsampledJPEG(_ data: Data, maxEdge: Int) -> Data? {
+        guard let src = CGImageSourceCreateWithData(data as CFData, nil),
+              let image = CGImageSourceCreateThumbnailAtIndex(src, 0, [
+                  kCGImageSourceCreateThumbnailFromImageAlways: true,
+                  kCGImageSourceThumbnailMaxPixelSize: maxEdge,
+                  kCGImageSourceCreateThumbnailWithTransform: true,
+              ] as CFDictionary)
+        else { return nil }
+        let out = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(out, "public.jpeg" as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(dest, image, [kCGImageDestinationLossyCompressionQuality: 0.8] as CFDictionary)
+        return CGImageDestinationFinalize(dest) ? out as Data : nil
     }
 
     nonisolated private static func artworkFileURL() -> URL? {
