@@ -161,6 +161,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.bitchord.BitChord.widget
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) WIDGET_EXTENSION"
     sources:
       - Sources/Widget
       - Sources/SharedIntents

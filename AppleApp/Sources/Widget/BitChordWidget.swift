@@ -126,17 +126,28 @@ struct MediaWidgetView: View {
 
     #if os(iOS)
     private var accessoryCircular: some View {
-        Button(intent: WidgetTransportIntent(command: "toggle")) {
-            ZStack {
-                AccessoryWidgetBackground()
-                Image(systemName: entry.playing ? "pause.fill" : "play.fill")
-                    .font(.title3)
-                    .widgetAccentable()
+        Group {
+            if entry.hasSession {
+                Button(intent: WidgetTransportIntent(command: entry.playing ? "pause" : "play")) {
+                    ZStack {
+                        AccessoryWidgetBackground()
+                        Image(systemName: entry.playing ? "pause.fill" : "play.fill")
+                            .font(.title3)
+                            .widgetAccentable()
+                    }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(entry.playing ? "Pause" : "Play")
+                .accessibilityValue(entry.title)
+            } else {
+                // No track: keep the widgetURL open-app link, no transport.
+                ZStack {
+                    AccessoryWidgetBackground()
+                    Image(systemName: "music.note").font(.title3).widgetAccentable()
+                }
+                .accessibilityLabel("Open BitChord")
             }
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(entry.playing ? "Pause" : "Play")
-        .accessibilityValue(entry.hasSession ? entry.title : "Nothing queued")
     }
 
     private var accessoryRectangular: some View {
@@ -226,7 +237,7 @@ struct MediaWidgetView: View {
             .accessibilityLabel("Previous track")
             .disabled(!entry.canPrevious)
             .opacity(entry.canPrevious ? 1 : 0.4)
-            Button(intent: WidgetTransportIntent(command: "toggle")) {
+            Button(intent: WidgetTransportIntent(command: entry.playing ? "pause" : "play")) {
                 Image(systemName: entry.playing ? "pause.circle.fill" : "play.circle.fill")
                     .symbolRenderingMode(.palette)
                     .foregroundStyle(.black, .white)
