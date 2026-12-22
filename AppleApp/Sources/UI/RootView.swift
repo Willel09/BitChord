@@ -791,7 +791,8 @@ struct RootView: View {
     }
 
     private var tabShell: some View {
-        TabView(selection: tabBinding) {
+        PhoneTabBarAppearance.install()
+        return TabView(selection: tabBinding) {
             if sizeClass == .regular {
                 // The system's adaptable sidebar, as Music has it: the toggle at
                 // the head of the top tab bar opens it, and the one in it closes
@@ -886,22 +887,32 @@ struct RootView: View {
             } else {
                 Tab("Home", systemImage: "house.fill", value: RootPage.tab(.home)) {
                     HomeView(feed: homeFeed)
+                        .modifier(PhoneTabChrome())
                 }
                 Tab("Explore", systemImage: "square.grid.2x2.fill", value: RootPage.tab(.explore)) {
                     ExploreView()
+                        .modifier(PhoneTabChrome())
                 }
                 Tab("Radio", systemImage: "dot.radiowaves.left.and.right", value: RootPage.tab(.radio)) {
                     RadioView()
+                        .modifier(PhoneTabChrome())
                 }
                 Tab("Library", systemImage: "square.stack.fill", value: RootPage.tab(.library)) {
                     LibraryView()
+                        .modifier(PhoneTabChrome())
                 }
                 Tab("Search", systemImage: "magnifyingglass", value: RootPage.tab(.search), role: .search) {
                     SearchView()
+                        .modifier(PhoneTabChrome())
                 }
             }
         }
         .tabViewStyle(.sidebarAdaptable)
+        // The phone's bar draws its selected tab in white, the rest in grey
+        // (PhoneTabBarAppearance); each phone tab's page puts the accent back
+        // for its own controls (PhoneTabChrome). The iPad keeps the accent,
+        // which its sidebar selection is drawn with.
+        .tint(sizeClass == .regular ? DS.Palette.accent : DS.Palette.textPrimary)
         .tabViewCustomization($tabCustomization)
         .environment(\.sidebarGuard, sidebarGuard)
         .onAppear {
@@ -1383,9 +1394,9 @@ struct PlaybackPillMount: ViewModifier {
     private var keyboardPillPlacement: KeyboardPillPlacement {
         KeyboardPillPlacement.resolve(
             pillFrame: CGRect(
-                x: 10,
-                y: searchProbeAreaSize.height - 8 - keyboardPillHeight,
-                width: max(searchProbeAreaSize.width - 20, 0),
+                x: PhoneShellMetrics.pillMargin,
+                y: searchProbeAreaSize.height - PhoneShellMetrics.pillMargin - keyboardPillHeight,
+                width: max(searchProbeAreaSize.width - PhoneShellMetrics.pillMargin * 2, 0),
                 height: keyboardPillHeight
             ),
             searchFieldFrame: keyboardUp ? focusedSearchFieldFrame : nil,
@@ -1410,14 +1421,15 @@ struct PlaybackPillMount: ViewModifier {
         if keyboardUp, !keyboardPillSuppressed {
             PlaybackPill()
                 // The accessory's glass is the tab bar's; out here the pill
-                // would otherwise have none.
-                .chromeGlass(in: Capsule())
+                // would otherwise have none. The mini player's 8 pt card shape.
+                .chromeGlass(in: RoundedRectangle(cornerRadius: DS.Metrics.panelRadius, style: .continuous))
+                .tint(DS.Palette.accent)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
                     guard height > 0, height != keyboardPillHeight else { return }
                     keyboardPillHeight = height
                 }
-                .padding(.horizontal, 10)
-                .padding(.bottom, 8 + keyboardPillLift)
+                .padding(.horizontal, PhoneShellMetrics.pillMargin)
+                .padding(.bottom, PhoneShellMetrics.pillMargin + keyboardPillLift)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
                 .animation(.smooth(duration: 0.25), value: keyboardPillLift)
 
@@ -1444,11 +1456,13 @@ struct PlaybackPillMount: ViewModifier {
     private func fallbackMount(_ content: Content) -> some View {
         content.safeAreaInset(edge: .bottom) {
             PlaybackPill()
+                .tint(DS.Palette.accent)
                 // Clamped to 720pt so it centers elegantly on iPad while taking
-                // natural width on iPhone.
+                // natural width on iPhone: a card floating 8 pt in from each
+                // edge and 8 pt above the tab bar.
                 .frame(maxWidth: 720)
-                .padding(.horizontal, 10)
-                .padding(.bottom, 8)
+                .padding(.horizontal, PhoneShellMetrics.pillMargin)
+                .padding(.bottom, PhoneShellMetrics.pillMargin)
                 .frame(maxWidth: .infinity)
         }
     }
@@ -1621,6 +1635,106 @@ private struct PlaybackAccessory: View {
 
     var body: some View {
         PlaybackPill(inline: placement == .inline)
+            // The tab bar's white selection tint stops at the bar.
+            .tint(DS.Palette.accent)
+    }
+}
+
+/// The iPhone shell's spacing: the mini player floats this far in from each
+/// edge and above the tab bar.
+enum PhoneShellMetrics {
+    static let pillMargin: CGFloat = 8
+    /// How far above the tab bar (and the mini player) the page fades to black.
+    static let fadeHeight: CGFloat = 56
+}
+
+/// Each iPhone tab page in the dark shell: the page colour behind it, the
+/// accent back for its own controls (the bar above is tinted white), and the
+/// fade to black that runs up from behind the tab bar and the mini player, so
+/// content scrolls away under the bar rather than into a hard edge.
+private struct PhoneTabChrome: ViewModifier {
+    @State private var keyboardUp = false
+
+    func body(content: Content) -> some View {
+        content
+            .tint(DS.Palette.accent)
+            .background(DS.Palette.base.ignoresSafeArea())
+            .overlay { TabBarFade().opacity(keyboardUp ? 0 : 1) }
+            // The bar is under the keyboard then; a fade above the keys
+            // would only darken the results being typed for.
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+                withAnimation(.easeOut(duration: 0.2)) { keyboardUp = true }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+                withAnimation(.easeOut(duration: 0.2)) { keyboardUp = false }
+            }
+    }
+}
+
+/// Clear → black from `fadeHeight` above the bottom bars down to the screen
+/// edge. The bars' own area is the safe-area inset the page reports, so the
+/// fade tracks the bottom accessory and a minimized tab bar as they change.
+private struct TabBarFade: View {
+    var body: some View {
+        GeometryReader { geo in
+            let inset = geo.safeAreaInsets.bottom
+            let fade = PhoneShellMetrics.fadeHeight
+            let total = fade + inset
+            LinearGradient(
+                stops: [
+                    .init(color: DS.Palette.canvas.opacity(0), location: 0),
+                    .init(color: DS.Palette.canvas.opacity(0.55), location: total > 0 ? fade * 0.6 / total : 0.5),
+                    .init(color: DS.Palette.canvas.opacity(0.9), location: total > 0 ? fade / total : 0.8),
+                    .init(color: DS.Palette.canvas, location: 1),
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .frame(height: total)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        }
+        .ignoresSafeArea(.container, edges: .bottom)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// The phone's tab bar: white selected icon and label, grey for the rest,
+/// small labels. Below iOS 26 the bar's own background is cleared so the page's
+/// fade to black (TabBarFade) is the bar; from 26 the bar keeps its Liquid
+/// Glass and only the unselected colour is set.
+@MainActor
+enum PhoneTabBarAppearance {
+    private static var installed = false
+
+    static func install() {
+        guard !installed else { return }
+        installed = true
+        let compact = UITraitCollection(horizontalSizeClass: .compact)
+        let bar = UITabBar.appearance(for: compact)
+        let selected = dynamic(dark: 0xFFFFFF, light: 0x000000)
+        let idle = dynamic(dark: 0xA7A7A7, light: 0x6A6A6A)
+        bar.unselectedItemTintColor = idle
+        bar.tintColor = selected
+        if #available(iOS 26.0, *) { return }
+
+        let appearance = UITabBarAppearance()
+        appearance.configureWithTransparentBackground()
+        appearance.backgroundColor = .clear
+        appearance.shadowColor = .clear
+        let font = UIFont.systemFont(ofSize: 10, weight: .medium)
+        for item in [appearance.stackedLayoutAppearance, appearance.inlineLayoutAppearance, appearance.compactInlineLayoutAppearance] {
+            item.normal.iconColor = idle
+            item.normal.titleTextAttributes = [.foregroundColor: idle, .font: font]
+            item.selected.iconColor = selected
+            item.selected.titleTextAttributes = [.foregroundColor: selected, .font: font]
+        }
+        bar.standardAppearance = appearance
+        bar.scrollEdgeAppearance = appearance
+    }
+
+    private static func dynamic(dark: UInt32, light: UInt32) -> UIColor {
+        UIColor { $0.userInterfaceStyle == .light ? UIColor(hex: light) : UIColor(hex: dark) }
     }
 }
 
@@ -1644,13 +1758,15 @@ struct iPadPlaybackChrome: ViewModifier {
         // Every iOS version: the system bottom accessory spans the whole
         // content width on iPad (see PlaybackPillMount).
         if sizeClass == .regular {
-            content.safeAreaInset(edge: .bottom) {
-                PlaybackPill()
-                    .frame(maxWidth: 620)
-                    .padding(.horizontal, 10)
-                    .padding(.bottom, 8)
-                    .frame(maxWidth: .infinity)
-            }
+            content
+                .background(DS.Palette.base.ignoresSafeArea())
+                .safeAreaInset(edge: .bottom) {
+                    PlaybackPill()
+                        .frame(maxWidth: 620)
+                        .padding(.horizontal, PhoneShellMetrics.pillMargin)
+                        .padding(.bottom, PhoneShellMetrics.pillMargin)
+                        .frame(maxWidth: .infinity)
+                }
         } else {
             content
         }

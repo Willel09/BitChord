@@ -77,22 +77,23 @@ struct IPadSidebarFooter: View {
         HStack(spacing: 10) {
             TopBarAccountButton()
             Text(auth.signedIn ? (auth.accountName ?? "Account") : "Not signed in")
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(auth.signedIn ? .primary : .secondary)
+                .scaledFont(size: 14, weight: .bold)
+                .foregroundStyle(auth.signedIn ? DS.Palette.textPrimary : DS.Palette.textSubdued)
                 .lineLimit(1)
             Spacer(minLength: 0)
             Button {
                 appModel.settingsPresented = true
             } label: {
                 Image(systemName: "gearshape")
-                    .scaledFont(size: 17, weight: .medium)
-                    .foregroundStyle(.primary)
-                    .frame(width: 36, height: 36)
+                    .scaledFont(size: 17, weight: .semibold)
+                    .foregroundStyle(DS.Palette.textSubdued)
+                    .frame(width: 44, height: 44)
                     .contentShape(.rect)
             }
             .buttonStyle(ProfileCircleButtonStyle())
             .accessibilityLabel("Settings")
         }
+        .padding(.vertical, 4)
     }
 }
 
@@ -108,7 +109,7 @@ enum SidebarArtwork {
     static let likedMusic: UIImage = {
         let rect = CGRect(x: 0, y: 0, width: side, height: side)
         return UIGraphicsImageRenderer(size: rect.size).image { context in
-            UIBezierPath(roundedRect: rect, cornerRadius: 5).addClip()
+            UIBezierPath(roundedRect: rect, cornerRadius: DS.Metrics.artRadius).addClip()
             let colors = [
                 UIColor(red: 0.62, green: 0.42, blue: 0.96, alpha: 1).cgColor,
                 UIColor(red: 0.96, green: 0.38, blue: 0.70, alpha: 1).cgColor,
@@ -139,7 +140,7 @@ enum SidebarArtwork {
         format.scale = scale
         let rect = CGRect(x: 0, y: 0, width: side, height: side)
         return UIGraphicsImageRenderer(size: rect.size, format: format).image { _ in
-            UIBezierPath(roundedRect: rect, cornerRadius: 5).addClip()
+            UIBezierPath(roundedRect: rect, cornerRadius: DS.Metrics.artRadius).addClip()
             image.draw(in: rect)
         }
     }
@@ -255,8 +256,10 @@ enum SidebarSymbols {
             }.withRenderingMode(.alwaysOriginal)
         }
         let outline = symbol.hasSuffix(".fill") ? String(symbol.dropLast(5)) : symbol
-        let pair = Pair(idle: render(outline, tint: .label.withAlphaComponent(0.85)),
-                        active: render(outline + ".fill", tint: Theme.accentPlatformColor))
+        // The library sidebar's monochrome rows: grey at rest, the filled
+        // symbol in full white (black in Light) for the page that is open.
+        let pair = Pair(idle: render(outline, tint: UIColor(hex: dark ? 0xA7A7A7 : 0x6A6A6A)),
+                        active: render(outline + ".fill", tint: dark ? .white : .black))
         cache[key] = pair
         return pair
     }

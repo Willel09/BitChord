@@ -86,7 +86,7 @@ struct WelcomeArtworkWall: View {
             // The wall is deliberately larger than the screen and centred on
             // it, so every edge overflows even after the tilt is applied.
             .frame(width: metrics.wallSize.width, height: metrics.wallSize.height, alignment: .top)
-            .background(Color(white: 0.03))
+            .background(Color.black)
             .clipped()
             .rotation3DEffect(.degrees(9), axis: (x: 0.45, y: 1, z: 0), perspective: 1.3)
             .rotationEffect(.degrees(-6))
@@ -238,8 +238,10 @@ private struct WallTile: View {
             }
         }
         .frame(width: side, height: side)
-        .clipShape(RoundedRectangle(cornerRadius: side * 0.23, style: .continuous))
-        .shadow(color: Color.black.opacity(0.28), radius: side * 0.07, y: side * 0.025)
+        // Square album art with a small radius, as the streaming look draws
+        // every cover.
+        .clipShape(RoundedRectangle(cornerRadius: max(DS.Metrics.artRadius, side * 0.04), style: .continuous))
+        .shadow(color: Color.black.opacity(0.45), radius: side * 0.07, y: side * 0.025)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.45), value: image != nil)
         .task(id: artworkURL) {
             // Drop the previous cover first: while the new one is in flight
