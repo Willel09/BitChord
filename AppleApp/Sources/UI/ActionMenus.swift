@@ -1164,13 +1164,19 @@ struct PlaylistPickerView: View {
         }
     }
 
+    /// No song: the sheet only makes a new playlist (the library's "+" and
+    /// New Playlist buttons), so there is nothing to add or tick.
+    private var createsOnly: Bool { request.videoId.isEmpty }
+
     var body: some View {
         NavigationStack {
             List {
-                Section {
-                    Label("Adding “\(request.title)”", systemImage: "music.note")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
+                if !createsOnly {
+                    Section {
+                        Label("Adding “\(request.title)”", systemImage: "music.note")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                    }
                 }
                 Section("New playlist") {
                     TextField("Title", text: $title)
@@ -1191,6 +1197,7 @@ struct PlaylistPickerView: View {
                     }
                     .disabled(title.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
+                if !createsOnly {
                 Section("Your playlists") {
                     if !playlists.isEmpty {
                         HStack(spacing: 8) {
@@ -1241,19 +1248,25 @@ struct PlaylistPickerView: View {
                         .accessibilityAddTraits(selected.contains(list.playlistId) ? .isSelected : [])
                     }
                 }
+                }
                 if let error {
                     Section { Text(error).foregroundStyle(.red) }
                 }
             }
-            .navigationTitle("Add to Playlist")
+            .navigationTitle(createsOnly ? "New Playlist" : "Add to Playlist")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(selected.count > 1 ? "Add to \(selected.count)" : "Add") { addToSelected() }
-                        .disabled(selected.isEmpty || adding)
+                if !createsOnly {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button(selected.count > 1 ? "Add to \(selected.count)" : "Add") { addToSelected() }
+                            .disabled(selected.isEmpty || adding)
+                    }
                 }
             }
-            .task { playlists = await LibraryActions.userPlaylists() }
+            .task {
+                guard !createsOnly else { return }
+                playlists = await LibraryActions.userPlaylists()
+            }
         }
         #if os(macOS)
         .frame(minWidth: 420, minHeight: 480)

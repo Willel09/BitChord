@@ -282,7 +282,9 @@ struct SearchView: View {
     @Environment(\.openSettings) private var openSettings
     @Environment(\.openWindow) private var openWindow
     #if os(macOS)
-    @Environment(\.macMainWindow) private var macMainWindow
+    /// The main window's top-bar field, which this page mirrors; nil in a
+    /// browse window, whose Search has a field of its own.
+    @Environment(\.macWindowSearch) private var windowSearch
     #endif
     #endif
     @State private var query = ""
@@ -515,7 +517,11 @@ struct SearchView: View {
                 // Bound to the counter rather than a flag so a second tap while
                 // the first is still being handled is still a tap.
                 .onChange(of: appModel.searchFocusTrigger) { _, _ in
+                    // The Mac's main window answers this for its own field
+                    // (RootView); a browse window must not take it.
+                    #if os(iOS)
                     focusTheField()
+                    #endif
                 }
                 .onChange(of: scope) { _, _ in
                     guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
@@ -548,19 +554,21 @@ struct SearchView: View {
                         resetToHistory()
                     }
                 }
+                #if os(iOS)
+                // On the Mac the main window consumes these for its top bar's
+                // field (RootView), so a browse window cannot swallow one.
                 .onChange(of: appModel.focusSearch) { _, focus in
                     guard focus else { return }
                     focusTheField()
                     appModel.focusSearch = false
                 }
-                #if os(macOS)
-                // The top bar's prompt and ⌘F ask for the field before this
-                // page exists; the request is waiting when it appears.
-                .onAppear {
-                    guard appModel.focusSearch else { return }
-                    focusTheField()
-                    appModel.focusSearch = false
-                }
+                #else
+                .modifier(WindowSearchSync(
+                    search: windowSearch,
+                    query: $query,
+                    source: $searchSource,
+                    onSubmit: { Task { await performSearch() } }
+                ))
                 #endif
                 .onChange(of: appModel.pendingSearchQuery) { _, pending in
                     guard let pending, !pending.isEmpty else { return }
@@ -620,10 +628,6 @@ struct SearchView: View {
         Task { @MainActor in
             #if os(iOS)
             isSearchPresented = true
-            #else
-            // The field is the top bar's, built on the update after this
-            // page arrives or a pushed page pops; give it that update.
-            try? await Task.sleep(for: .milliseconds(80))
             #endif
             searchFieldFocused = true
         }
@@ -744,16 +748,23 @@ struct SearchView: View {
                     .help("Open these search results in a new window")
                 }
             }
-            // The streaming app's top bar, centred in the titlebar: Home and
-            // Radio, then this page's live field in the search capsule, with
-            // the YouTube / Library / Addons source as a menu inside it and
-            // Explore's browse button at its end. Other pages show the same
-            // bar with a prompt that comes here (RootView's `macTopBar`).
-            if #available(macOS 26.0, *) {
-                ToolbarItem(id: MacToolbarItemID.searchField, placement: .principal) { macTopBar }
+            // A browse window's own top bar: the search capsule and its
+            // source. The main window's bar and field are the window's own
+            // (RootView), live on every page.
+            if windowSearch == nil {
+                if #available(macOS 26.0, *) {
+                    ToolbarItem(id: MacToolbarItemID.searchField, placement: .principal) { macTopBar }
+                        .sharedBackgroundVisibility(.hidden)
+                    ToolbarItem(id: MacToolbarItemID.searchSource, placement: .principal) {
+                        MacSearchSourceMenu(source: $searchSource)
+                    }
                     .sharedBackgroundVisibility(.hidden)
-            } else {
-                ToolbarItem(id: MacToolbarItemID.searchField, placement: .principal) { macTopBar }
+                } else {
+                    ToolbarItem(id: MacToolbarItemID.searchField, placement: .principal) { macTopBar }
+                    ToolbarItem(id: MacToolbarItemID.searchSource, placement: .principal) {
+                        MacSearchSourceMenu(source: $searchSource)
+                    }
+                }
             }
             if hostsWindowControls {
                 MacWindowControls()
@@ -764,11 +775,11 @@ struct SearchView: View {
     private var macTopBar: some View {
         MacTopBar(
             current: .search,
-            showsDestinations: macMainWindow,
+            showsDestinations: false,
             isSearchFocused: searchFieldFocused,
             onActivate: { searchFieldFocused = true }
         ) {
-            MacTopBarSearchField(text: $query, focused: $searchFieldFocused, source: $searchSource) {
+            MacTopBarSearchField(text: $query, focused: $searchFieldFocused) {
                 Task {
                     await performSearch()
                     searchFieldFocused = false
@@ -2167,3 +2178,37 @@ private struct LibraryPartialFailureRow: View {
         .accessibilityElement(children: .contain)
     }
 }
+
+#if os(macOS)
+/// Keeps the Search page's own query and source in step with the main
+/// window's top-bar field, both ways, and answers its Return. A no-op in a
+/// browse window (`search` nil).
+private struct WindowSearchSync: ViewModifier {
+    let search: MacWindowSearch?
+    @Binding var query: String
+    @Binding var source: SearchView.SearchSource
+    let onSubmit: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear {
+                guard let search else { return }
+                if query != search.query { query = search.query }
+                if source != search.source { source = search.source }
+            }
+            .onChange(of: search?.query) { _, text in
+                if let text, text != query { query = text }
+            }
+            .onChange(of: search?.source) { _, picked in
+                if let picked, picked != source { source = picked }
+            }
+            .onChange(of: search?.submitGeneration) { _, _ in onSubmit() }
+            .onChange(of: query) { _, text in
+                if let search, search.query != text { search.query = text }
+            }
+            .onChange(of: source) { _, picked in
+                if let search, search.source != picked { search.source = picked }
+            }
+    }
+}
+#endif

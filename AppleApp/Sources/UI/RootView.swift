@@ -24,6 +24,8 @@ struct RootView: View {
     /// What the sidebar has selected.
     /// The window's history: the sidebar row and the pages pushed on it.
     @State private var navigator = MacNavigator()
+    /// The top bar's search field, live on every page (MacWindowSearch).
+    @State private var windowSearch = MacWindowSearch()
     @State private var macColumns: NavigationSplitViewVisibility = .all
     @State private var columnsBeforePlayer: NavigationSplitViewVisibility = .all
     private var macSide: MacSide {
@@ -458,11 +460,33 @@ struct RootView: View {
         // The bar sits under the whole split view, so it spans the library
         // as well as the page and is the same on every pushed page.
         macSplitColumns
-            .modifier(MacPillInset(isPlayerPresented: appModel.nowPlayingPresented))
+            .modifier(MacPillInset(isPlayerPresented: appModel.nowPlayingPresented, current: macSide))
             // Over the bar as well as the columns: the bar's Lyrics and Queue
             // buttons open and close the right panel through this binding.
             .environment(\.macInspectorSelection, $macInspector)
             .environment(\.macMainWindow, true)
+            .environment(\.macWindowSearch, windowSearch)
+            // The main window answers the app's requests for the search
+            // field (⌘F, Up Next, intents); a browse window's Search never
+            // takes them. The request is consumed by the field itself once it
+            // is on screen, so the full player steps aside first.
+            .onChange(of: appModel.focusSearch, initial: true) { _, focus in
+                guard focus else { return }
+                appModel.focusSearch = false
+                requestSearchField()
+            }
+            .onChange(of: appModel.searchFocusTrigger) { _, _ in requestSearchField() }
+            .onChange(of: macSide) { old, new in
+                // Off Search the field goes back to its prompt, as the page's
+                // own field did; pushed pages on Search keep it.
+                if old == .search, new != .search, !windowSearch.isFocused { windowSearch.query = "" }
+            }
+            .onChange(of: windowSearch.query) { _, text in
+                // Typing on any page shows its results; on a page pushed from
+                // Search it returns to them.
+                guard !text.isEmpty, windowSearch.isFocused else { return }
+                if macSide != .search || !navigator.path.isEmpty { appModel.requestedTab = .search }
+            }
             .background(DS.Palette.canvas.ignoresSafeArea())
             .containerBackground(DS.Palette.canvas, for: .window)
     }
@@ -538,14 +562,19 @@ struct RootView: View {
                 ToolbarItem(placement: .navigation) {
                     MacHistoryButtons(navigator: navigator)
                 }
-                // The global top bar. Search's root page puts up the same bar
-                // with its live field instead (SearchView's `macToolbar`).
-                if !(macSide == .search && navigator.path.isEmpty) {
+                // The global top bar, with the window's own search field.
+                if #available(macOS 26.0, *) {
+                    ToolbarItem(id: MacToolbarItemID.topBar, placement: .principal) { macTopBar }
+                        .sharedBackgroundVisibility(.hidden)
+                } else {
+                    ToolbarItem(id: MacToolbarItemID.topBar, placement: .principal) { macTopBar }
+                }
+                if macSide == .search && navigator.path.isEmpty {
                     if #available(macOS 26.0, *) {
-                        ToolbarItem(id: MacToolbarItemID.topBar, placement: .principal) { macTopBar }
+                        ToolbarItem(id: MacToolbarItemID.searchSource, placement: .principal) { macSearchSource }
                             .sharedBackgroundVisibility(.hidden)
                     } else {
-                        ToolbarItem(id: MacToolbarItemID.topBar, placement: .principal) { macTopBar }
+                        ToolbarItem(id: MacToolbarItemID.searchSource, placement: .principal) { macSearchSource }
                     }
                 }
                 // Pages with their own trailing primaryAction items append
@@ -558,19 +587,31 @@ struct RootView: View {
         }
     }
 
-    /// The top bar on every page but Search's root, which hosts its own
-    /// with the live field: the capsule here goes to Search and puts the
-    /// cursor in that field, as ⌘F does.
+    /// The top bar: Home, Radio, the window's search field and Explore.
+    /// Focusing the field goes to Search.
     private var macTopBar: some View {
-        MacTopBar(current: MacTopBarDestination(macSide), onActivate: openSearch) {
-            MacTopBarSearchPrompt(action: openSearch)
+        MacTopBar(
+            current: MacTopBarDestination(macSide),
+            isSearchFocused: windowSearch.isFocused,
+            onActivate: { windowSearch.wantsFocus = true }
+        ) {
+            MacWindowSearchField(search: windowSearch) {
+                if macSide != .search { appModel.requestedTab = .search }
+            }
         }
     }
 
-    private func openSearch() {
-        // On Search under a pushed page this pops back to the results.
-        appModel.requestedTab = .search
-        appModel.focusSearch = true
+    private var macSearchSource: some View {
+        @Bindable var windowSearch = windowSearch
+        return MacSearchSourceMenu(source: $windowSearch.source)
+    }
+
+    /// Search, with the cursor in the field: from a page pushed on Search,
+    /// back to the results; from the full player, out of it first.
+    private func requestSearchField() {
+        if appModel.nowPlayingPresented { appModel.nowPlayingPresented = false }
+        if macSide != .search || !navigator.path.isEmpty { appModel.requestedTab = .search }
+        windowSearch.wantsFocus = true
     }
 
     /// One "Your Library" panel, as the streaming apps have it now that Home
