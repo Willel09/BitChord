@@ -6,10 +6,11 @@ use super::cue::{
     aligned_transition_start, cue_for, incoming_entry, incoming_handoff, realized_window,
 };
 use super::edges::{
-    align_tempo_octave, assess, normalized_tempo_ratio, section_fade_cap, transparent_playback_rate,
+    align_tempo_octave, assess, fade_in_arrival, normalized_tempo_ratio, section_fade_cap,
+    transparent_playback_rate,
 };
 use super::key::{key_distance, keys_clash, trusted_key};
-use super::mix_out::{bass_swap_fraction_for, resolve_mix_out_anchor};
+use super::mix_out::{bass_swap_fraction_for, fade_out_span, resolve_mix_out_anchor};
 use super::technique::{
     clean_crossfade, handover_is_busy, last_strong_downbeat, long_blend_allowed, technique_plan,
 };
@@ -529,6 +530,14 @@ pub(super) fn plan_from_with_phrase_bars(
         0.0
     };
     let mix_end = (anchor - arrangement).max(0.0);
+    // Mixing out of a fade-out: the blend should span the fade, so the
+    // incoming climbs while the outgoing falls away on its own. A blend that
+    // began only near the anchor left the fade's first seconds as a lone,
+    // dimming record. Bounded by `edge_overlap` below.
+    let fade_cover = fade_out_span(outgoing)
+        .filter(|(_, at)| arrangement == 0.0 && (at - anchor).abs() < 0.05)
+        .map(|(start, at)| at - start)
+        .unwrap_or(0.0);
     let mut max_overlap = (max_beats_cap * beat_seconds)
         .min(max_seconds)
         .min((mix_end * 0.4).max(min_overlap))
@@ -541,9 +550,34 @@ pub(super) fn plan_from_with_phrase_bars(
     // Mixxx Auto DJ: fade length ≈ min(usable outro, usable intro) when both
     // sections are known. Caps the overlap before handoff math so the cue and
     // the fade agree.
-    if let Some(cap) = section_fade_cap(outgoing, incoming) {
+    let section_cap = section_fade_cap(outgoing, incoming);
+    if let Some(cap) = section_cap {
         max_overlap = max_overlap.min(cap.max(min_overlap));
     }
+    // A blend that covers a fade, out or in, may reach the ordinary 12 s
+    // ceiling where the beat cap would stop it sooner: one side is already
+    // quiet, so the overlap reads as a record leaving or arriving rather than
+    // two grids drifting against each other. The track-length and section
+    // caps still hold.
+    let edge_overlap = {
+        let mut cap = AUTO_TRANSITION_MAX_SECONDS
+            .min(max_seconds)
+            .min((mix_end * 0.4).max(min_overlap))
+            .min(if incoming.duration > 0.0 {
+                (incoming.duration * 0.4).max(min_overlap)
+            } else {
+                max_seconds
+            });
+        if let Some(section) = section_cap {
+            cap = cap.min(section.max(min_overlap));
+        }
+        cap.max(max_overlap)
+    };
+    let window_cap = if fade_cover > max_overlap {
+        edge_overlap
+    } else {
+        max_overlap
+    };
 
     let handoff_beats = if same_beat { 8.0 } else { 4.0 };
     let handoff_seconds = if out_bpm > 0.0 {
@@ -577,9 +611,11 @@ pub(super) fn plan_from_with_phrase_bars(
 
     let (transition_start, fade_seconds) = if beatmatched_blend && beat_seconds > 0.0 {
         let intro_span = handoff / playback_rate.max(0.8);
-        let total = intro_span.clamp(12.0_f64.min(max_overlap), max_overlap);
+        let total = intro_span
+            .max(fade_cover)
+            .clamp(12.0_f64.min(max_overlap), window_cap);
         let target = (mix_end - total).max(0.0);
-        let earliest = (mix_end - max_overlap).max(0.0);
+        let earliest = (mix_end - window_cap).max(0.0);
         let start = aligned_transition_start(
             outgoing,
             target,
@@ -589,10 +625,10 @@ pub(super) fn plan_from_with_phrase_bars(
         );
         realized_window(mix_end, start, total, min_overlap)
     } else {
-        let desired = overlap.max(handoff_seconds * 0.42);
-        let actual = desired.clamp(handoff_seconds.min(max_overlap), max_overlap);
+        let desired = overlap.max(handoff_seconds * 0.42).max(fade_cover);
+        let actual = desired.clamp(handoff_seconds.min(window_cap), window_cap);
         let target = (mix_end - actual).max(0.0);
-        let earliest = (mix_end - max_overlap).max(0.0);
+        let earliest = (mix_end - window_cap).max(0.0);
         let start = aligned_transition_start(
             outgoing,
             target,
@@ -602,7 +638,38 @@ pub(super) fn plan_from_with_phrase_bars(
         );
         realized_window(mix_end, start, actual, min_overlap)
     };
-    let cue = cue_for(entry, handoff, fade_seconds, playback_rate);
+    let mut cue = cue_for(entry, handoff, fade_seconds, playback_rate);
+    // A slow fade-in on the incoming: keep the blend going until the next
+    // record has arrived at its loud level, so the outgoing is not gone while
+    // the incoming is still several dB down.
+    //
+    // The incoming's position when the blend ends is `max(handoff, entry +
+    // fade × rate)`: while the cue is above the entry, a longer blend only
+    // moves the cue earlier and lands on the same handoff. So the blend that
+    // reaches the arrival is the one that starts the record at its entry and
+    // runs `(arrival − entry) / rate`, bounded by `edge_overlap`.
+    let (mut transition_start, mut fade_seconds) = (transition_start, fade_seconds);
+    if let Some(arrival) = fade_in_arrival(incoming, cue).filter(|arrival| *arrival > handoff) {
+        let needed = (arrival - entry) / playback_rate.max(0.5);
+        if needed > fade_seconds + 0.25 && fade_seconds < edge_overlap - 0.05 {
+            let wanted = needed.min(edge_overlap);
+            let earliest = (mix_end - edge_overlap).max(0.0);
+            let start = aligned_transition_start(
+                outgoing,
+                (mix_end - wanted).max(0.0),
+                (mix_end - 0.05).max(earliest),
+                true,
+                earliest,
+            );
+            let (start, fade) = realized_window(mix_end, start, wanted, min_overlap);
+            if fade > fade_seconds + 0.05 {
+                transition_start = start;
+                fade_seconds = fade;
+                cue = cue_for(entry, handoff, fade_seconds, playback_rate);
+            }
+        }
+    }
+    let (transition_start, fade_seconds) = (transition_start, fade_seconds);
 
     let incoming_beat_seconds = if in_bpm > 0.0 { 60.0 / in_bpm } else { 0.5 };
     let bass_swap_fraction = if beatmatched_blend {

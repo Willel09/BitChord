@@ -105,3 +105,128 @@ fn fade_is_capped_by_incoming_duration() {
         plan.fade_seconds
     );
 }
+
+// ---- Fade-out endings --------------------------------------------------------
+
+/// A 1 s energy curve (the resolution a full track's curve has) at 0.8 until
+/// `fade_from`, then `energy(t)` after it.
+fn with_ending(a: &mut Analysis, seconds: f64, fade_from: f64, energy: impl Fn(f64) -> f64) {
+    let points = (0..=(seconds as usize))
+        .map(|index| {
+            let time = index as f64;
+            audio_analysis::EnergyPoint {
+                time,
+                energy: if time < fade_from { 0.8 } else { energy(time) },
+            }
+        })
+        .collect::<Vec<_>>();
+    a.vocal_activity_mask = vec![0.0; points.len()];
+    a.energy_curve = points;
+}
+
+/// A radio fade: 1 dB a second from 180 s, so the silence gate (about −24 dB)
+/// puts the content end at 204 s.
+fn radio_fade_out() -> Analysis {
+    let mut out = matched(0.0, 210.0);
+    out.content_end = 204.0;
+    with_ending(&mut out, 210.0, 180.0, |t| {
+        if t > 204.0 {
+            0.0
+        } else {
+            0.8 * 10f64.powf(-(t - 180.0) / 20.0)
+        }
+    });
+    out
+}
+
+#[test]
+fn a_long_fade_out_is_mixed_out_of_while_still_audible() {
+    let out = radio_fade_out();
+    let (fade_start, anchor) = fade_out_span(&out).expect("a 24 s fade is a fade-out");
+    // −3 dB is reached at ~183 s and −10.5 dB at ~190.5 s.
+    assert!((181.0..=185.0).contains(&fade_start), "fade start {fade_start}");
+    assert!((189.0..=192.5).contains(&anchor), "anchor {anchor}");
+    let (resolved, discarded) = resolve_mix_out_anchor(&out);
+    assert!((resolved - anchor).abs() < 1e-9, "resolved {resolved}");
+    assert!(discarded <= MAX_DISCARDED_MUSIC_SECONDS);
+    // Before: the blend ended at 204 s, 24 dB down.
+    assert!(resolved < out.content_end - 10.0);
+}
+
+#[test]
+fn an_album_join_and_spoken_material_keep_the_records_own_fade() {
+    let out = radio_fade_out();
+    let (anchor, _) = resolve_mix_out_anchor_keeping_fade(&out);
+    assert!((anchor - 204.0).abs() < 1e-9, "anchor {anchor}");
+}
+
+#[test]
+fn the_blend_spans_the_fade_and_ends_where_the_fade_is_still_audible() {
+    let out = radio_fade_out();
+    let (fade_start, anchor) = fade_out_span(&out).unwrap();
+    let mut inc = matched(0.0, 200.0);
+    with_ending(&mut inc, 200.0, 1e9, |_| 0.8);
+    let plan = plan_from(&out, &inc, 8.0, false);
+    assert!(
+        (plan.transition_end_seconds - anchor).abs() < 0.05,
+        "end {} anchor {anchor}",
+        plan.transition_end_seconds
+    );
+    let start = plan.transition_end_seconds - plan.fade_seconds;
+    assert!(
+        start <= fade_start + 0.5,
+        "blend starts at {start}, after the fade began at {fade_start}"
+    );
+}
+
+#[test]
+fn a_cold_ending_is_not_a_fade_out() {
+    let mut out = matched(0.0, 200.0);
+    out.content_end = 199.0;
+    with_ending(&mut out, 200.0, 199.0, |_| 0.0);
+    assert!(fade_out_span(&out).is_none());
+}
+
+#[test]
+fn a_fast_drop_is_a_cliff_not_a_fade_out() {
+    // From full to −20 dB in two seconds, then a quiet ring-out.
+    let mut out = matched(0.0, 200.0);
+    out.content_end = 196.0;
+    with_ending(&mut out, 200.0, 185.0, |t| {
+        if t < 187.0 {
+            0.8 - (t - 185.0) * 0.36
+        } else if t <= 196.0 {
+            0.08
+        } else {
+            0.0
+        }
+    });
+    assert!(fade_out_span(&out).is_none());
+}
+
+#[test]
+fn a_quiet_outro_section_is_not_a_fade_out() {
+    // A sustained piano outro at −12 dB: there is no fade to mix out of, and
+    // leaving early would skip a section the record means to play.
+    let mut out = matched(0.0, 210.0);
+    out.content_end = 205.0;
+    with_ending(&mut out, 210.0, 175.0, |t| if t <= 205.0 { 0.2 } else { 0.0 });
+    assert!(fade_out_span(&out).is_none());
+}
+
+#[test]
+fn a_breakdown_that_comes_back_is_not_a_fade_out() {
+    // Falls away over ten seconds, then the band comes back for the last chorus.
+    let mut out = matched(0.0, 210.0);
+    out.content_end = 208.0;
+    with_ending(&mut out, 210.0, 180.0, |t| {
+        if t < 192.0 {
+            0.8 * 10f64.powf(-(t - 180.0) / 20.0)
+        } else if t <= 208.0 {
+            0.8
+        } else {
+            0.0
+        }
+    });
+    assert!(fade_out_span(&out).is_none());
+}

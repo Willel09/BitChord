@@ -7,11 +7,14 @@ use super::cache::{analysis_cache, apply_overlay};
 use super::choose::{effect_earned, plan_from, plan_from_with_phrase_bars};
 use super::cue::{cue_for, incoming_cue, incoming_entry, realized_window, record_transition_edges};
 use super::edges::{
-    assess, final_chord_attack, normalized_tempo_ratio, respect_music_edges, section_fade_cap,
-    tempo_summary, transparent_playback_rate,
+    assess, fade_in_arrival, final_chord_attack, normalized_tempo_ratio, respect_music_edges,
+    section_fade_cap, tempo_summary, transparent_playback_rate,
 };
 use super::key::{camelot, harmonically_compatible, key_distance, keys_clash, trusted_key};
-use super::mix_out::{bass_swap_fraction_for, resolve_mix_out_anchor};
+use super::mix_out::{
+    bass_swap_fraction_for, fade_out_span, resolve_mix_out_anchor,
+    resolve_mix_out_anchor_keeping_fade,
+};
 use super::technique::{
     clean_crossfade, note_technique, recent_techniques, EFFECT_INTRO_BEATS,
     EFFECT_INTRO_KEY_CLASH_DB, EFFECT_INTRO_MIN_SECONDS,

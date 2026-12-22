@@ -147,6 +147,7 @@ pub(super) fn bass_swap_fraction_for(
 pub(super) fn mix_out_type_score(kind: &str) -> f64 {
     match kind {
         "energy_cliff" | "interior_mix_out" => 0.95,
+        "fade_out" => 0.92,
         "outro_start" => 0.9,
         "section_boundary" => 0.88,
         "content_end" => 0.75,
@@ -258,10 +259,124 @@ pub(super) fn pace_drop_bonus(analysis: &Analysis, time: f64) -> f64 {
     }
 }
 
+// ---- Fade-out endings --------------------------------------------------------
+
+/// Where a fade-out counts as begun: the last point at about −3 dB of the
+/// record's loud level.
+const FADE_OUT_START_LEVEL: f64 = 0.7;
+/// Where the outgoing should be gone by on a fade-out: about −10.5 dB of its
+/// loud level. Still clearly audible, so the incoming takes over from a record
+/// that is leaving rather than from one that has already left.
+const FADE_OUT_ANCHOR_LEVEL: f64 = 0.3;
+/// A fade has to take at least this long to reach the anchor level. A faster
+/// drop is a cliff or a cold ending, which have their own handling.
+const MIN_FADE_OUT_SECONDS: f64 = 6.0;
+/// How far back from the content end a fade may start.
+const FADE_OUT_SEARCH_SECONDS: f64 = 45.0;
+/// Anchoring less than this before the content end gains nothing.
+const MIN_FADE_TAIL_SECONDS: f64 = 1.5;
+/// Half-width of the smoothing window the fade is read through. The energy
+/// curve is point-sampled (one RMS window every ~1 s on a full track), so a
+/// single loud or quiet sample must not move the fade.
+const FADE_SMOOTH_SECONDS: f64 = 1.0;
+/// Inside the fade the level may wobble back up by this ratio over the lowest
+/// level so far and still count as one fade; more is a breakdown, not a fade.
+const FADE_RECOVERY_RATIO: f64 = 1.3;
+/// Wall-clock seconds a fade-out anchor may leave unplayed (the rest of the
+/// fade). Its audible part is still held to `MAX_DISCARDED_MUSIC_SECONDS`.
+const MAX_DISCARDED_FADE_SECONDS: f64 = 20.0;
+
+/// The record's own fade-out, as `(fade_start, anchor)`: where the level
+/// starts falling for good and where it reaches [`FADE_OUT_ANCHOR_LEVEL`].
+///
+/// The problem it answers: `content_end` is set by a silence gate about 24 dB
+/// down, and on a radio-style fade-out that is deep in the fade. A blend that
+/// ends there plays out entirely over the quiet tail, so the next record
+/// arrives into near silence and the set loses its energy for 10–20 seconds —
+/// the "waited for the song to fade out" transition. A DJ mixes out *during*
+/// the fade. `None` for every other ending (cold, cliff, sustained quiet outro,
+/// breakdown and return), which keeps the existing anchors.
+pub(super) fn fade_out_span(analysis: &Analysis) -> Option<(f64, f64)> {
+    let curve = &analysis.energy_curve;
+    if curve.len() < 8 {
+        return None;
+    }
+    let end = if analysis.content_end > 0.0 {
+        analysis.content_end
+    } else {
+        analysis.duration
+    };
+    if end <= 0.0 {
+        return None;
+    }
+    let resolution = low_energy_resolution(curve);
+    if resolution <= 0.0 || resolution > 2.0 {
+        return None;
+    }
+    let reference = super::technique::loud_reference(analysis)?;
+    let window = FADE_SMOOTH_SECONDS.max(resolution);
+    let smoothed = |t: f64| super::choose::energy_between(analysis, t - window, t + window);
+    let points: Vec<f64> = curve
+        .iter()
+        .map(|p| p.time)
+        .filter(|t| t.is_finite() && *t >= end - FADE_OUT_SEARCH_SECONDS && *t <= end)
+        .collect();
+    if points.len() < 4 {
+        return None;
+    }
+    // The last point still at the loud level. None inside the search window
+    // means the whole tail is quiet: a quiet outro, not a fade.
+    let start_index = points
+        .iter()
+        .rposition(|t| smoothed(*t).is_some_and(|e| e >= reference * FADE_OUT_START_LEVEL))?;
+    let fade_start = points[start_index];
+    let mut lowest = f64::INFINITY;
+    let mut anchor = None;
+    for &t in &points[start_index + 1..] {
+        let level = smoothed(t)?;
+        if level > lowest * FADE_RECOVERY_RATIO && level > reference * 0.15 {
+            // It came back: a breakdown, not a fade.
+            return None;
+        }
+        lowest = lowest.min(level);
+        if level <= reference * FADE_OUT_ANCHOR_LEVEL {
+            anchor = Some(t);
+            break;
+        }
+    }
+    let anchor = anchor?;
+    if anchor - fade_start < MIN_FADE_OUT_SECONDS || end - anchor < MIN_FADE_TAIL_SECONDS {
+        return None;
+    }
+    // Terminal: nothing after the anchor climbs back toward the music.
+    let recovers = points
+        .iter()
+        .filter(|t| **t > anchor)
+        .any(|t| smoothed(*t).is_some_and(|e| e > reference * 0.5));
+    if recovers {
+        return None;
+    }
+    Some((fade_start, anchor))
+}
+
 /// Where the outgoing track's transition ends: the best-ranked mix-out
 /// candidate inside the discarded-music budget, or the content end. Returns
 /// `(time, discarded_music_seconds)` (upstream `resolveMixOutAnchor`).
+///
+/// A record that ends on a long fade-out offers a `fade_out` candidate (see
+/// [`fade_out_span`]), ranked above the outro and the content end and below an
+/// interior energy cliff.
 pub(super) fn resolve_mix_out_anchor(outgoing: &Analysis) -> (f64, f64) {
+    rank_mix_out_anchor(outgoing, true)
+}
+
+/// [`resolve_mix_out_anchor`] without the fade-out candidate: an album played
+/// in order, or spoken material, keeps the record's own fade.
+pub(super) fn resolve_mix_out_anchor_keeping_fade(outgoing: &Analysis) -> (f64, f64) {
+    rank_mix_out_anchor(outgoing, false)
+}
+
+fn rank_mix_out_anchor(outgoing: &Analysis, mix_out_of_fade: bool) -> (f64, f64) {
     let end = if outgoing.content_end > 0.0 {
         outgoing.content_end
     } else {
@@ -278,14 +393,31 @@ pub(super) fn resolve_mix_out_anchor(outgoing: &Analysis) -> (f64, f64) {
             kind: "content_end".into(),
         });
     }
+    if mix_out_of_fade {
+        if let Some((_, anchor)) = fade_out_span(outgoing) {
+            candidates.push(audio_analysis::MixCuePoint {
+                time: anchor,
+                score: 0.92,
+                kind: "fade_out".into(),
+            });
+        }
+    }
 
     let mut best: Option<(f64, f64, f64)> = None; // (rank_score, time, discarded)
     for candidate in &candidates {
         let measured = audible_seconds_between(&outgoing.energy_curve, candidate.time, end);
         let discarded = measured.unwrap_or((end - candidate.time).max(0.0));
         let discarded_duration = (end - candidate.time).max(0.0);
+        // What a fade-out anchor leaves behind is the fade's own tail, most of
+        // it already well down, so its wall-clock allowance is longer. The
+        // audible-music budget still applies to it unchanged.
+        let wall_clock_budget = if candidate.kind == "fade_out" {
+            MAX_DISCARDED_FADE_SECONDS
+        } else {
+            MAX_DISCARDED_MUSIC_SECONDS
+        };
         if discarded > MAX_DISCARDED_MUSIC_SECONDS
-            || discarded_duration > MAX_DISCARDED_MUSIC_SECONDS
+            || discarded_duration > wall_clock_budget
         {
             continue;
         }

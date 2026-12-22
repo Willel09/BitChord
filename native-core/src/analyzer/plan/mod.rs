@@ -31,7 +31,7 @@ use cache::{analyze_cached, last_sources};
 use choose::plan_from_with_phrase_bars;
 use cue::record_transition_edges;
 use edges::respect_music_edges;
-use mix_out::resolve_mix_out_anchor;
+use mix_out::{resolve_mix_out_anchor, resolve_mix_out_anchor_keeping_fade};
 use vocal_overlap::vocal_activity_between;
 use wsola::phrase_switch;
 
@@ -209,7 +209,14 @@ pub fn plan_pair_with_phrase_bars(
     // is still anchored on the outgoing content end, so it does not wait out
     // the trailing silence and then cut.
     if blocked_text(outgoing_text) || blocked_text(incoming_text) {
-        return plain_fallback(fade, &out);
+        // Spoken material keeps its own fade: mixing out of it early would cut
+        // a sentence, and a live recording's applause is part of the record.
+        let mut plan = plain_fallback(fade, &out);
+        let (anchor, _) = resolve_mix_out_anchor_keeping_fade(&out);
+        if anchor > 0.0 {
+            plan.transition_end_seconds = anchor;
+        }
+        return plan;
     }
 
     // Upstream gapless path (TransitionPlanner.kt:893-905): an album played
@@ -217,7 +224,9 @@ pub fn plan_pair_with_phrase_bars(
     // interior energy cliff worth mixing out of. The join itself is still a
     // ramp — upstream's 0.12 s handoff is a cut.
     if album_sequential {
-        let (anchor, _) = resolve_mix_out_anchor(&out);
+        // An album's fade-out is the artist's join to the next track, so it is
+        // not a reason to leave the record early.
+        let (anchor, _) = resolve_mix_out_anchor_keeping_fade(&out);
         let end = if out.content_end > 0.0 {
             out.content_end
         } else {

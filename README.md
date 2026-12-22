@@ -57,6 +57,7 @@ Both installers are on the [latest release](https://github.com/bagumamartin/BitC
 
 ### Automix
 - **DJ-style transitions** that match tempo, align beats and hand over the bass line from one song to the next.
+- Songs that **fade out** are mixed out of while the fade is still audible, and songs that **fade in** get a blend long enough for them to arrive, so the music does not dip between tracks. Album playback in order keeps the artist's own fades.
 - Beat and downbeat analysis runs on the **Neural Engine through Core ML**, with optional vocal-clash detection. The models are optional downloads; Automix keeps a fallback without them.
 
 ### Lyrics

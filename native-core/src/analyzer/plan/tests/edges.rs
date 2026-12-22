@@ -129,3 +129,91 @@ fn a_cold_ending_ringing_past_the_plan_end_is_kept() {
     assert!(plan.fade_seconds >= 4.0);
     assert!((start + plan.outgoing_hold_seconds - chord).abs() < 1e-6);
 }
+
+// ---- Fade-in openings --------------------------------------------------------
+
+/// A 200 s record that fades in over its first twelve seconds, 2 dB a second
+/// from −24 dB, on a 1 s energy curve.
+fn fading_in(bpm: f64) -> Analysis {
+    let mut inc = matched(0.0, 200.0);
+    inc.bpm = bpm;
+    inc.beat_interval = 60.0 / bpm;
+    let points = (0..=200)
+        .map(|index| {
+            let time = index as f64;
+            super::audio_analysis::EnergyPoint {
+                time,
+                energy: if time < 12.0 {
+                    0.8 * 10f64.powf((time - 12.0) * 2.0 / 20.0)
+                } else {
+                    0.8
+                },
+            }
+        })
+        .collect::<Vec<_>>();
+    inc.vocal_activity_mask = vec![0.0; points.len()];
+    inc.energy_curve = points;
+    inc
+}
+
+fn steady_outgoing(bpm: f64) -> Analysis {
+    let mut out = matched(0.0, 200.0);
+    out.bpm = bpm;
+    out.beat_interval = 60.0 / bpm;
+    with_energy(&mut out, 200.0, |_| 0.8);
+    out
+}
+
+#[test]
+fn a_fade_in_is_found_where_it_reaches_its_loud_level() {
+    let inc = fading_in(120.0);
+    let arrival = fade_in_arrival(&inc, 0.0).expect("a 12 s fade-in");
+    // −3 dB is reached at ~10.5 s.
+    assert!((9.0..=12.0).contains(&arrival), "arrival {arrival}");
+}
+
+#[test]
+fn a_quiet_intro_that_steps_up_is_not_a_fade_in() {
+    let mut inc = matched(0.0, 200.0);
+    with_energy(&mut inc, 200.0, |t| if t < 12.0 { 0.2 } else { 0.8 });
+    assert!(fade_in_arrival(&inc, 0.0).is_none());
+}
+
+#[test]
+fn an_ordinary_entry_is_not_a_fade_in() {
+    let mut inc = matched(0.0, 200.0);
+    with_energy(&mut inc, 200.0, |_| 0.8);
+    assert!(fade_in_arrival(&inc, 0.0).is_none());
+}
+
+#[test]
+fn the_blend_lasts_until_a_fading_in_record_has_arrived() {
+    // 120 → 126 BPM: inside the 7 % filter-blend band, so a short DjFilter
+    // blend of about eight beats, which used to end with the incoming still
+    // ~9 dB down.
+    let out = steady_outgoing(120.0);
+    let inc = fading_in(126.0);
+    let arrival = fade_in_arrival(&inc, 0.0).unwrap();
+    let plan = plan_from(&out, &inc, 8.0, false);
+    assert_eq!(plan.style, TransitionStyle::DjFilter, "{}", plan.reason);
+    let arrives_at = plan.cue_seconds + plan.fade_seconds * plan.playback_rate;
+    assert!(
+        arrives_at + 0.6 >= arrival,
+        "blend {:.1}s from cue {:.1}s ends before the fade-in arrives at {arrival:.1}s",
+        plan.fade_seconds,
+        plan.cue_seconds
+    );
+
+    // The same pair without the fade-in keeps its short blend.
+    let mut flat = fading_in(126.0);
+    for point in &mut flat.energy_curve {
+        point.energy = 0.8;
+    }
+    let short = plan_from(&out, &flat, 8.0, false);
+    assert!(
+        short.fade_seconds < plan.fade_seconds,
+        "flat {:.1}s vs fade-in {:.1}s",
+        short.fade_seconds,
+        plan.fade_seconds
+    );
+}

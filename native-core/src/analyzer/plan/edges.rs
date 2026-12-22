@@ -190,6 +190,73 @@ pub(super) fn final_chord_attack(analysis: &Analysis) -> Option<f64> {
     None
 }
 
+/// Where the incoming's loud level (−3 dB) counts as arrived.
+const FADE_IN_ARRIVAL_LEVEL: f64 = 0.7;
+/// A fade-in starts from a level at least this far down (≈ −9 dB).
+const FADE_IN_ENTRY_LEVEL: f64 = 0.35;
+/// The shortest rise that counts as a fade-in rather than an entry.
+const MIN_FADE_IN_SECONDS: f64 = 4.0;
+/// How far past the entry a fade-in may still be arriving.
+const FADE_IN_SEARCH_SECONDS: f64 = 30.0;
+
+/// When the incoming opens on a fade-in, the time it reaches its loud level.
+///
+/// The blend's incoming curve assumes the record is at full level by the time
+/// the outgoing is gone. On a slow fade-in it is not: the outgoing finished
+/// its fall while the next record was still several dB down, and the set
+/// sagged for the length of the fade. `None` for an ordinary entry, and for a
+/// quiet intro that steps up to the music (a level, not a rise — that is the
+/// intro the existing handoff plays underneath).
+pub(super) fn fade_in_arrival(analysis: &Analysis, entry: f64) -> Option<f64> {
+    let curve = &analysis.energy_curve;
+    if curve.len() < 8 {
+        return None;
+    }
+    let mut gaps: Vec<f64> = curve
+        .windows(2)
+        .map(|w| w[1].time - w[0].time)
+        .filter(|g| g.is_finite() && *g > 0.0)
+        .collect();
+    gaps.sort_by(|a, b| a.total_cmp(b));
+    let resolution = gaps.get(gaps.len() / 2).copied()?;
+    if resolution > 2.0 {
+        return None;
+    }
+    let reference = loud_reference(analysis)?;
+    let window = 1.0_f64.max(resolution);
+    let smoothed = |t: f64| energy_between(analysis, t - window, t + window);
+    if smoothed(entry)? > reference * FADE_IN_ENTRY_LEVEL {
+        return None;
+    }
+    let mut highest = 0.0_f64;
+    let mut arrival = None;
+    for point in curve
+        .iter()
+        .filter(|p| p.time.is_finite() && p.time > entry && p.time <= entry + FADE_IN_SEARCH_SECONDS)
+    {
+        let level = smoothed(point.time)?;
+        if highest > reference * 0.15 && level * 1.3 < highest {
+            // It fell back: a swell and a drop, not a fade-in.
+            return None;
+        }
+        highest = highest.max(level);
+        if level >= reference * FADE_IN_ARRIVAL_LEVEL {
+            arrival = Some(point.time);
+            break;
+        }
+    }
+    let arrival = arrival?;
+    let span = arrival - entry;
+    if span < MIN_FADE_IN_SECONDS {
+        return None;
+    }
+    // A rise, not a step: the level climbs through the span rather than
+    // sitting flat and jumping at the end.
+    let early = smoothed(entry + span * 0.25)?;
+    let late = smoothed(entry + span * 0.75)?;
+    (late >= early * 1.5).then_some(arrival)
+}
+
 /// The first sustained vocal entry at or after `from`, in the mask's own
 /// resolution. Two active frames are required so one model blip cannot drag a
 /// cue back.
