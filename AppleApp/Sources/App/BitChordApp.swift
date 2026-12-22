@@ -109,6 +109,7 @@ struct BitChordApp: App {
                     #endif
                     #if os(macOS)
                     MacAppDelegate.controller = controller
+                    MacTouchBarController.shared.install(controller: controller, appModel: appModel)
                     AppIconPicker.applySavedMacIcon()
                     #endif
                     CipherUnlockWiring.install()
