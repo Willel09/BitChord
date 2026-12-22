@@ -65,7 +65,8 @@ struct SavedShelfView: View {
                     VStack(alignment: .leading, spacing: 20) {
                         #if os(macOS)
                         Text(title)
-                            .font(.largeTitle.bold())
+                            .font(DS.Typeface.hero)
+                            .foregroundStyle(DS.Palette.textPrimary)
                             .padding(.horizontal, inset)
                         #endif
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 165, maximum: 215), spacing: 18)], spacing: 24) {
@@ -80,6 +81,7 @@ struct SavedShelfView: View {
                 .refreshable { await load(force: true) }
             }
         }
+        .dsPageBackground()
         .navigationTitle(title)
         #if os(iOS)
         .navigationBarTitleDisplayMode(.large)
@@ -181,7 +183,8 @@ struct SavedPlaylistsView: View {
                     VStack(alignment: .leading, spacing: 24) {
                         #if os(macOS)
                         Text(title)
-                            .font(.largeTitle.bold())
+                            .font(DS.Typeface.hero)
+                            .foregroundStyle(DS.Palette.textPrimary)
                             .padding(.horizontal, inset)
                         #endif
                         if auth.signedIn {
@@ -215,6 +218,7 @@ struct SavedPlaylistsView: View {
                 }
             }
         }
+        .dsPageBackground()
         .navigationTitle(title)
         #if os(iOS)
         .navigationBarTitleDisplayMode(.large)
@@ -273,7 +277,7 @@ struct SavedPlaylistsView: View {
                     }
                     .padding(20)
                     .frame(minWidth: 240)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+                    .background(DS.Palette.elevated, in: RoundedRectangle(cornerRadius: DS.Metrics.panelRadius))
                 }
             }
         }
@@ -316,13 +320,15 @@ struct SavedPlaylistsView: View {
     private var signedOutPrompt: some View {
         VStack(spacing: 10) {
             Text("Sign in for your playlists")
-                .font(.headline)
+                .font(DS.Typeface.title)
+                .foregroundStyle(DS.Palette.textPrimary)
             Text("Playlists you save on YouTube Music show up here. Imports stay on this device either way.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .font(DS.Typeface.body)
+                .foregroundStyle(DS.Palette.textSubdued)
                 .multilineTextAlignment(.center)
             Button("Sign In") { auth.loginPresented = true }
-                .buttonStyle(.bordered)
+                .buttonStyle(LibraryPillButtonStyle(prominent: true))
+                .padding(.top, 6)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 24)
@@ -332,54 +338,80 @@ struct SavedPlaylistsView: View {
         VStack(spacing: 10) {
             Image(systemName: "music.note.list")
                 .font(.largeTitle)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(DS.Palette.textSubdued)
+                .accessibilityHidden(true)
             Text("No playlists on this device yet")
-                .font(.headline)
+                .font(DS.Typeface.title)
+                .foregroundStyle(DS.Palette.textPrimary)
+                .multilineTextAlignment(.center)
             Text("Import a CSV or TSV playlist, or add a music folder to discover local M3U playlists.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .font(DS.Typeface.body)
+                .foregroundStyle(DS.Palette.textSubdued)
                 .multilineTextAlignment(.center)
             HStack {
                 Button("Import Playlist File", systemImage: "doc.badge.plus") { showImportPicker = true }
-                    .buttonStyle(LibraryPillButtonStyle())
+                    .buttonStyle(LibraryPillButtonStyle(prominent: true))
                 PushLink { LocalMusicView() } label: {
                     Label("Browse Local Music", systemImage: "folder")
+                        .scaledFont(size: 14, weight: .bold)
+                        .foregroundStyle(DS.Palette.textPrimary)
+                        .padding(.horizontal, 20)
+                        .frame(minHeight: 44)
+                        .background(Capsule().fill(DS.Palette.highlight))
+                        .contentShape(Capsule())
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(DSPressScale())
             }
-            .padding(.top, 4)
+            .padding(.top, 10)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 30)
         .accessibilityElement(children: .contain)
     }
 
+    /// A 64pt library row: square art tile, title, subdued subtitle.
+    private func deviceRow(title: String, subtitle: String) -> some View {
+        HStack(spacing: 12) {
+            ZStack {
+                RoundedRectangle(cornerRadius: DS.Metrics.artRadius, style: .continuous)
+                    .fill(DS.Palette.highlight)
+                Image(systemName: "music.note.list")
+                    .scaledFont(size: 22)
+                    .foregroundStyle(DS.Palette.textSubdued)
+            }
+            .frame(width: 64, height: 64)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(DS.Typeface.rowTitle)
+                    .foregroundStyle(DS.Palette.textPrimary)
+                    .lineLimit(1)
+                Text(subtitle)
+                    .font(DS.Typeface.caption)
+                    .foregroundStyle(DS.Palette.textSubdued)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 8)
+        }
+        .padding(.vertical, 4)
+        .frame(minHeight: 72)
+        .contentShape(Rectangle())
+        .dsHover(rest: .clear)
+    }
+
     private var deviceSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("On This Device")
-                .font(.title3.weight(.semibold))
+                .font(DS.Typeface.section)
+                .foregroundStyle(DS.Palette.textPrimary)
             VStack(spacing: 0) {
                 ForEach(devicePlaylists) { playlist in
                     PushLink {
                         ImportedPlaylistDetailView(playlist: playlist)
                     } label: {
-                        HStack(spacing: 12) {
-                            Image(systemName: "music.note.list")
-                                .foregroundStyle(.secondary)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(playlist.title).lineLimit(1)
-                                Text("\(playlist.matchedCount) of \(playlist.tracks.count) tracks · \(playlist.sourceName)")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                            }
-                            Spacer(minLength: 8)
-                            Image(systemName: "chevron.right")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.tertiary)
-                        }
-                        .padding(.vertical, 8)
-                        .contentShape(Rectangle())
+                        deviceRow(
+                            title: playlist.title,
+                            subtitle: "Playlist • \(playlist.matchedCount) of \(playlist.tracks.count) tracks · \(playlist.sourceName)"
+                        )
                     }
                     .buttonStyle(.plain)
                     .contextMenu {
@@ -393,23 +425,10 @@ struct SavedPlaylistsView: View {
                     PushLink {
                         LocalM3uDetailView(playlist: playlist)
                     } label: {
-                        HStack(spacing: 12) {
-                            Image(systemName: "music.note.list")
-                                .foregroundStyle(.secondary)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(playlist.name).lineLimit(1)
-                                Text("\(playlist.tracks.count) \(playlist.tracks.count == 1 ? "song" : "songs")")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                            }
-                            Spacer(minLength: 8)
-                            Image(systemName: "chevron.right")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.tertiary)
-                        }
-                        .padding(.vertical, 8)
-                        .contentShape(Rectangle())
+                        deviceRow(
+                            title: playlist.name,
+                            subtitle: "Playlist • \(playlist.tracks.count) \(playlist.tracks.count == 1 ? "song" : "songs")"
+                        )
                     }
                     .buttonStyle(.plain)
                 }

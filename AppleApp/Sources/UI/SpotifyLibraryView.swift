@@ -59,8 +59,8 @@ struct SpotifyLibraryView: View {
                     Text("Connect Spotify to browse your library, Liked Songs and playlists. The sp_dc cookie from an open Spotify web session is all BitChord needs — it stays in the Keychain and is never sent anywhere but Spotify.")
                         .fixedSize(horizontal: false, vertical: true)
                     Text("Add it in Settings › Spotify Canvas, then come back.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(DS.Typeface.caption)
+                        .foregroundStyle(DS.Palette.textSubdued)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             } else if loading && playlists.isEmpty {
@@ -68,7 +68,7 @@ struct SpotifyLibraryView: View {
             } else {
                 if let error {
                     Section {
-                        Text(error).foregroundStyle(.red)
+                        Text(error).foregroundStyle(DS.Palette.danger)
                     }
                 }
                 Section {
@@ -83,21 +83,24 @@ struct SpotifyLibraryView: View {
                                     case .success(let image):
                                         image.resizable().scaledToFill()
                                     default:
-                                        Color.secondary.opacity(0.15)
+                                        DS.Palette.highlight
                                     }
                                 }
-                                .frame(width: 52, height: 52)
-                                .clipShape(RoundedRectangle(cornerRadius: 8))
+                                .frame(width: 64, height: 64)
+                                .clipShape(RoundedRectangle(cornerRadius: DS.Metrics.artRadius))
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(playlist.name).lineLimit(1)
+                                    Text(playlist.name)
+                                        .font(DS.Typeface.rowTitle)
+                                        .foregroundStyle(DS.Palette.textPrimary)
+                                        .lineLimit(1)
                                     if let owner = playlist.owner, !owner.isEmpty {
-                                        Text(owner).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                        Text("Playlist • \(owner)").font(DS.Typeface.caption).foregroundStyle(DS.Palette.textSubdued).lineLimit(1)
                                     }
                                 }
                                 Spacer(minLength: 8)
                                 Image(systemName: "square.and.arrow.down")
                                     .font(.caption)
-                                    .foregroundStyle(.tertiary)
+                                    .foregroundStyle(DS.Palette.textMuted)
                             }
                         }
                         .buttonStyle(.plain)
@@ -116,6 +119,8 @@ struct SpotifyLibraryView: View {
         #else
         .listStyle(.inset)
         #endif
+        .scrollContentBackground(.hidden)
+        .dsPageBackground()
     }
 
     private func load() async {

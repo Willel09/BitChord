@@ -53,7 +53,7 @@ struct WebDavLibraryView: View {
                 action: nil
             )
         case .loading:
-            ProgressView().controlSize(.large).frame(maxWidth: .infinity, maxHeight: .infinity)
+            ProgressView().controlSize(.large).tint(DS.Palette.accent).frame(maxWidth: .infinity, maxHeight: .infinity)
         case .empty:
             LibraryEmptyState(
                 icon: Image(.bchLibrary),
@@ -90,15 +90,15 @@ struct WebDavLibraryView: View {
                                 .foregroundStyle(.orange)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(conflictTitle)
-                                    .foregroundStyle(.primary)
+                                    .foregroundStyle(DS.Palette.textPrimary)
                                 Text("Same song in Downloads and on this share. Choose which copy wins.")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .font(DS.Typeface.caption)
+                                    .foregroundStyle(DS.Palette.textSubdued)
                             }
                             Spacer()
                             Image(systemName: "chevron.right")
                                 .font(.caption)
-                                .foregroundStyle(.tertiary)
+                                .foregroundStyle(DS.Palette.textMuted)
                         }
                     }
                     .buttonStyle(.plain)
@@ -125,6 +125,8 @@ struct WebDavLibraryView: View {
         #else
         .listStyle(.inset)
         #endif
+        .scrollContentBackground(.hidden)
+        .dsPageBackground()
         .navigationTitle("WebDAV")
         .sheet(item: $activeConflict) { conflict in
             WebDavConflictAlert(
@@ -160,13 +162,13 @@ struct WebDavLibraryView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(store.subtitle)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .font(DS.Typeface.body)
+                .foregroundStyle(DS.Palette.textSubdued)
                 .lineLimit(1)
                 .truncationMode(.middle)
             Text(countLabel)
-                .font(.caption)
-                .foregroundStyle(.tertiary)
+                .font(DS.Typeface.caption)
+                .foregroundStyle(DS.Palette.textMuted)
         }
         .padding(.vertical, 2)
         .accessibilityElement(children: .combine)
@@ -208,17 +210,18 @@ private struct AlbumHeader: View {
             ArtworkView(
                 url: album.coverUrl,
                 data: nil,
-                side: 34,
+                side: 48,
                 remoteId: album.coverUrl == nil ? album.id : nil
             )
-            .clipShape(.rect(cornerRadius: 5, style: .continuous))
+            .clipShape(.rect(cornerRadius: DS.Metrics.artRadius, style: .continuous))
             VStack(alignment: .leading, spacing: 1) {
                 Text(album.name ?? "Unknown album")
-                    .font(.subheadline.weight(.semibold))
+                    .font(DS.Typeface.cardTitle)
+                    .foregroundStyle(DS.Palette.textPrimary)
                     .lineLimit(1)
-                Text("\(album.songs.count) tracks")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                Text("Album • \(album.songs.count) tracks")
+                    .font(DS.Typeface.caption)
+                    .foregroundStyle(DS.Palette.textSubdued)
             }
         }
         .padding(.vertical, 3)

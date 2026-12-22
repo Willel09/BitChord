@@ -293,7 +293,7 @@ struct LibraryLandingView: View {
             Spacer()
             shelfLink(tab, destination: destination) {
                 Text("Show all")
-                    .font(.system(size: 13, weight: .bold))
+                    .scaledFont(size: 13, weight: .bold)
                     .foregroundStyle(DS.Palette.textSubdued)
                     .frame(minHeight: 44)
                     .contentShape(.rect)
@@ -555,7 +555,7 @@ struct LibraryLandingView: View {
                 Spacer()
                 PushLink { SMBLibraryView() } label: {
                     Text("Show all")
-                        .font(.system(size: 13, weight: .bold))
+                        .scaledFont(size: 13, weight: .bold)
                         .foregroundStyle(DS.Palette.textSubdued)
                         .frame(minHeight: 44)
                         .contentShape(.rect)
