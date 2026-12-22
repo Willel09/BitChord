@@ -35,15 +35,17 @@ struct MeshBackdrop: View {
     private var reduceBlur: Bool {
         PlatformSettings.shared.getBoolean(key: "reduce_dynamic_blur", default: false)
     }
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    /// The in-app Reduce Animation switch or the system's Reduce Motion.
     private var reduceAnimation: Bool {
-        PlatformSettings.shared.getBoolean(key: "reduce_animation", default: false)
+        systemReduceMotion || PlatformSettings.shared.getBoolean(key: "reduce_animation", default: false)
     }
 
     var body: some View {
         Group {
-            if style == .player {
-                playerGradient
-            } else if legacyMesh {
+            // The Appearance ▸ legacy mesh switch wins over both styles: one
+            // static artwork wash, exactly as before.
+            if legacyMesh {
                 // v1.5's backdrop behind its switch: one static wash, no
                 // animated blobs. The colour still follows the artwork; only
                 // the motion is gone.
@@ -64,6 +66,8 @@ struct MeshBackdrop: View {
                     .onChange(of: artwork) { _, data in
                         base = ArtworkPalette.meshBlobs(from: data, seed: seed).base
                     }
+            } else if style == .player {
+                playerGradient
             } else {
                 animatedMesh
             }
@@ -193,8 +197,10 @@ struct ArtworkTintFill: View {
 
     @State private var tint: Color = Color(hex: 0x2A2A2A)
 
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    /// The in-app Reduce Animation switch or the system's Reduce Motion.
     private var reduceAnimation: Bool {
-        PlatformSettings.shared.getBoolean(key: "reduce_animation", default: false)
+        systemReduceMotion || PlatformSettings.shared.getBoolean(key: "reduce_animation", default: false)
     }
 
     var body: some View {

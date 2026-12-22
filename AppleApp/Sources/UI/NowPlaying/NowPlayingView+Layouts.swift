@@ -48,7 +48,7 @@ extension NowPlayingView {
             // translation mode across instead of resetting them.
             GeometryReader { geo in
                 let topBar = showsPlayerTopBar(size: geo.size)
-                let heroMain = heroShowing(size: geo.size)
+                let heroMain = topBar && heroShowing(size: geo.size)
                 ZStack {
                     MeshBackdrop(
                         seed: controller.current?.id.hashValue ?? 0,
@@ -128,29 +128,31 @@ extension NowPlayingView {
                 // Keep the grabber and the header outside the scrollable panes.
                 .overlay(alignment: .top) {
                     if topBar {
-                        playerTopBar
+                        playerTopBar(scrim: heroMain)
                     } else {
                         playerGrabber
                     }
                 }
+                // Swipe down to close. On the portrait main player it may
+                // start anywhere over the header and the artwork — never over
+                // the credits, scrubber, transport or volume below it. Over
+                // lyrics, the queue and the landscape layouts it stays in the
+                // header band so lists and sliders keep their own drags.
+                .simultaneousGesture(
+                    DragGesture(minimumDistance: 24)
+                        .onEnded { value in
+                            guard value.translation.height > 100,
+                                  abs(value.translation.width) < 80,
+                                  value.startLocation.y < dismissZoneHeight(size: geo.size, topBar: topBar, hero: heroMain)
+                            else { return }
+                            dismiss()
+                        }
+                )
             }
-            // Swipe down to close. On the main player it may start anywhere
-            // over the header and the artwork (the stage has no downward
-            // gesture of its own there); over lyrics or the queue it stays in
-            // the header band so those lists keep their own scroll.
-            .simultaneousGesture(
-                DragGesture(minimumDistance: 24)
-                    .onEnded { value in
-                        let zone: CGFloat = pane == .main
-                            ? (isIPad ? 480 : 380)
-                            : (isIPad ? 120 : PlayerTopBarMetrics.height + 12)
-                        guard value.translation.height > 100,
-                              abs(value.translation.width) < 80,
-                              value.startLocation.y < zone
-                        else { return }
-                        dismiss()
-                    }
-            )
+            // The player is designed dark-on-artwork: keep it dark in Light
+            // mode too, as the Mac player already does. Sheets presented from
+            // the player attach outside this and keep the app's appearance.
+            .environment(\.colorScheme, .dark)
             .toolbar(.hidden, for: .navigationBar)
             .toolbarTitleDisplayMode(.inline)
             // While the queue pane is up the keyboard overlays the player
@@ -171,9 +173,30 @@ extension NowPlayingView {
     /// The full-bleed hero banner is up, so the header floats over its top
     /// edge instead of pushing it down.
     func heroShowing(size: CGSize) -> Bool {
-        !isIPad && pane == .main && fullBleedOn && !videoShowing &&
-            !PlayerLayout.takesLandscapeShape(width: size.width, height: size.height) &&
-            PlayerLayout.usesFullBleedArtwork(width: size.width, preferenceEnabled: fullBleedOn)
+        !PlayerLayout.takesLandscapeShape(width: size.width, height: size.height) &&
+            usesHeroArtwork(width: size.width)
+    }
+
+    /// How far down a close-swipe may start: the header plus the artwork on
+    /// the portrait main player, the header band everywhere else.
+    private func dismissZoneHeight(size: CGSize, topBar: Bool, hero: Bool) -> CGFloat {
+        guard topBar else { return isIPad ? 120 : 48 }
+        let header = PlayerTopBarMetrics.height + (isIPad ? 8 : 0)
+        guard pane == .main else { return header + 12 }
+        if hero { return size.width }
+        // The contained sleeve: the same measurement the stage makes, taken
+        // conservatively (the stage is shorter than the window by the deck).
+        let side = PlayerLayout.portraitArtworkSide(
+            stageWidth: size.width,
+            stageHeight: max(0, size.height * 0.55 - header),
+            maximumSide: isIPad
+                ? min(
+                    PlayerLayout.ipadPortraitArtworkMaxSide,
+                    size.width * PlayerLayout.ipadPortraitArtworkWidthFraction
+                )
+                : nil
+        )
+        return header + 12 + side
     }
 
     private var playerGrabber: some View {
@@ -191,13 +214,19 @@ extension NowPlayingView {
     /// The streaming-app player header: a 44pt chevron to close on the left,
     /// the two-line "PLAYING FROM" context in the middle and the More menu on
     /// the right. The grabber stays above it as the secondary close.
-    private var playerTopBar: some View {
+    private func playerTopBar(scrim: Bool) -> some View {
         VStack(spacing: 0) {
-            Capsule()
-                .fill(.white.opacity(0.35))
-                .frame(width: 36, height: 4)
-                .frame(height: PlayerTopBarMetrics.grabber)
-                .accessibilityHidden(true)
+            // The grabber is still a close button of its own: a wide, short
+            // target over the band above the chevron row.
+            Button { dismiss() } label: {
+                Capsule()
+                    .fill(.white.opacity(0.45))
+                    .frame(width: 36, height: 4)
+                    .frame(width: 120, height: PlayerTopBarMetrics.grabber)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Close player")
             HStack(spacing: 8) {
                 Button {
                     Haptics.play(.tap)
@@ -217,17 +246,17 @@ extension NowPlayingView {
                 VStack(spacing: 1) {
                     if let origin = playbackOriginName {
                         Text("PLAYING FROM")
-                            .font(DS.Typeface.micro)
+                            .scaledFont(size: 11, weight: .semibold)
                             .tracking(0.8)
                             .foregroundStyle(DS.Palette.textSubdued)
                         Text(origin)
-                            .font(.system(size: 13, weight: .bold))
+                            .scaledFont(size: 13, weight: .bold)
                             .foregroundStyle(DS.Palette.textPrimary)
                     } else {
                         Text(pane == .queue
                             ? LocalizedStringKey("Queue")
                             : (pane == .lyrics ? LocalizedStringKey("Lyrics") : LocalizedStringKey("Now Playing")))
-                            .font(.system(size: 13, weight: .bold))
+                            .scaledFont(size: 13, weight: .bold)
                             .foregroundStyle(DS.Palette.textPrimary)
                     }
                 }
@@ -239,9 +268,28 @@ extension NowPlayingView {
                 moreMenu
             }
             .padding(.horizontal, 12)
-            .frame(height: 44)
+            .frame(minHeight: 44)
         }
-        .frame(height: PlayerTopBarMetrics.height, alignment: .top)
+        .frame(minHeight: PlayerTopBarMetrics.height, alignment: .top)
+        .background(alignment: .top) {
+            // Over the full-bleed banner the header sits on the cover itself:
+            // a dark scrim from the very top (status bar and grabber
+            // included) keeps it readable on any artwork, white included.
+            if scrim {
+                LinearGradient(
+                    stops: [
+                        .init(color: .black.opacity(0.6), location: 0),
+                        .init(color: .black.opacity(0.4), location: 0.6),
+                        .init(color: .black.opacity(0), location: 1),
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .padding(.bottom, -28)
+                .ignoresSafeArea(edges: .top)
+                .allowsHitTesting(false)
+            }
+        }
     }
     #endif
 
@@ -544,6 +592,6 @@ extension NowPlayingView {
 
 /// The iOS player header's size: the grabber band plus a 44pt control row.
 enum PlayerTopBarMetrics {
-    static let grabber: CGFloat = 12
+    static let grabber: CGFloat = 16
     static let height: CGFloat = grabber + 44
 }

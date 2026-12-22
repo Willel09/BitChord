@@ -17,6 +17,7 @@ struct UpNextPane: View {
     @Environment(PlaybackController.self) private var controller
     @Environment(AuthController.self) private var auth
     @Environment(AppModel.self) private var appModel
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var onOpenLyrics: () -> Void = {}
     var collapsesPlaybackDeckOnScroll = false
@@ -60,62 +61,23 @@ struct UpNextPane: View {
             // "Queue" with its search pill and Add on one row, every
             // platform. The pill morphs into the field in place rather than
             // opening a second row, so the list below never moves.
-            HStack(alignment: .center, spacing: Self.headerSpacing) {
-                if selectionActive {
-                    Text("Selected \(selectedCount)")
-                        .font(DS.Typeface.section)
-                        .foregroundStyle(DS.Palette.textPrimary)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .layoutPriority(2)
-                } else {
-                    Text("Queue")
-                        .font(DS.Typeface.section)
-                        .foregroundStyle(DS.Palette.textPrimary)
-                        .accessibilityAddTraits(.isHeader)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .layoutPriority(2)
-                }
-                Spacer(minLength: 0)
-                    .layoutPriority(-1)
-                if selectionActive {
-                    Button("Select All") {
-                        controller.queueSelection.selectAll(keys: allQueueRows.map { $0.selectionKey })
-                    }
-                    .buttonStyle(.plain)
-                    .font(.callout.weight(.bold))
-                    .foregroundStyle(DS.Palette.accent)
-                    .fixedSize(horizontal: true, vertical: false)
-                    .layoutPriority(2)
-                    Button("Done") {
-                        controller.queueSelection.clear()
-                    }
-                    .buttonStyle(.plain)
-                    .font(.callout.weight(.bold))
-                    .foregroundStyle(DS.Palette.accent)
-                    .fixedSize(horizontal: true, vertical: false)
-                    .layoutPriority(2)
-                } else {
-                    if !allQueueRows.isEmpty {
-                        queueSearchPill
-                            .layoutPriority(1)
-                        Button("Select") {
-                            controller.queueSelection.start()
+            // At accessibility text sizes the actions move to a second row
+            // under the title instead of clipping beside it.
+            Group {
+                if dynamicTypeSize.isAccessibilitySize {
+                    VStack(alignment: .leading, spacing: 8) {
+                        queueTitle
+                        HStack(alignment: .center, spacing: Self.headerSpacing) {
+                            queueHeaderActions
+                            Spacer(minLength: 0)
                         }
-                        .buttonStyle(.plain)
-                        .font(.callout.weight(.bold))
-                        .foregroundStyle(DS.Palette.accent)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .layoutPriority(2)
-                        Button("Add") {
-                            addEntriesToPlaylist(allQueueRows.map(\.entry))
-                        }
-                        .buttonStyle(.plain)
-                        .font(.callout.weight(.bold))
-                        .foregroundStyle(DS.Palette.accent)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .layoutPriority(2)
-                        .help("Add all to playlist")
-                        .accessibilityLabel("Add all \(allQueueRows.count) to playlist")
+                    }
+                } else {
+                    HStack(alignment: .center, spacing: Self.headerSpacing) {
+                        queueTitle
+                        Spacer(minLength: 0)
+                            .layoutPriority(-1)
+                        queueHeaderActions
                     }
                 }
             }
@@ -129,18 +91,14 @@ struct UpNextPane: View {
                     .foregroundStyle(DS.Palette.textSubdued)
                     .padding(.top, 8)
                     .padding(.horizontal, 24)
-                Button("Find Music") {
+                Button {
                     appModel.nowPlayingPresented = false
                     appModel.requestedTab = .search
                     appModel.focusSearch = true
                     appModel.searchFocusTrigger &+= 1
+                } label: {
+                    PlayerCapsuleLabel(title: "Find Music", kind: .filled)
                 }
-                .font(.system(size: 14, weight: .bold))
-                .foregroundStyle(DS.Palette.onAccent)
-                .padding(.horizontal, 20)
-                .frame(minHeight: 40)
-                .background(Capsule().fill(DS.Palette.accent))
-                .contentShape(Capsule())
                 .buttonStyle(DSPressScale())
                 .padding(.top, 8)
                 .padding(.horizontal, 24)
@@ -340,6 +298,69 @@ struct UpNextPane: View {
         }
     }
 
+    @ViewBuilder
+    private var queueTitle: some View {
+        if selectionActive {
+            Text("Selected \(selectedCount)")
+                .scaledFont(size: 22, weight: .bold)
+                .foregroundStyle(DS.Palette.textPrimary)
+                .fixedSize(horizontal: true, vertical: false)
+                .layoutPriority(2)
+        } else {
+            Text("Queue")
+                .scaledFont(size: 22, weight: .bold)
+                .foregroundStyle(DS.Palette.textPrimary)
+                .accessibilityAddTraits(.isHeader)
+                .fixedSize(horizontal: true, vertical: false)
+                .layoutPriority(2)
+        }
+    }
+
+    @ViewBuilder
+    private var queueHeaderActions: some View {
+        if selectionActive {
+            Button("Select All") {
+                controller.queueSelection.selectAll(keys: allQueueRows.map { $0.selectionKey })
+            }
+            .buttonStyle(.plain)
+            .font(.callout.weight(.bold))
+            .foregroundStyle(DS.Palette.accent)
+            .fixedSize(horizontal: true, vertical: false)
+            .layoutPriority(2)
+            Button("Done") {
+                controller.queueSelection.clear()
+            }
+            .buttonStyle(.plain)
+            .font(.callout.weight(.bold))
+            .foregroundStyle(DS.Palette.accent)
+            .fixedSize(horizontal: true, vertical: false)
+            .layoutPriority(2)
+        } else {
+            if !allQueueRows.isEmpty {
+                queueSearchPill
+                    .layoutPriority(1)
+                Button("Select") {
+                    controller.queueSelection.start()
+                }
+                .buttonStyle(.plain)
+                .font(.callout.weight(.bold))
+                .foregroundStyle(DS.Palette.accent)
+                .fixedSize(horizontal: true, vertical: false)
+                .layoutPriority(2)
+                Button("Add") {
+                    addEntriesToPlaylist(allQueueRows.map(\.entry))
+                }
+                .buttonStyle(.plain)
+                .font(.callout.weight(.bold))
+                .foregroundStyle(DS.Palette.accent)
+                .fixedSize(horizontal: true, vertical: false)
+                .layoutPriority(2)
+                .help("Add all to playlist")
+                .accessibilityLabel("Add all \(allQueueRows.count) to playlist")
+            }
+        }
+    }
+
     /// A simultaneous gesture observes direct finger travel without taking the
     /// List's scroll gesture. Only the compact-width iOS queue enables it; Mac
     /// and the two-column layouts keep their playback deck unchanged.
@@ -423,7 +444,7 @@ struct UpNextPane: View {
             .buttonStyle(.plain)
             .font(.callout.weight(.bold))
             .foregroundStyle(DS.Palette.accent)
-            .frame(minHeight: 32)
+            .frame(minHeight: PlayerHit.minimum)
             .contentShape(Rectangle())
         }
         .padding(.horizontal, 16)
@@ -470,11 +491,12 @@ struct UpNextPane: View {
                     Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
                         .font(.body.weight(.medium))
                         .foregroundStyle(isSelected ? Color.accentColor : .white.opacity(0.4))
-                        .frame(width: 24, height: 44)
+                        .frame(width: PlayerHit.minimum, height: 44)
                         .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(isSelected ? "Deselect \(item.entry.title)" : "Select \(item.entry.title)")
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
             }
             Button {
                 if selectionActive {
@@ -523,6 +545,7 @@ struct UpNextPane: View {
         .accessibilityLabel(selectionActive
             ? (isSelected ? "Deselect \(item.entry.title)" : "Select \(item.entry.title)")
             : "Play \(item.entry.title), previously played")
+        .accessibilityAddTraits(selectionActive && isSelected ? .isSelected : [])
         .listRowBackground(Color.clear)
         .listRowSeparator(.hidden)
         .listRowInsets(Self.queueRowInsets)
@@ -543,11 +566,12 @@ struct UpNextPane: View {
                     Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
                         .font(.body.weight(.medium))
                         .foregroundStyle(isSelected ? Color.accentColor : .white.opacity(0.4))
-                        .frame(width: 24, height: 44)
+                        .frame(width: PlayerHit.minimum, height: 44)
                         .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(isSelected ? "Deselect \(item.entry.title)" : "Select \(item.entry.title)")
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
             }
             Button {
                 if selectionActive {
@@ -584,13 +608,13 @@ struct UpNextPane: View {
                 Image(systemName: "line.3.horizontal")
                     .font(.body.weight(.medium))
                     .foregroundStyle(DS.Palette.textSubdued)
-                    .frame(width: 28, height: 44, alignment: Self.queueTrailingGlyphAlignment)
+                    .frame(width: PlayerHit.minimum, height: 44, alignment: Self.queueTrailingGlyphAlignment)
                     .contentShape(.rect)
                     .onDrag { NSItemProvider(object: "\(section):\(index)" as NSString) }
                     .accessibilityLabel("Drag to reorder")
             } else {
                 Color.clear
-                    .frame(width: 24, height: 44)
+                    .frame(width: PlayerHit.minimum, height: 44)
             }
         }
         .padding(.leading, Self.queueContentLeadingGutter)
@@ -801,7 +825,7 @@ struct UpNextPane: View {
                     Image(systemName: "xmark")
                         .font(.callout.weight(.semibold))
                         .foregroundStyle(.white.opacity(0.65))
-                        .frame(width: 20, height: 20)
+                        .frame(width: PlayerHit.minimum, height: PlayerHit.minimum)
                         .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
@@ -864,7 +888,7 @@ struct UpNextPane: View {
     private static let queueHeaderBottomSpacing: CGFloat = 10.5
     /// Upstream's 2 pt primary inset, plus 0.25 pt to keep the title's top clear.
     private static let primarySectionTopPadding: CGFloat = 2.25
-    private static let searchPillSide: CGFloat = 32
+    private static let searchPillSide: CGFloat = PlayerHit.minimum
     private static let searchFieldMaxWidth: CGFloat = 280
 
     /// Headers and rows share explicit gutters and zero List side insets. On
@@ -905,7 +929,7 @@ struct UpNextPane: View {
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(DS.Palette.textSubdued)
                     }
-                    .frame(minHeight: 32)
+                    .frame(minHeight: PlayerHit.minimum)
                     .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
@@ -920,7 +944,7 @@ struct UpNextPane: View {
                         Image(systemName: "music.note.list")
                             .font(.callout.weight(.medium))
                             .foregroundStyle(DS.Palette.textSubdued)
-                            .frame(width: 32, height: 32, alignment: Self.queueTrailingGlyphAlignment)
+                            .frame(width: PlayerHit.minimum, height: PlayerHit.minimum, alignment: Self.queueTrailingGlyphAlignment)
                             .contentShape(.rect)
                     }
                     .buttonStyle(.plain)
@@ -1246,7 +1270,7 @@ private struct QueueModeChip: ViewModifier {
         content
             .foregroundStyle(active ? DS.Palette.onAccent : DS.Palette.textPrimary)
             .frame(maxWidth: .infinity)
-            .frame(height: DS.Metrics.chipHeight + 4)
+            .frame(height: max(PlayerHit.minimum, DS.Metrics.chipHeight + 4))
             .background(Capsule().fill(active ? DS.Palette.accent : Color.white.opacity(0.12)))
             .animation(.easeOut(duration: 0.15), value: active)
     }

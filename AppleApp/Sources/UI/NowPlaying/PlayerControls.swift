@@ -137,3 +137,37 @@ final class SquareRoutePicker: NSView {
     }
 }
 #endif
+
+/// Minimum hit target for the player's controls: 44pt on iOS, 32pt on Mac.
+enum PlayerHit {
+    #if os(iOS)
+    static let minimum: CGFloat = 44
+    #else
+    static let minimum: CGFloat = 32
+    #endif
+}
+
+/// A capsule button label for the player surfaces. Size, fill and hit shape
+/// all live inside the label so the whole visible capsule is tappable.
+struct PlayerCapsuleLabel: View {
+    enum Kind { case outline, filled, tinted }
+    let title: LocalizedStringKey
+    var kind: Kind = .outline
+    var size: CGFloat = 14
+
+    var body: some View {
+        Text(title)
+            .scaledFont(size: size, weight: .bold)
+            .foregroundStyle(kind == .filled ? DS.Palette.onAccent : DS.Palette.textPrimary)
+            .padding(.horizontal, 18)
+            .frame(minHeight: PlayerHit.minimum)
+            .background {
+                switch kind {
+                case .filled: Capsule().fill(DS.Palette.accent)
+                case .tinted: Capsule().fill(Color.white.opacity(0.14))
+                case .outline: Capsule().strokeBorder(DS.Palette.textSubdued, lineWidth: 1)
+                }
+            }
+            .contentShape(Capsule())
+    }
+}

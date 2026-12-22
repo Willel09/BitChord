@@ -54,7 +54,7 @@ extension NowPlayingView {
                 ArtistCreditText(
                     credit: current?.artist ?? "",
                     artistId: current?.artistId,
-                    font: .system(size: 16, weight: .regular),
+                    font: .callout,
                     color: artistColor,
                     marquee: (scrolls, titleCrawls ? 0.6 : 0)
                 )
@@ -161,14 +161,10 @@ extension NowPlayingView {
                         .lineLimit(2)
                         .foregroundStyle(DS.Palette.textSubdued)
                     if !controller.isBuffering {
-                        Button("Retry") { controller.togglePlayPause() }
-                            .font(.caption.weight(.bold))
-                            .foregroundStyle(DS.Palette.textPrimary)
-                            .padding(.horizontal, 14)
-                            .frame(minHeight: 32)
-                            .overlay(Capsule().strokeBorder(DS.Palette.textMuted, lineWidth: 1))
-                            .contentShape(Capsule())
-                            .buttonStyle(DSPressScale())
+                        Button { controller.togglePlayPause() } label: {
+                            PlayerCapsuleLabel(title: "Retry", size: 13)
+                        }
+                        .buttonStyle(DSPressScale())
                     }
                 }
                 .frame(maxWidth: .infinity)
@@ -239,15 +235,21 @@ extension NowPlayingView {
     /// that opens the pane would only repeat what the pane is about to show.
     var queueActionGlyph: some View {
         let queueOpen = pane == .queue
-        let repeatActive = controller.shuffleEnabled || controller.repeatMode != .off
+        let repeatOn = controller.repeatMode != .off
+        let modeActive = controller.shuffleEnabled || repeatOn
         let autoplayActive = controller.autoplayEnabled
+        // The badge names the mode that is on: repeat (or repeat-one) when
+        // repeating, the shuffle mark when only shuffling.
+        let modeSymbol = repeatOn
+            ? (controller.repeatMode == .one ? "repeat.1" : "repeat")
+            : "shuffle"
         return actionGlyph(.bchQueue, selected: queueOpen, label: "Up Next") {
             Haptics.play(.expand)
             pane = queueOpen ? .main : .queue
         }
         .overlay(alignment: .topTrailing) {
-            if repeatActive && !queueOpen {
-                queueStateBadge(systemName: controller.repeatMode == .one ? "repeat.1" : "repeat")
+            if modeActive && !queueOpen {
+                queueStateBadge(systemName: modeSymbol)
                     .offset(x: 2, y: -2)
             }
         }
@@ -257,10 +259,9 @@ extension NowPlayingView {
                     .offset(x: 2, y: 2)
             }
         }
-        .accessibilityValue(queueStateAccessibilityValue(
-            repeatActive: repeatActive && !queueOpen,
-            autoplayActive: autoplayActive && !queueOpen
-        ))
+        // The spoken state always reflects the real modes, whether or not
+        // the badges are drawn.
+        .accessibilityValue(queueStateAccessibilityValue)
     }
 
     /// One small disc badge on the queue glyph's corner: a filled circle in
@@ -284,13 +285,13 @@ extension NowPlayingView {
         }
     }
 
-    private func queueStateAccessibilityValue(repeatActive: Bool, autoplayActive: Bool) -> String {
+    private var queueStateAccessibilityValue: String {
         var parts: [String] = []
-        if repeatActive {
-            parts.append(controller.shuffleEnabled ? "Shuffle on" : repeatLabel)
-        }
-        if autoplayActive { parts.append("AutoPlay on") }
-        return parts.isEmpty ? "No queue modes active" : parts.joined(separator: ", ")
+        if controller.shuffleEnabled { parts.append(String(localized: "Shuffle on")) }
+        if controller.repeatMode != .off { parts.append(String(localized: String.LocalizationValue(repeatLabel))) }
+        if controller.autoplayEnabled { parts.append(String(localized: "AutoPlay on")) }
+        if controller.automixEnabled { parts.append(String(localized: "AutoMix on")) }
+        return parts.isEmpty ? String(localized: "No queue modes active") : parts.joined(separator: ", ")
     }
 
     /// The output and party toggles as one flat group, for the layouts that
@@ -417,21 +418,23 @@ extension NowPlayingView {
             }
             .buttonStyle(DSPressScale())
             .accessibilityLabel(controller.shuffleEnabled ? "Shuffle on" : "Shuffle off")
+            .accessibilityAddTraits(controller.shuffleEnabled ? .isSelected : [])
 
             Button {
                 Haptics.play(.select)
                 // Inside a spring animation so the repeat glyph's replace
                 // transition plays smoothly as the mode cycles off → all → one.
-                withAnimation(.spring(response: 0.28, dampingFraction: 0.8)) { controller.cycleRepeat() }
+                withAnimation(motionReduced ? nil : .spring(response: 0.28, dampingFraction: 0.8)) { controller.cycleRepeat() }
             } label: {
                 PlayerToggleGlyph(active: controller.repeatMode != .off) {
                     Image(systemName: controller.repeatMode == .one ? "repeat.1" : "repeat")
                         .scaledFont(size: 19, weight: .regular)
-                        .contentTransition(.symbolEffect(.replace))
+                        .contentTransition(motionReduced ? .identity : .symbolEffect(.replace))
                 }
             }
             .buttonStyle(DSPressScale())
             .accessibilityLabel(repeatLabel)
+            .accessibilityAddTraits(controller.repeatMode != .off ? .isSelected : [])
 
             Button {
                 Haptics.play(controller.autoplayEnabled ? .toggleOff : .toggleOn)
@@ -443,11 +446,12 @@ extension NowPlayingView {
             }
             .buttonStyle(DSPressScale())
             .accessibilityLabel(controller.autoplayEnabled ? "AutoPlay on" : "AutoPlay off")
+            .accessibilityAddTraits(controller.autoplayEnabled ? .isSelected : [])
 
             // AutoMix is the fourth and last slot.
             Button {
                 Haptics.play(controller.automixEnabled ? .toggleOff : .toggleOn)
-                withAnimation(.spring(response: 0.28, dampingFraction: 0.8)) { controller.toggleAutomix() }
+                withAnimation(motionReduced ? nil : .spring(response: 0.28, dampingFraction: 0.8)) { controller.toggleAutomix() }
             } label: {
                 PlayerToggleGlyph(active: controller.automixEnabled) {
                     AutomixGlyph(size: 19)
@@ -455,6 +459,7 @@ extension NowPlayingView {
             }
             .buttonStyle(DSPressScale())
             .accessibilityLabel(controller.automixEnabled ? "AutoMix on" : "AutoMix off")
+            .accessibilityAddTraits(controller.automixEnabled ? .isSelected : [])
             .help(controller.automixEnabled
                 ? "AutoMix blends the end of one track into the next"
                 : "AutoMix off, tracks change at the end")
@@ -500,6 +505,7 @@ struct PlayerToggleGlyph<Glyph: View>: View {
     var active: Bool
     var rest: Color = DS.Palette.textSubdued
     @ViewBuilder var glyph: () -> Glyph
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         glyph()
@@ -507,6 +513,6 @@ struct PlayerToggleGlyph<Glyph: View>: View {
             .frame(width: 44, height: 44)
             .overlay(alignment: .bottom) { PlayerActiveDot(visible: active) }
             .contentShape(Rectangle())
-            .animation(.easeOut(duration: 0.15), value: active)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: active)
     }
 }

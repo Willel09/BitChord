@@ -320,12 +320,15 @@ enum LyricStyle {
     static let inactiveScale: CGFloat = 0.98
     /// Streaming-app line colours by side of the playhead.
     static let passedAlpha = 0.78
-    static let passedAlphaPhone = 0.55
-    static let upcomingAlpha = 0.42
-    static let upcomingAlphaPhone = 0.38
+    static let passedAlphaPhone = 0.58
+    /// The line about to be sung stays close to full strength.
+    static let nextAlpha = 0.72
+    static let upcomingAlpha = 0.58
+    static let upcomingAlphaPhone = 0.55
     static let browsingAlpha = 0.8
-    static let unsungAlpha = 0.45
-    static let backingAlpha = 0.72
+    static let unsungAlpha = 0.55
+    /// Backing vocals stay ≥45% even on a dimmed row (0.55 × 0.82).
+    static let backingAlpha = 0.82
     static let backingScale: CGFloat = 23.0 / 34.0
     static let wipeFeather: CGFloat = 30
     static let wordRise: CGFloat = 2

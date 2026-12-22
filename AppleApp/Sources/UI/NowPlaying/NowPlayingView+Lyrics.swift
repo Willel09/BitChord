@@ -47,7 +47,7 @@ extension NowPlayingView {
                 ArtistCreditText(
                     credit: controller.current?.artist ?? "",
                     artistId: controller.current?.artistId,
-                    font: .system(size: 14, weight: .regular),
+                    font: .subheadline,
                     color: DS.Palette.textSubdued
                 )
             }
