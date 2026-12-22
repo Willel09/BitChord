@@ -67,6 +67,9 @@ struct MacPillInset: ViewModifier {
     /// The full player owns the window while it is up: the bar steps out of
     /// the way (kept mounted, as the pages under the player are).
     var isPlayerPresented = false
+    /// The page on screen, from the window's history, so the narrow bar's
+    /// chips follow back and forward too.
+    var current: MacSide = .home
     @State private var windowWidth: CGFloat = 0
 
     /// The bar's band: 72 pt of controls with an 8 pt canvas gutter above and
@@ -86,7 +89,7 @@ struct MacPillInset: ViewModifier {
         let compact = windowWidth > 0 && windowWidth < 900
         VStack(spacing: 0) {
             if compact {
-                MacCompactNavigationBar()
+                MacCompactNavigationBar(current: current)
                     .padding(.top, Self.gutter)
                     .opacity(isPlayerPresented ? 0 : 1)
                     .allowsHitTesting(!isPlayerPresented)
@@ -156,11 +159,7 @@ enum MacLibraryChips {
 /// now-playing bar remains directly below.
 private struct MacCompactNavigationBar: View {
     @Environment(AppModel.self) private var appModel
-    @SceneStorage("bitchord.selectedTab") private var selectedTab = AppModel.Tab.home.rawValue
-
-    private var current: MacSide {
-        MacSide(tab: AppModel.Tab(rawValue: selectedTab) ?? .home)
-    }
+    let current: MacSide
 
     var body: some View {
         HStack(spacing: 8) {
@@ -230,9 +229,8 @@ enum MacTopBarDestination {
 /// browse button at its end. Back and forward, the sidebar toggle, account
 /// and Downloads keep their own toolbar slots either side of it.
 ///
-/// Search's own page supplies the live field (`field`); every other page
-/// passes `MacTopBarSearchPrompt`, which takes the listener to Search and
-/// puts the cursor in that field.
+/// The main window passes its own live field (`MacWindowSearchField`), the
+/// same on every page; a browse window's Search passes its page's field.
 struct MacTopBar<Field: View>: View {
     var current: MacTopBarDestination
     /// Home, Radio and Explore: the main window only.
@@ -375,36 +373,70 @@ private struct MacTopBarCapsule<Field: View>: View {
     }
 }
 
-/// The capsule's content on every page but Search: the prompt, as a button
-/// that goes to Search and puts the cursor in its field.
-struct MacTopBarSearchPrompt: View {
-    var action: () -> Void
+/// The main window's one search field, owned by the window rather than by
+/// the Search page, so it is live on every page: focusing it goes to Search,
+/// and whatever is typed is already in the field when Search arrives. The
+/// Search page mirrors `query` and `source` into its own state and answers
+/// `submitGeneration` (SearchView's `windowSearchSync`).
+@MainActor
+@Observable
+final class MacWindowSearch {
+    var query = ""
+    var source: SearchView.SearchSource = .youtube
+    /// Bumped by Return in the field.
+    private(set) var submitGeneration = 0
+    /// A request for the cursor (⌘F, a menu item, an intent), held until the
+    /// field is on screen to take it: while the full player is up it is not.
+    var wantsFocus = false
+    /// Whether the field holds the cursor.
+    var isFocused = false
+
+    func submit() { submitGeneration &+= 1 }
+}
+
+extension EnvironmentValues {
+    @Entry var macWindowSearch: MacWindowSearch? = nil
+}
+
+/// The main window's live field inside the capsule.
+struct MacWindowSearchField: View {
+    @Bindable var search: MacWindowSearch
+    /// The cursor arrived in the field.
+    var onFocus: () -> Void
+    @FocusState private var focused: Bool
 
     var body: some View {
-        Button(action: action) {
-            Text("What do you want to play?")
-                .font(.system(size: 14))
-                .foregroundStyle(DS.Palette.textSubdued)
-                .lineLimit(1)
-                .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
-                .contentShape(.rect)
+        MacTopBarSearchField(text: $search.query, focused: $focused) {
+            search.submit()
+            focused = false
         }
-        .buttonStyle(.plain)
-        .help("Search")
-        .accessibilityLabel("Search")
+        .onChange(of: focused) { _, isFocused in
+            search.isFocused = isFocused
+            if isFocused { onFocus() }
+        }
+        .onAppear { takeFocusRequest() }
+        .onChange(of: search.wantsFocus) { _, _ in takeFocusRequest() }
+    }
+
+    /// Consumed here, by the field itself, so a request made while the field
+    /// is not mounted waits for it instead of being dropped.
+    private func takeFocusRequest() {
+        guard search.wantsFocus else { return }
+        search.wantsFocus = false
+        // One hop: the toolbar hosts the field in its own view, which joins
+        // the window on the update after this one.
+        Task { @MainActor in focused = true }
     }
 }
 
-/// The capsule's content on Search: the live field, its clear button, and
-/// the YouTube / Library / Addons source as a small menu at its end.
+/// The capsule's field: the text, and its clear button once there is any.
 struct MacTopBarSearchField: View {
     @Binding var text: String
     var focused: FocusState<Bool>.Binding
-    @Binding var source: SearchView.SearchSource
     var onSubmit: () -> Void
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 2) {
             TextField("Search", text: $text, prompt: Text("What do you want to play?")
                 .foregroundStyle(DS.Palette.textSubdued))
                 .textFieldStyle(.plain)
@@ -421,42 +453,52 @@ struct MacTopBarSearchField: View {
                     Image(systemName: "xmark")
                         .font(.system(size: 11, weight: .bold))
                         .foregroundStyle(DS.Palette.textSubdued)
-                        .frame(width: 24, height: 24)
+                        .frame(width: 32, height: 32)
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
                 .help("Clear search")
                 .accessibilityLabel("Clear search")
             }
-            Menu {
-                Picker("Search source", selection: $source) {
-                    ForEach(SearchView.SearchSource.allCases) { source in
-                        Text(source.label).tag(source)
-                    }
-                }
-                .pickerStyle(.inline)
-                .labelsHidden()
-            } label: {
-                HStack(spacing: 3) {
-                    Text(source.label)
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 9, weight: .bold))
-                }
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(DS.Palette.textPrimary)
-                .padding(.horizontal, 10)
-                .frame(height: 24)
-                .background(Capsule().fill(DS.Palette.press))
-                .contentShape(Capsule())
-            }
-            .menuStyle(.button)
-            .buttonStyle(.plain)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .help("Search YouTube Music, your library or your addons")
-            .accessibilityLabel("Search source")
-            .accessibilityValue(Text(source.label))
         }
+    }
+}
+
+/// The YouTube / Library / Addons source, as a small menu pill beside the
+/// capsule while Search is showing. Its own toolbar item
+/// (`MacToolbarItemID.searchSource`), as the segmented switcher was.
+struct MacSearchSourceMenu: View {
+    @Binding var source: SearchView.SearchSource
+
+    var body: some View {
+        Menu {
+            Picker("Search source", selection: $source) {
+                ForEach(SearchView.SearchSource.allCases) { source in
+                    Text(source.label).tag(source)
+                }
+            }
+            .pickerStyle(.inline)
+            .labelsHidden()
+        } label: {
+            HStack(spacing: 4) {
+                Text(source.label)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 9, weight: .bold))
+            }
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(DS.Palette.textPrimary)
+            .padding(.horizontal, 12)
+            .frame(minHeight: 32)
+            .background(Capsule().fill(DS.Palette.elevated))
+            .contentShape(Capsule())
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("Search YouTube Music, your library or your addons")
+        .accessibilityLabel("Search source")
+        .accessibilityValue(Text(source.label))
     }
 }
 
