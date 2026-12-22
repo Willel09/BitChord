@@ -47,9 +47,15 @@ extension NowPlayingView {
             // reason rotating mid-song carries the open pane, the scrub and the
             // translation mode across instead of resetting them.
             GeometryReader { geo in
+                let topBar = showsPlayerTopBar(size: geo.size)
+                let heroMain = heroShowing(size: geo.size)
                 ZStack {
-                    MeshBackdrop(seed: controller.current?.id.hashValue ?? 0, artwork: controller.current?.artworkData)
-                        .ignoresSafeArea()
+                    MeshBackdrop(
+                        seed: controller.current?.id.hashValue ?? 0,
+                        artwork: controller.current?.artworkData,
+                        style: .player
+                    )
+                    .ignoresSafeArea()
                     if !isIPad && pane == .main && !PlayerLayout.takesLandscapeShape(width: geo.size.width, height: geo.size.height) && fullBleedOn && !videoShowing {
                         ArtworkContinuation(entry: controller.current, seam: geo.size.width)
                             .ignoresSafeArea(edges: .bottom)
@@ -71,10 +77,25 @@ extension NowPlayingView {
                             )
                             .ignoresSafeArea()
                             .transition(.opacity)
+                            // The lyrics surface is a solid artwork colour;
+                            // an animated canvas still shows through it.
+                            if topBar {
+                                lyricsTintLayer
+                                    .ignoresSafeArea()
+                                    .transition(.opacity)
+                            }
                         } else {
                             FullArtworkBlurBackdrop(entry: controller.current)
                                 .ignoresSafeArea()
                                 .transition(.opacity)
+                            // The queue is a dark list, as in the streaming
+                            // apps; the cover only tints it faintly.
+                            if pane == .queue && topBar {
+                                DS.Palette.base.opacity(0.86)
+                                    .ignoresSafeArea()
+                                    .allowsHitTesting(false)
+                                    .transition(.opacity)
+                            }
                         }
                     }
 
@@ -90,7 +111,9 @@ extension NowPlayingView {
                                 .transition(.opacity)
                         }
                     }
-                    .padding(.top, isIPad ? 16 : (pane == .main ? 0 : 14))
+                    .padding(.top, topBar
+                        ? (heroMain ? 0 : PlayerTopBarMetrics.height + (isIPad ? 8 : 0))
+                        : (isIPad ? 16 : (pane == .main ? 0 : 14)))
                     #if os(iOS)
                     .overlay(alignment: .top) {
                         if !isIPad, pane == .main, fullBleedOn, !videoShowing,
@@ -102,25 +125,28 @@ extension NowPlayingView {
                     #endif
                     .animation(isIPad ? .easeInOut(duration: 0.22) : nil, value: pane)
                 }
-            }
-            // Keep the grabber outside the scrollable panes.
-            .overlay(alignment: .top) {
-                Button { dismiss() } label: {
-                    Capsule()
-                        .fill(.white.opacity(0.45))
-                        .frame(width: 42, height: 5)
-                        .frame(width: 80, height: 20)
-                        .contentShape(Rectangle())
+                // Keep the grabber and the header outside the scrollable panes.
+                .overlay(alignment: .top) {
+                    if topBar {
+                        playerTopBar
+                    } else {
+                        playerGrabber
+                    }
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Close")
             }
+            // Swipe down to close. On the main player it may start anywhere
+            // over the header and the artwork (the stage has no downward
+            // gesture of its own there); over lyrics or the queue it stays in
+            // the header band so those lists keep their own scroll.
             .simultaneousGesture(
                 DragGesture(minimumDistance: 24)
                     .onEnded { value in
+                        let zone: CGFloat = pane == .main
+                            ? (isIPad ? 480 : 380)
+                            : (isIPad ? 120 : PlayerTopBarMetrics.height + 12)
                         guard value.translation.height > 100,
                               abs(value.translation.width) < 80,
-                              value.startLocation.y < (isIPad ? 120 : 48)
+                              value.startLocation.y < zone
                         else { return }
                         dismiss()
                     }
@@ -135,7 +161,101 @@ extension NowPlayingView {
             .ignoresSafeArea(.keyboard, edges: pane == .queue ? .all : [])
         }
     }
+
+    /// The header strip rides on the portrait player only; the landscape
+    /// arrangements keep the grabber and their own pane switcher.
+    func showsPlayerTopBar(size: CGSize) -> Bool {
+        !showsTwoColumns(size: size)
+    }
+
+    /// The full-bleed hero banner is up, so the header floats over its top
+    /// edge instead of pushing it down.
+    func heroShowing(size: CGSize) -> Bool {
+        !isIPad && pane == .main && fullBleedOn && !videoShowing &&
+            !PlayerLayout.takesLandscapeShape(width: size.width, height: size.height) &&
+            PlayerLayout.usesFullBleedArtwork(width: size.width, preferenceEnabled: fullBleedOn)
+    }
+
+    private var playerGrabber: some View {
+        Button { dismiss() } label: {
+            Capsule()
+                .fill(.white.opacity(0.45))
+                .frame(width: 42, height: 5)
+                .frame(width: 80, height: 20)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Close")
+    }
+
+    /// The streaming-app player header: a 44pt chevron to close on the left,
+    /// the two-line "PLAYING FROM" context in the middle and the More menu on
+    /// the right. The grabber stays above it as the secondary close.
+    private var playerTopBar: some View {
+        VStack(spacing: 0) {
+            Capsule()
+                .fill(.white.opacity(0.35))
+                .frame(width: 36, height: 4)
+                .frame(height: PlayerTopBarMetrics.grabber)
+                .accessibilityHidden(true)
+            HStack(spacing: 8) {
+                Button {
+                    Haptics.play(.tap)
+                    dismiss()
+                } label: {
+                    Image(systemName: "chevron.down")
+                        .scaledFont(size: 20, weight: .semibold)
+                        .foregroundStyle(DS.Palette.textPrimary)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                        .playerGlyph()
+                }
+                .buttonStyle(DSPressScale())
+                .accessibilityLabel("Close")
+                .accessibilityHint("Returns to the app")
+
+                VStack(spacing: 1) {
+                    if let origin = playbackOriginName {
+                        Text("PLAYING FROM")
+                            .font(DS.Typeface.micro)
+                            .tracking(0.8)
+                            .foregroundStyle(DS.Palette.textSubdued)
+                        Text(origin)
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(DS.Palette.textPrimary)
+                    } else {
+                        Text(pane == .queue
+                            ? LocalizedStringKey("Queue")
+                            : (pane == .lyrics ? LocalizedStringKey("Lyrics") : LocalizedStringKey("Now Playing")))
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(DS.Palette.textPrimary)
+                    }
+                }
+                .lineLimit(1)
+                .frame(maxWidth: .infinity)
+                .shadow(color: .black.opacity(0.35), radius: 4, y: 1)
+                .accessibilityElement(children: .combine)
+
+                moreMenu
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 44)
+        }
+        .frame(height: PlayerTopBarMetrics.height, alignment: .top)
+    }
     #endif
+
+    /// The solid artwork colour the lyrics surface sits on. Over an animated
+    /// canvas it is lighter so the clip still shows; otherwise it is the
+    /// near-opaque streaming-app lyrics colour.
+    var lyricsTintLayer: some View {
+        let canvasLive = canvasBackdropEnabled && controller.canvasBackdropURL != nil
+        return ArtworkTintFill(
+            seed: controller.current?.id.hashValue ?? 0,
+            artwork: controller.current?.artworkData,
+            opacity: canvasLive ? 0.45 : 0.9
+        )
+    }
 
     /// The shape test lives in [PlayerLayout] with the rest of the window rules,
     /// so the thresholds have one definition and can be checked without a window.
@@ -308,10 +428,26 @@ extension NowPlayingView {
                         UpNextPane(
                             onOpenLyrics: { pane = .lyrics }
                         )
-                            .transition(.opacity)
+                        .padding(.vertical, 12)
+                        .background(DS.Palette.base.opacity(0.94))
+                        .clipShape(RoundedRectangle(cornerRadius: DS.Metrics.panelRadius, style: .continuous))
+                        .transition(.opacity)
                     } else {
-                        desktopLyricsPane
-                            .transition(.opacity)
+                        // The desktop lyrics card: a solid artwork-coloured
+                        // panel, the "Lyrics" heading and the lines on it.
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Lyrics")
+                                .font(DS.Typeface.cardTitle.weight(.bold))
+                                .foregroundStyle(DS.Palette.textPrimary)
+                                .padding(.horizontal, 22)
+                                .padding(.top, 16)
+                                .accessibilityAddTraits(.isHeader)
+                            desktopLyricsPane
+                                .padding(.horizontal, 10)
+                        }
+                        .background(lyricsTintLayer)
+                        .clipShape(RoundedRectangle(cornerRadius: DS.Metrics.panelRadius, style: .continuous))
+                        .transition(.opacity)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -404,4 +540,10 @@ extension NowPlayingView {
         .frame(minWidth: 350, minHeight: 280)
         #endif
     }
+}
+
+/// The iOS player header's size: the grabber band plus a 44pt control row.
+enum PlayerTopBarMetrics {
+    static let grabber: CGFloat = 12
+    static let height: CGFloat = grabber + 44
 }

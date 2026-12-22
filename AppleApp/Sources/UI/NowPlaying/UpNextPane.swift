@@ -63,14 +63,15 @@ struct UpNextPane: View {
             HStack(alignment: .center, spacing: Self.headerSpacing) {
                 if selectionActive {
                     Text("Selected \(selectedCount)")
-                        .font(.title2.weight(.bold))
-                        .foregroundStyle(.white)
+                        .font(DS.Typeface.section)
+                        .foregroundStyle(DS.Palette.textPrimary)
                         .fixedSize(horizontal: true, vertical: false)
                         .layoutPriority(2)
                 } else {
                     Text("Queue")
-                        .font(.title2.weight(.bold))
-                        .foregroundStyle(.white)
+                        .font(DS.Typeface.section)
+                        .foregroundStyle(DS.Palette.textPrimary)
+                        .accessibilityAddTraits(.isHeader)
                         .fixedSize(horizontal: true, vertical: false)
                         .layoutPriority(2)
                 }
@@ -81,16 +82,16 @@ struct UpNextPane: View {
                         controller.queueSelection.selectAll(keys: allQueueRows.map { $0.selectionKey })
                     }
                     .buttonStyle(.plain)
-                    .font(.callout.weight(.semibold))
-                    .foregroundStyle(Color.accentColor)
+                    .font(.callout.weight(.bold))
+                    .foregroundStyle(DS.Palette.accent)
                     .fixedSize(horizontal: true, vertical: false)
                     .layoutPriority(2)
                     Button("Done") {
                         controller.queueSelection.clear()
                     }
                     .buttonStyle(.plain)
-                    .font(.callout.weight(.semibold))
-                    .foregroundStyle(Color.accentColor)
+                    .font(.callout.weight(.bold))
+                    .foregroundStyle(DS.Palette.accent)
                     .fixedSize(horizontal: true, vertical: false)
                     .layoutPriority(2)
                 } else {
@@ -101,16 +102,16 @@ struct UpNextPane: View {
                             controller.queueSelection.start()
                         }
                         .buttonStyle(.plain)
-                        .font(.callout.weight(.semibold))
-                        .foregroundStyle(Color.accentColor)
+                        .font(.callout.weight(.bold))
+                        .foregroundStyle(DS.Palette.accent)
                         .fixedSize(horizontal: true, vertical: false)
                         .layoutPriority(2)
                         Button("Add") {
                             addEntriesToPlaylist(allQueueRows.map(\.entry))
                         }
                         .buttonStyle(.plain)
-                        .font(.callout.weight(.semibold))
-                        .foregroundStyle(Color.accentColor)
+                        .font(.callout.weight(.bold))
+                        .foregroundStyle(DS.Palette.accent)
                         .fixedSize(horizontal: true, vertical: false)
                         .layoutPriority(2)
                         .help("Add all to playlist")
@@ -125,7 +126,7 @@ struct UpNextPane: View {
             if controller.current == nil && manualUpcoming.isEmpty && contextUpcoming.isEmpty && autoplayUpcoming.isEmpty {
                 Text("Nothing playing.")
                     .font(.callout)
-                    .foregroundStyle(.white.opacity(0.55))
+                    .foregroundStyle(DS.Palette.textSubdued)
                     .padding(.top, 8)
                     .padding(.horizontal, 24)
                 Button("Find Music") {
@@ -134,6 +135,14 @@ struct UpNextPane: View {
                     appModel.focusSearch = true
                     appModel.searchFocusTrigger &+= 1
                 }
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(DS.Palette.onAccent)
+                .padding(.horizontal, 20)
+                .frame(minHeight: 40)
+                .background(Capsule().fill(DS.Palette.accent))
+                .contentShape(Capsule())
+                .buttonStyle(DSPressScale())
+                .padding(.top, 8)
                 .padding(.horizontal, 24)
                 Spacer()
             } else {
@@ -144,7 +153,8 @@ struct UpNextPane: View {
                            filteredContextUpcoming.isEmpty, filteredAutoplayUpcoming.isEmpty {
                             Text("No queue matches")
                                 .font(.callout)
-                                .foregroundStyle(.white.opacity(0.55))
+                                .foregroundStyle(DS.Palette.textSubdued)
+                                .padding(.leading, Self.queueContentLeadingGutter)
                                 .listRowBackground(Color.clear)
                                 .listRowSeparator(.hidden)
                         }
@@ -209,7 +219,7 @@ struct UpNextPane: View {
                            manualUpcoming.isEmpty, contextUpcoming.isEmpty, autoplayUpcoming.isEmpty {
                             Text("Queue Is Empty")
                                 .font(.callout)
-                                .foregroundStyle(.white.opacity(0.55))
+                                .foregroundStyle(DS.Palette.textSubdued)
                                 .padding(.leading, Self.queueContentLeadingGutter)
                                 .padding(.trailing, Self.queueContentTrailingGutter)
                                 .listRowBackground(Color.clear)
@@ -380,7 +390,7 @@ struct UpNextPane: View {
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.bordered)
-            .tint(.red)
+            .tint(DS.Palette.danger)
             .disabled(!hasSelection || controller.queueSelection.busy)
 
             Button("Cancel") {
@@ -391,7 +401,9 @@ struct UpNextPane: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .tint(DS.Palette.textPrimary)
+        .background(DS.Palette.elevated, in: RoundedRectangle(cornerRadius: DS.Metrics.panelRadius, style: .continuous))
+        .shadow(color: .black.opacity(0.5), radius: 12, y: 4)
     }
 
     // MARK: - Undo notice
@@ -402,19 +414,22 @@ struct UpNextPane: View {
         HStack(spacing: 12) {
             Text(notice.message)
                 .font(.callout)
-                .foregroundStyle(.white)
+                .foregroundStyle(DS.Palette.textPrimary)
                 .lineLimit(1)
             Spacer()
             Button("Undo") {
                 controller.undoQueueEdit(token: notice.token)
             }
             .buttonStyle(.plain)
-            .font(.callout.weight(.semibold))
-            .foregroundStyle(Color.accentColor)
+            .font(.callout.weight(.bold))
+            .foregroundStyle(DS.Palette.accent)
+            .frame(minHeight: 32)
+            .contentShape(Rectangle())
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .background(.ultraThinMaterial, in: Capsule())
+        .padding(.vertical, 8)
+        .background(DS.Palette.highlight, in: RoundedRectangle(cornerRadius: DS.Metrics.panelRadius, style: .continuous))
+        .shadow(color: .black.opacity(0.5), radius: 12, y: 4)
         .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 
@@ -469,21 +484,21 @@ struct UpNextPane: View {
                 }
             } label: {
                 HStack(spacing: 12) {
-                    ArtworkView(entry: item.entry, side: 44)
-                        .clipShape(.rect(cornerRadius: 6, style: .continuous))
+                    ArtworkView(entry: item.entry, side: DS.Metrics.rowArt)
+                        .clipShape(.rect(cornerRadius: DS.Metrics.artRadius, style: .continuous))
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 4) {
                             Text(item.entry.title)
-                                .font(.body.weight(.medium))
-                                .foregroundStyle(.white)
+                                .scaledFont(size: 16, weight: .regular)
+                                .foregroundStyle(DS.Palette.textPrimary)
                                 .lineLimit(1)
                             if item.entry.isExplicit == true {
-                                ExplicitMark(color: .white.opacity(0.65), size: 12)
+                                ExplicitMark(color: DS.Palette.textSubdued, size: 12)
                             }
                         }
                         Text(item.entry.artist)
-                            .font(.caption)
-                            .foregroundStyle(.white.opacity(0.65))
+                            .scaledFont(size: 14, weight: .regular)
+                            .foregroundStyle(DS.Palette.textSubdued)
                             .lineLimit(1)
                     }
                     Spacer(minLength: 0)
@@ -494,12 +509,17 @@ struct UpNextPane: View {
                             .accessibilityHidden(true)
                     }
                 }
+                .frame(minHeight: DS.Metrics.rowArt)
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
         }
         .padding(.leading, Self.queueContentLeadingGutter)
         .padding(.trailing, Self.queueContentTrailingGutter)
+        #if os(macOS)
+        .padding(.vertical, 4)
+        .dsHover(radius: DS.Metrics.artRadius)
+        #endif
         .accessibilityLabel(selectionActive
             ? (isSelected ? "Deselect \(item.entry.title)" : "Select \(item.entry.title)")
             : "Play \(item.entry.title), previously played")
@@ -537,32 +557,33 @@ struct UpNextPane: View {
                 }
             } label: {
                 HStack(spacing: 12) {
-                    ArtworkView(entry: item.entry, side: 44)
-                        .clipShape(.rect(cornerRadius: 6, style: .continuous))
+                    ArtworkView(entry: item.entry, side: DS.Metrics.rowArt)
+                        .clipShape(.rect(cornerRadius: DS.Metrics.artRadius, style: .continuous))
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 4) {
                             Text(item.entry.title)
-                                .font(.body.weight(.medium))
-                                .foregroundStyle(.white)
+                                .scaledFont(size: 16, weight: .regular)
+                                .foregroundStyle(DS.Palette.textPrimary)
                                 .lineLimit(1)
                             if item.entry.isExplicit == true {
-                                ExplicitMark(color: .white.opacity(0.65), size: 12)
+                                ExplicitMark(color: DS.Palette.textSubdued, size: 12)
                             }
                         }
                         Text(item.entry.artist)
-                            .font(.caption)
-                            .foregroundStyle(.white.opacity(0.65))
+                            .scaledFont(size: 14, weight: .regular)
+                            .foregroundStyle(DS.Palette.textSubdued)
                             .lineLimit(1)
                     }
                     Spacer(minLength: 0)
                 }
+                .frame(minHeight: DS.Metrics.rowArt)
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
             if !selectionActive {
                 Image(systemName: "line.3.horizontal")
                     .font(.body.weight(.medium))
-                    .foregroundStyle(.white.opacity(0.4))
+                    .foregroundStyle(DS.Palette.textSubdued)
                     .frame(width: 28, height: 44, alignment: Self.queueTrailingGlyphAlignment)
                     .contentShape(.rect)
                     .onDrag { NSItemProvider(object: "\(section):\(index)" as NSString) }
@@ -574,6 +595,10 @@ struct UpNextPane: View {
         }
         .padding(.leading, Self.queueContentLeadingGutter)
         .padding(.trailing, Self.queueContentTrailingGutter)
+        #if os(macOS)
+        .padding(.vertical, 4)
+        .dsHover(radius: DS.Metrics.artRadius)
+        #endif
         .listRowBackground(Color.clear)
         .listRowSeparator(.hidden)
         .listRowInsets(Self.queueRowInsets)
@@ -658,10 +683,7 @@ struct UpNextPane: View {
             } label: {
                 Image(systemName: "shuffle")
                     .scaledFont(size: 16, weight: .regular)
-                    .foregroundStyle(controller.shuffleEnabled ? Color.accentColor : .white.opacity(0.75))
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 36)
-                    .background(Capsule().fill(controller.shuffleEnabled ? Color.white.opacity(0.24) : .white.opacity(0.14)))
+                    .modifier(QueueModeChip(active: controller.shuffleEnabled))
                     .contentShape(Capsule())
             }
             .buttonStyle(.plain)
@@ -679,10 +701,7 @@ struct UpNextPane: View {
             } label: {
                 Image(systemName: controller.repeatMode == .one ? "repeat.1" : "repeat")
                     .scaledFont(size: 16, weight: .regular)
-                    .foregroundStyle(controller.repeatMode == .off ? .white.opacity(0.75) : Color.accentColor)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 36)
-                    .background(Capsule().fill(controller.repeatMode == .off ? Color.white.opacity(0.14) : .white.opacity(0.24)))
+                    .modifier(QueueModeChip(active: controller.repeatMode != .off))
                     .contentShape(Capsule())
                     .contentTransition(.symbolEffect(.replace))
             }
@@ -699,10 +718,7 @@ struct UpNextPane: View {
             } label: {
                 Image(systemName: "infinity")
                     .scaledFont(size: 16, weight: .regular)
-                    .foregroundStyle(controller.autoplayEnabled ? Color.accentColor : .white.opacity(0.75))
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 36)
-                    .background(Capsule().fill(controller.autoplayEnabled ? Color.white.opacity(0.24) : .white.opacity(0.14)))
+                    .modifier(QueueModeChip(active: controller.autoplayEnabled))
                     .contentShape(Capsule())
             }
             .buttonStyle(.plain)
@@ -719,10 +735,7 @@ struct UpNextPane: View {
                 }
             } label: {
                 AutomixGlyph(size: 18)
-                    .foregroundStyle(controller.automixEnabled ? Color.accentColor : .white.opacity(0.75))
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 36)
-                    .background(Capsule().fill(controller.automixEnabled ? Color.white.opacity(0.24) : .white.opacity(0.14)))
+                    .modifier(QueueModeChip(active: controller.automixEnabled))
                     .contentShape(Capsule())
             }
             .buttonStyle(.plain)
@@ -883,15 +896,16 @@ struct UpNextPane: View {
                 Button { expanded.wrappedValue.toggle() } label: {
                     HStack(spacing: 8) {
                         title
-                            .font(.headline.weight(.medium))
-                            .foregroundStyle(.white.opacity(0.78))
+                            .scaledFont(size: 16, weight: .bold)
+                            .foregroundStyle(DS.Palette.textPrimary)
                         Text("\(count)")
                             .font(.caption.weight(.medium))
-                            .foregroundStyle(.white.opacity(0.55))
+                            .foregroundStyle(DS.Palette.textSubdued)
                         Image(systemName: expanded.wrappedValue ? "chevron.down" : "chevron.right")
                             .font(.caption.weight(.semibold))
-                            .foregroundStyle(.white.opacity(0.55))
+                            .foregroundStyle(DS.Palette.textSubdued)
                     }
+                    .frame(minHeight: 32)
                     .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
@@ -905,8 +919,8 @@ struct UpNextPane: View {
                     } label: {
                         Image(systemName: "music.note.list")
                             .font(.callout.weight(.medium))
-                            .foregroundStyle(.white.opacity(0.55))
-                            .frame(width: 28, height: 28, alignment: Self.queueTrailingGlyphAlignment)
+                            .foregroundStyle(DS.Palette.textSubdued)
+                            .frame(width: 32, height: 32, alignment: Self.queueTrailingGlyphAlignment)
                             .contentShape(.rect)
                     }
                     .buttonStyle(.plain)
@@ -935,47 +949,56 @@ struct UpNextPane: View {
         ).map { QueueRow(index: $0, entry: controller.queue[$0]) }
     }
 
+    /// The "Now playing" row: the current track with its title in the
+    /// accent green, the like heart and the More menu.
     private var queueHeader: some View {
-        HStack(spacing: 12) {
-            ArtworkView(entry: controller.current, side: 56)
-                .clipShape(.rect(cornerRadius: 8, style: .continuous))
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 5) {
-                    Text(controller.current?.title ?? "Nothing playing")
-                        .font(.title3.weight(.semibold))
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
-                    if controller.current?.isExplicit == true {
-                        ExplicitMark(color: .white.opacity(0.65), size: 14)
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Now playing")
+                .scaledFont(size: 16, weight: .bold)
+                .foregroundStyle(DS.Palette.textPrimary)
+                .accessibilityAddTraits(.isHeader)
+            HStack(spacing: 12) {
+                ArtworkView(entry: controller.current, side: DS.Metrics.rowArt)
+                    .clipShape(.rect(cornerRadius: DS.Metrics.artRadius, style: .continuous))
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 5) {
+                        Text(controller.current?.title ?? "Nothing playing")
+                            .scaledFont(size: 16, weight: .semibold)
+                            // Green as text, on the dark queue surface only.
+                            .foregroundStyle(controller.current == nil ? DS.Palette.textPrimary : DS.Palette.accent)
+                            .lineLimit(1)
+                        if controller.current?.isExplicit == true {
+                            ExplicitMark(color: DS.Palette.textSubdued, size: 13)
+                        }
                     }
+                    Text(controller.current?.artist ?? "")
+                        .scaledFont(size: 14, weight: .regular)
+                        .foregroundStyle(DS.Palette.textSubdued)
+                        .lineLimit(1)
                 }
-                Text(controller.current?.artist ?? "")
-                    .font(.subheadline)
-                    .foregroundStyle(.white.opacity(0.68))
-                    .lineLimit(1)
-            }
-            Spacer(minLength: 0)
-            if auth.signedIn, controller.current?.videoId != nil {
-                GlassCircleButton(
-                    system: controller.isLiked ? "star.fill" : "star",
-                    selected: controller.isLiked,
-                    label: controller.isLiked ? "Remove Like" : "Like"
-                ) { controller.toggleLike() }
-            }
-            Menu {
-                if let current = controller.current {
-                    SongActionButtons(entry: current, showSleepTimer: true, showDebugLog: true)
+                Spacer(minLength: 0)
+                if auth.signedIn, controller.current?.videoId != nil {
+                    GlassCircleButton(
+                        system: controller.isLiked ? "heart.fill" : "heart",
+                        selected: controller.isLiked,
+                        label: controller.isLiked ? "Remove Like" : "Like"
+                    ) { controller.toggleLike() }
                 }
-            } label: {
-                Image(systemName: "ellipsis")
-                    .scaledFont(size: 13, weight: .semibold)
-                    .foregroundStyle(.white)
-                    .frame(width: 34, height: 34)
-                    .background(.white.opacity(0.14), in: Circle())
+                Menu {
+                    if let current = controller.current {
+                        SongActionButtons(entry: current, showSleepTimer: true, showDebugLog: true)
+                    }
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .scaledFont(size: 18, weight: .bold)
+                        .foregroundStyle(DS.Palette.textSubdued)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("More")
+                .accessibilityLabel("More")
             }
-            .buttonStyle(.plain)
-            .help("More")
-            .accessibilityLabel("More")
         }
         .padding(.horizontal, 24)
     }
@@ -1212,5 +1235,19 @@ private struct QueuePlaylistPickerSheet: View {
               let object = try? JSONSerialization.jsonObject(with: data),
               let dictionary = object as? [String: Any] else { return nil }
         return dictionary["playlistId"] as? String
+    }
+}
+
+/// A queue-mode chip in the design system's chip look: grey pill at rest,
+/// accent green with a black glyph when on (never white on green).
+private struct QueueModeChip: ViewModifier {
+    var active: Bool
+    func body(content: Content) -> some View {
+        content
+            .foregroundStyle(active ? DS.Palette.onAccent : DS.Palette.textPrimary)
+            .frame(maxWidth: .infinity)
+            .frame(height: DS.Metrics.chipHeight + 4)
+            .background(Capsule().fill(active ? DS.Palette.accent : Color.white.opacity(0.12)))
+            .animation(.easeOut(duration: 0.15), value: active)
     }
 }

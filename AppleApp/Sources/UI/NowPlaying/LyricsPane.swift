@@ -23,7 +23,7 @@ struct LyricsPane: View {
     /// so the list itself redraws once per line rather than once per frame.
     var clock: LyricsClock
     /// The sung line's type size; the Mac inspector column asks for less.
-    var fontSize: CGFloat = 34
+    var fontSize: CGFloat = 30
     var hasTrack: Bool
     var sourceLabel: String? = nil
     var alignmentInProgress: Bool = false
@@ -142,13 +142,18 @@ struct LyricsPane: View {
         guard row.timed else { return LyricRowLook(alpha: 0.9, blur: 0, scale: 1) }
         if active { return LyricRowLook(alpha: 1, blur: 0, scale: 1) }
         if reading { return LyricRowLook(alpha: LyricStyle.browsingAlpha, blur: 0, scale: LyricStyle.inactiveScale) }
-        let falloff = phoneColumn ? LyricStyle.falloffAlphaPhone : LyricStyle.falloffAlpha
         let distance = abs(row.id - focus.lead)
         let blur = lyricsBlur
             ? LyricStyle.falloffBlur[min(distance, LyricStyle.falloffBlur.count - 1)]
             : 0
+        // Streaming-app lyric colours: the sung line white, lines already
+        // sung a softer white, lines still to come dimmest.
+        let passed = row.id < focus.lead
+        let alpha = passed
+            ? (phoneColumn ? LyricStyle.passedAlphaPhone : LyricStyle.passedAlpha)
+            : (phoneColumn ? LyricStyle.upcomingAlphaPhone : LyricStyle.upcomingAlpha)
         return LyricRowLook(
-            alpha: falloff[min(distance, falloff.count - 1)],
+            alpha: alpha,
             blur: blur,
             scale: LyricStyle.inactiveScale
         )
@@ -231,8 +236,8 @@ struct LyricsPane: View {
         Group {
             if !hasTrack {
                 Text("Play a song to see lyrics here.")
-                    .font(.title3)
-                    .foregroundStyle(.white.opacity(0.6))
+                    .scaledFont(size: 20, weight: .bold)
+                    .foregroundStyle(DS.Palette.textSubdued)
             } else if loading {
                 ProgressView()
                     .controlSize(.regular)
@@ -240,15 +245,20 @@ struct LyricsPane: View {
             } else if lines.isEmpty {
                 VStack(spacing: 14) {
                     Text("No lyrics for this track.")
-                        .font(.title3)
-                        .foregroundStyle(.white.opacity(0.6))
+                        .scaledFont(size: 20, weight: .bold)
+                        .foregroundStyle(DS.Palette.textPrimary.opacity(0.75))
                     if let onChooseSource {
                         // Upstream's status row stays tappable when a track has
                         // no lyric: the sources that lost the race are still
                         // there, and "search again" can still answer.
                         Button("Choose a Source…") { onChooseSource() }
-                            .buttonStyle(.bordered)
-                            .tint(.white)
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(DS.Palette.textPrimary)
+                            .padding(.horizontal, 18)
+                            .frame(minHeight: 36)
+                            .overlay(Capsule().strokeBorder(DS.Palette.textSubdued, lineWidth: 1))
+                            .contentShape(Capsule())
+                            .buttonStyle(DSPressScale())
                     }
                 }
             } else {

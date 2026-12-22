@@ -179,6 +179,8 @@ struct LyricShareVideoExportView: View {
             } label: {
                 Label("Export Video", systemImage: "video.badge.plus")
                     .frame(maxWidth: .infinity)
+                    // Never white on green: black label on the accent fill.
+                    .foregroundStyle(DS.Palette.onAccent)
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
@@ -265,6 +267,8 @@ struct LyricShareVideoExportView: View {
                     ) {
                         Label("Share Video", systemImage: "square.and.arrow.up")
                             .frame(maxWidth: .infinity)
+                            // Never white on green: black label on the accent fill.
+                            .foregroundStyle(DS.Palette.onAccent)
                     }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.large)
@@ -325,6 +329,8 @@ struct LyricShareVideoExportView: View {
                 } label: {
                     Label("Try Again", systemImage: "arrow.clockwise")
                         .frame(maxWidth: .infinity)
+                        // Never white on green: black label on the accent fill.
+                        .foregroundStyle(DS.Palette.onAccent)
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)

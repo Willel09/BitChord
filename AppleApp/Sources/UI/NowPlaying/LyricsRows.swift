@@ -318,6 +318,11 @@ enum LyricStyle {
     static let falloffAlphaPhone: [Double] = [1, 0.74, 0.6, 0.48, 0.4, 0.34]
     static let falloffBlur: [CGFloat] = [0, 1, 1, 1.7, 2.4]
     static let inactiveScale: CGFloat = 0.98
+    /// Streaming-app line colours by side of the playhead.
+    static let passedAlpha = 0.78
+    static let passedAlphaPhone = 0.55
+    static let upcomingAlpha = 0.42
+    static let upcomingAlphaPhone = 0.38
     static let browsingAlpha = 0.8
     static let unsungAlpha = 0.45
     static let backingAlpha = 0.72
@@ -519,10 +524,10 @@ struct LyricRowView: View, Equatable {
                 Text(verbatim: plain)
             }
         }
-        .scaledFont(size: size, weight: .heavy, design: .default)
+        .scaledFont(size: size, weight: .bold, design: .default)
         .foregroundStyle(.white)
         .multilineTextAlignment(row.secondVoice ? .trailing : .leading)
-        .lineSpacing(size * 0.06)
+        .lineSpacing(size * 0.12)
         .fixedSize(horizontal: false, vertical: true)
     }
 }

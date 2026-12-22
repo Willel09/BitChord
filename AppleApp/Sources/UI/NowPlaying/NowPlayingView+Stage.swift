@@ -259,6 +259,9 @@ extension NowPlayingView {
             // Hero size is the actual viewport width, independent of the
             // remaining height above the controls.
             .frame(width: side, height: side)
+            // The playback origin lives in the player header ("PLAYING
+            // FROM"), which floats over the banner's top edge on iOS.
+            #if os(macOS)
             .overlay(alignment: .top) {
                 if let caption = playbackOriginCaption {
                     Text(caption)
@@ -268,13 +271,14 @@ extension NowPlayingView {
                         .padding(.top, 22)
                 }
             }
+            #endif
             .overlay(alignment: .bottom) {
                 BestPartPill()
                     .padding(.bottom, 16)
             }
             .accessibilityLabel(controller.current?.title ?? "Nothing playing")
         } else {
-            VideoSurface(cornerRadius: 12, announcesLoading: true, presentation: .card) {
+            VideoSurface(cornerRadius: PlayerArtStyle.radius, announcesLoading: true, presentation: .card) {
                 SleeveArt(
                     entry: controller.current,
                     canvasURL: controller.canvasURL,
@@ -379,7 +383,14 @@ extension NowPlayingView {
             // queue screen goes Lyrics link straight to the scrubber — the song
             // title and the sung line sitting over the queue is this codebase's
             // invention, and it is what buried the list.
-            if pane == .main { creditsRow }
+            if pane == .main {
+                #if os(iOS)
+                // The overflow menu sits in the player header on iOS.
+                creditsRow(showsMore: false)
+                #else
+                creditsRow
+                #endif
+            }
             // The sung line sits above the scrubber whenever the lyrics pane
             // itself is not showing it — iPad included: a player that knows
             // the words and only shows them behind a button reads as having
@@ -388,7 +399,7 @@ extension NowPlayingView {
             // The playback-origin caption rides in the timestamp row, on the
             // main player only, still hidden by `hide_song_status`.
             positionControls(showsStatus: pane == .main)
-                .padding(.horizontal, 32)
+                .padding(.horizontal, 24)
             playerTransport
             // The volume capsule between transport and toggles, flanked by
             // speaker icons in the hairline style of `ThinSlider`. Gone when
@@ -404,7 +415,7 @@ extension NowPlayingView {
                     .frame(height: 16)
                 } else {
                     deckVolumeRow
-                        .padding(.horizontal, 32)
+                        .padding(.horizontal, 24)
                 }
             }
             playerActionRow
