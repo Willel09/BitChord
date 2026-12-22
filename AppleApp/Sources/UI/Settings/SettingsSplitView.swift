@@ -40,7 +40,7 @@ struct SettingsSplitView<Section: Hashable & Identifiable, SidebarLabel: View, D
                                     .background {
                                         if isSelected {
                                             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                                .fill(Color.primary.opacity(0.11))
+                                                .fill(DS.Palette.highlight)
                                         }
                                     }
                                     .contentShape(Rectangle())
@@ -52,6 +52,7 @@ struct SettingsSplitView<Section: Hashable & Identifiable, SidebarLabel: View, D
                     .padding(.vertical, 8)
                 }
             }
+            .background(DS.Palette.base)
             .navigationSplitViewColumnWidth(min: 255, ideal: 275, max: 320)
             .toolbar(removing: .sidebarToggle)
             .navigationTitle("Settings")
@@ -70,7 +71,7 @@ struct SettingsSplitView<Section: Hashable & Identifiable, SidebarLabel: View, D
     private var settingsSearchField: some View {
         HStack(spacing: 6) {
             Image(systemName: "magnifyingglass")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(DS.Palette.textSubdued)
                 .font(.callout)
             TextField("Search settings", text: $searchText)
                 .textFieldStyle(.plain)
@@ -80,7 +81,7 @@ struct SettingsSplitView<Section: Hashable & Identifiable, SidebarLabel: View, D
                     searchText = ""
                 } label: {
                     Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(DS.Palette.textSubdued)
                         .font(.callout)
                 }
                 .buttonStyle(.plain)
@@ -90,7 +91,7 @@ struct SettingsSplitView<Section: Hashable & Identifiable, SidebarLabel: View, D
         .padding(.vertical, 7)
         .background {
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color.primary.opacity(0.06))
+                .fill(DS.Palette.elevated)
         }
         .padding(.horizontal, 12)
         .padding(.top, 8)

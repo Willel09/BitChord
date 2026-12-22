@@ -130,7 +130,7 @@ struct LicenseAcknowledgementsView: View {
             Section {
                 Text("BitChord is derived from the Android project by Kushagra Singh. The Apple-platform port and original additions are Copyright © 2026 Martin BAGUMA.")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(DS.Palette.textSubdued)
                 Link("Full third-party notices", destination: URL(string: "https://github.com/bagumamartin/BitChord/blob/main/THIRD_PARTY_NOTICES.md")!)
             }
 
@@ -139,7 +139,7 @@ struct LicenseAcknowledgementsView: View {
                     DisclosureGroup {
                         Text(acknowledgement.detail)
                             .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(DS.Palette.textSubdued)
                         LabeledContent("License", value: acknowledgement.license)
                         if let file = acknowledgement.file {
                             BundledLicenseText(fileName: file)
@@ -151,6 +151,10 @@ struct LicenseAcknowledgementsView: View {
                 }
             }
         }
+        .scrollContentBackground(.hidden)
+        .background(DS.Palette.base)
+        .listRowBackground(DS.Palette.surface)
+        .tint(DS.Palette.accent)
         .navigationTitle("Open-source licenses")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
@@ -185,7 +189,7 @@ private struct BundledLicenseText: View {
             } else {
                 Text("The license text is available from the source link.")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(DS.Palette.textSubdued)
             }
         }
         .task {

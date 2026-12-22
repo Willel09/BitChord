@@ -100,7 +100,7 @@ extension SettingsView {
                     .font(.footnote)
                     Text("Leave blank to use Wikimedia Commons by default.")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(DS.Palette.textSubdued)
                         .padding(.leading, 41)
                 }
             }

@@ -35,7 +35,7 @@ struct LyricsSourcesView: View {
                                 Text(source.label)
                                 Text(source.detail)
                                     .font(.subheadline)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(DS.Palette.textSubdued)
                             }
                         }
                     }
@@ -58,6 +58,9 @@ struct LyricsSourcesView: View {
                     }
                 } header: {
                     Text("PaxSeniX Key")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(DS.Palette.textPrimary)
+                        .textCase(nil)
                 } footer: {
                     Text("PaxSeniX Spotify and PaxSeniX Musixmatch reach two catalogues Apple Music does not carry, and both need a key from paxsenix.org. Stored in the Keychain, not in preferences.")
                 }
@@ -76,6 +79,9 @@ struct LyricsSourcesView: View {
                     }
                 } header: {
                     Text("SpicyLyrics Key")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(DS.Palette.textPrimary)
+                        .textCase(nil)
                 } footer: {
                     Text("Requires your own server secret key (sl_sk_…) from developers.spicylyrics.org. Stored in the Keychain, not in preferences.")
                 }
@@ -89,6 +95,10 @@ struct LyricsSourcesView: View {
                 }
             }
         }
+        .scrollContentBackground(.hidden)
+        .background(DS.Palette.base)
+        .listRowBackground(DS.Palette.surface)
+        .tint(DS.Palette.accent)
         .navigationTitle("Lyrics Sources")
         #if os(iOS)
         // Reordering the provider list needs edit mode, but forcing it active
@@ -222,6 +232,10 @@ struct TranslationPreferenceView: View {
             }
         }
         .foregroundStyle(.primary)
+        .scrollContentBackground(.hidden)
+        .background(DS.Palette.base)
+        .listRowBackground(DS.Palette.surface)
+        .tint(DS.Palette.accent)
         .navigationTitle("Translation Language")
         .searchable(text: $search)
         .onAppear { translator.loadLanguages() }

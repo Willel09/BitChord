@@ -78,7 +78,7 @@ struct AccountIntegrationsView: View {
                             if let email = auth.accountEmail, !email.isEmpty {
                                 Text(email)
                                     .font(.subheadline)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(DS.Palette.textSubdued)
                             }
                         }
                         Spacer(minLength: 0)
@@ -149,7 +149,7 @@ struct AccountIntegrationsView: View {
                         VStack(alignment: .leading, spacing: 8) {
                             Text("Discord has no API for apps to set presence, so this signs in as your account and speaks its protocol. Your token stays on this device and is only sent to Discord, but it is your whole account. Automating one is against Discord's terms of service. Bans for presence alone are not commonly reported; it is still your call.")
                                 .font(.footnote)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(DS.Palette.textSubdued)
                             Button("Dismiss") { discordInfoDismissed = true }
                                 .font(.footnote.weight(.semibold))
                         }
@@ -184,6 +184,9 @@ struct AccountIntegrationsView: View {
                 }
             } header: {
                 Text("Rich Presence")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(DS.Palette.textPrimary)
+                    .textCase(nil)
             } footer: {
                 Text(discordAdvanced
                      ? "{song_name}, {artist_name} and {album_name} are replaced with the track. The first button opens the song on YouTube Music, the second this project."
@@ -261,6 +264,9 @@ struct AccountIntegrationsView: View {
                 }
             } header: {
                 Text("Scrobbling")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(DS.Palette.textPrimary)
+                    .textCase(nil)
             } footer: {
                 Text("Scrobble your listens to Last.fm, ListenBrainz and your own Resonance server.")
             }
@@ -297,6 +303,10 @@ struct AccountIntegrationsView: View {
             }
         }
         .formStyle(.grouped)
+        .scrollContentBackground(.hidden)
+        .background(DS.Palette.base)
+        .listRowBackground(DS.Palette.surface)
+        .tint(DS.Palette.accent)
         .navigationTitle("Account & Integrations")
         .modifier(AccountScrobblePersist(
             lastFmEnabled: $lastFmEnabled,

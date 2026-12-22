@@ -41,7 +41,7 @@ struct AppIconPicker: View {
         VStack(alignment: .leading, spacing: 10) {
             Label("App icon", systemImage: "square.grid.2x2")
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(DS.Palette.textSubdued)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 16) {
                     ForEach(Self.options) { option in
