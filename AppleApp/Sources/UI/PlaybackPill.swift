@@ -4,14 +4,16 @@ import BitChordShared
 import UIKit
 #endif
 
-/// The Apple Music-style playback pill (UI spec §3.1/§3.2), shared by both
-/// platforms. Ports upstream's `MiniPlayer.kt`: artwork thumbnail (tap →
-/// Now Playing), title/artist, transport. The pill is **always visible** —
-/// with nothing playing it shows the empty state, exactly as Music keeps its
-/// bottom pill around. The macOS variant floats over the content column and
-/// carries Music's full cluster: shuffle / prev / play / next / repeat and the
-/// party on the left, the now-playing slot in the middle, the lyrics and queue
-/// panels, track actions, volume and AirPlay on the right.
+/// The now-playing bar, shared by both platforms (the type keeps its old
+/// "pill" name because the shells mount it). Ports upstream's `MiniPlayer.kt`
+/// and is **always visible**: with nothing playing it shows the empty state.
+///
+/// - macOS: a full-width 72pt bar on the black canvas. Left, the sleeve,
+///   title, artist and heart; centre, shuffle / previous / round white play /
+///   next / repeat over an always-visible seek bar with times; right, track
+///   actions, lyrics, queue, Connect, listen together, volume and AirPlay.
+/// - iOS: a floating 8pt card tinted by the sleeve colour (darkened for
+///   white text), with a 2pt progress line on its bottom edge.
 struct PlaybackPill: View {
     /// Squeezed between the tab button and Search after the iPhone's tab bar
     /// minimizes on scroll (iOS 26's inline bottom accessory, as in Music).
@@ -64,8 +66,13 @@ struct PlaybackPill: View {
         return min(max(-pillDrag.translation.height * 0.5, 0), 72)
     }
 
+    /// The card colour, sampled from the sleeve and darkened so white text
+    /// always reads on it (audit: pale or yellow covers must not wash it out).
+    @State private var miniTint: Color = PlaybackPill.restTint
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     private var iOSPill: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: isRegularWidth ? 8 : 4) {
             if isRegularWidth {
                 padLeadingTransport
             }
@@ -74,15 +81,20 @@ struct PlaybackPill: View {
                 appModel.nowPlayingPresented = true
             } label: {
                 HStack(spacing: inline ? 8 : 10) {
-                    artworkOrPlaceholder
+                    artwork(side: inline ? 30 : 40, radius: inline ? 6 : DS.Metrics.artRadius)
                     info
                     Spacer(minLength: 4)
                 }
+                .frame(minHeight: 44)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(miniPlayerAccessibilityLabel)
             .accessibilityHint("Opens Now Playing")
+            // The horizontal swipe skips, which a screen reader cannot do:
+            // the same skips as named actions on the pill.
+            .accessibilityAction(named: "Previous") { accessibilitySkip(forward: false) }
+            .accessibilityAction(named: "Next") { accessibilitySkip(forward: true) }
 
             if isRegularWidth {
                 padTrailingControls
@@ -90,10 +102,23 @@ struct PlaybackPill: View {
                 buttons
             }
         }
-        .padding(.horizontal, inline ? 8 : 12)
-        .padding(.vertical, inline ? 4 : 8)
-        .modifier(MiniPlayerChrome(fill: chromeFill, reduceTransparency: reduceTransparency || reduceBlur))
-        .overlay(alignment: .bottom) { progressHairline.clipShape(Capsule()) }
+        .padding(.leading, 8)
+        .padding(.trailing, inline ? 4 : 2)
+        .padding(.vertical, inline ? 0 : 6)
+        .frame(minHeight: inline ? nil : DS.Metrics.miniPlayerHeight)
+        .modifier(MiniPlayerChrome(
+            inline: inline,
+            tint: miniTint,
+            fill: chromeFill,
+            progress: playbackFraction,
+            hasTrack: controller.current != nil
+        ))
+        .task(id: TintKey(
+            id: controller.current?.id ?? "",
+            bytes: controller.current?.artworkData?.count ?? 0
+        )) {
+            updateMiniTint()
+        }
         .contentShape(.rect)
         // Long press: what is coming next. Upstream's mini player answers a long
         // press with the queue, and on a phone the pill has no queue button beside
@@ -163,14 +188,63 @@ struct PlaybackPill: View {
                 }
         )
     }
+
+    /// The swipe's own guards, so a VoiceOver skip and a swiped skip agree.
+    private func accessibilitySkip(forward: Bool) {
+        guard !PartyStore.shared.state.controlsLocked else { return }
+        if forward {
+            guard controller.canPlayNext else { return }
+            Haptics.play(.skipNext)
+            controller.next()
+        } else {
+            guard controller.canPlayPrevious else { return }
+            Haptics.play(.skipPrevious)
+            controller.previous()
+        }
+    }
+
+    private struct TintKey: Hashable {
+        var id: String
+        var bytes: Int
+    }
+
+    /// Neutral card colour with nothing playing or before the sleeve loads.
+    static let restTint = Color(hex: 0x2A2A2A)
+
+    private func updateMiniTint() {
+        guard let current = controller.current else {
+            miniTint = Self.restTint
+            return
+        }
+        let sampled = ArtworkPalette.pageTint(
+            from: current.artworkData,
+            seed: current.id.hashValue,
+            dark: true
+        ).accent
+        let tint = Self.darkened(sampled)
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.35)) {
+            miniTint = tint
+        }
+    }
+
+    /// Caps lightness and saturation so white text keeps ≥ 4.5:1 on any sleeve.
+    private static func darkened(_ color: Color) -> Color {
+        var h: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        UIColor(color).getHue(&h, saturation: &s, brightness: &b, alpha: &a)
+        return Color(
+            hue: Double(h),
+            saturation: Double(min(s, 0.6)),
+            brightness: Double(min(b, 0.32))
+        )
+    }
     #endif
 
-    // ---- macOS: Music's floating glass pill --------------------------------
+    // ---- macOS: the full-width now-playing bar ----------------------------
     #if os(macOS)
-    /// The pill's own width, read back from the layout pass so the right
-    /// cluster can shed its least critical icons before anything clips. The
-    /// mount caps the pill at 940 pt, or 620 pt in narrow windows.
+    /// The bar's own width, read back from the layout pass so the right
+    /// cluster can shed its least critical pieces before anything clips.
     @State private var pillWidth: CGFloat = 1200
+    @State private var extrasWidth: CGFloat = 0
     @State private var volumePopoverPresented = false
     @State private var volumePinned = false
     @State private var volumeButtonHovering = false
@@ -178,125 +252,183 @@ struct PlaybackPill: View {
     @State private var volumeDismissTask: Task<Void, Never>?
     @State private var lastAudibleVolume: Double = 0.9
 
+    /// Three columns on the black canvas: the track on the left, transport
+    /// and seek bar centred, every extra control on the right.
     private var macOSPill: some View {
-        // Below these widths the right cluster drops the star, then the
-        // Connect glyph, and tightens spacing rather than clipping.
+        // Below these widths the bar drops the heart (still in the … menu),
+        // then the Connect glyph; the inline volume slider folds back into
+        // its hover popover first.
         let tight = pillWidth < 760
-        let compact = pillWidth < 860
-        return HStack(spacing: tight ? 10 : 16) {
-            HStack(spacing: 4) {
-                pillButton("Shuffle", system: "shuffle") {
-                    controller.toggleShuffle()
-                }
-                .foregroundStyle(controller.shuffleEnabled ? Color.accentColor : .primary)
+        let compact = pillWidth < 900
+        let inner = max(pillWidth - 32, 0)
+        let centre = min(722, max(220, inner * 0.4))
+        let side = max((inner - centre) / 2, 0)
+        return HStack(spacing: 0) {
+            macTrackColumn(showsLike: !tight)
+                .frame(maxWidth: .infinity, alignment: .leading)
 
-                pillButton("Previous", system: "backward.fill") {
-                    controller.previous()
-                }
-                .disabled(!controller.canPlayPrevious)
-
-                if controller.isBuffering {
-                    Button {
-                        controller.togglePlayPause()
-                    } label: {
-                        ProgressView()
-                            .controlSize(.small)
-                            .frame(width: 32, height: 32)
-                            .contentShape(.rect)
-                    }
-                    .buttonStyle(.plain)
-                    .help("Pause playback while loading")
-                    .accessibilityLabel("Pause playback while loading")
-                } else {
-                    pillButton(
-                        controller.isPlaying ? "Pause" : "Play",
-                        system: controller.isPlaying ? "pause.fill" : "play.fill",
-                        glyph: 17
-                    ) {
-                        controller.togglePlayPause()
-                    }
-                    .disabled(controller.current == nil)
-                }
-
-                pillButton("Next", system: "forward.fill") {
-                    controller.next()
-                }
-                .disabled(!controller.canPlayNext)
-
-                Button {
-                    withAnimation(.spring(response: 0.28, dampingFraction: 0.8)) {
-                        controller.cycleRepeat()
-                    }
-                } label: {
-                    Image(systemName: controller.repeatMode == .one ? "repeat.1" : "repeat")
-                        .font(.system(size: 15, weight: .semibold))
-                        .frame(width: 32, height: 32)
-                        .contentShape(.rect)
-                        .contentTransition(.symbolEffect(.replace))
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(controller.repeatMode == .off ? .primary : Color.accentColor)
-                .help(controller.repeatMode == .one ? "Repeat one" : controller.repeatMode == .all ? "Repeat all" : "Repeat off")
-
-                partyButton
+            VStack(spacing: 2) {
+                macTransport
+                MacBarSeekBar()
             }
-            .foregroundStyle(.primary)
+            .frame(width: centre)
 
-            MacNowPlayingSlot(
-                artwork: { artworkOrPlaceholder },
-                info: { info }
-            )
-            .frame(minWidth: tight ? 140 : 180, maxWidth: 360)
-
-            // Right cluster, in the official desktop order: like, track
-            // actions, lyrics, queue, Connect, volume, AirPlay.
-            HStack(spacing: 2) {
-                if !compact {
-                    likeButton
-                }
-                playerActionsButton
-                // Lyrics and the queue open the panel beside the library, so
-                // the list stays where it is; a second click closes it.
-                inspectorToggle(.lyrics, icon: .bchLyrics)
-                inspectorToggle(.queue, icon: .bchQueue)
-                if !tight {
-                    connectButton
-                        .popover(isPresented: $connectPresented, arrowEdge: .bottom) {
-                            ConnectDevicesSheet()
-                        }
-                }
-                if !controller.hideVolumeBar {
-                    volumeButton
-                }
-                AirPlayRouteButton()
-                    .frame(width: 20, height: 20)
-                    .frame(width: 32, height: 32)
-                    .help("AirPlay")
-                    .accessibilityLabel("AirPlay")
-            }
+            macExtras(tight: tight, compact: compact)
+                .fixedSize()
+                .onGeometryChange(for: CGFloat.self, of: { $0.size.width }, action: { extrasWidth = $0 })
+                .frame(width: max(side, extrasWidth), alignment: .trailing)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .background {
-            // Over the library the pill has artwork under it, so the glass is
-            // the regular weight with the window's own colour beneath: thin
-            // material let the sleeves show through the controls.
-            let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
-            if reduceTransparency || reduceBlur {
-                shape.fill(Color(nsColor: .windowBackgroundColor))
-            } else {
-                shape.fill(Color(nsColor: .windowBackgroundColor).opacity(0.55))
-                    .background(.regularMaterial, in: shape)
-            }
-        }
-        .overlay {
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .strokeBorder(.primary.opacity(0.1), lineWidth: 0.5)
-        }
-        .clipShape(.rect(cornerRadius: 18, style: .continuous))
-        .shadow(color: .black.opacity(0.18), radius: 12, y: 5)
-        .fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal, 16)
+        .frame(height: DS.Metrics.nowPlayingBarHeight)
+        .frame(maxWidth: .infinity)
+        .background(DS.Palette.canvas)
+        // The bar is always the dark design, as is the right panel.
+        .environment(\.colorScheme, .dark)
         .onGeometryChange(for: CGFloat.self, of: { $0.size.width }, action: { pillWidth = $0 })
+    }
+
+    /// Sleeve, title and artist (one target that opens the player), then the heart.
+    private func macTrackColumn(showsLike: Bool) -> some View {
+        HStack(spacing: 8) {
+            Button {
+                appModel.nowPlayingPresented = true
+            } label: {
+                HStack(spacing: 12) {
+                    artwork(side: 56, radius: DS.Metrics.artRadius)
+                    macInfo
+                }
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .help("Open Now Playing")
+            .accessibilityLabel(miniPlayerAccessibilityLabel)
+            .accessibilityHint("Opens Now Playing")
+
+            if showsLike {
+                likeButton(hit: 32)
+            }
+        }
+    }
+
+    private var macInfo: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 4) {
+                Text(controller.current?.title ?? "Not Playing")
+                    .scaledFont(size: 14, weight: .semibold)
+                    .foregroundStyle(controller.current == nil ? DS.Palette.textSubdued : DS.Palette.textPrimary)
+                    .lineLimit(1)
+                if controller.current?.isExplicit == true {
+                    ExplicitMark(color: DS.Palette.textSubdued, size: 11)
+                }
+            }
+            Text(controller.current?.artist ?? "Music you start appears here")
+                .scaledFont(size: 12)
+                .foregroundStyle(DS.Palette.textSubdued)
+                .lineLimit(1)
+        }
+    }
+
+    /// Shuffle · previous · round white play · next · repeat.
+    private var macTransport: some View {
+        HStack(spacing: 8) {
+            barButton("Shuffle", system: "shuffle", active: controller.shuffleEnabled) {
+                controller.toggleShuffle()
+            }
+
+            barButton("Previous", system: "backward.end.fill") {
+                controller.previous()
+            }
+            .disabled(!controller.canPlayPrevious)
+
+            macPlayButton
+
+            barButton("Next", system: "forward.end.fill") {
+                controller.next()
+            }
+            .disabled(!controller.canPlayNext)
+
+            Button {
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.8)) {
+                    controller.cycleRepeat()
+                }
+            } label: {
+                Image(systemName: controller.repeatMode == .one ? "repeat.1" : "repeat")
+                    .font(.system(size: 15, weight: .semibold))
+                    .frame(width: 32, height: 32)
+                    .contentShape(.rect)
+                    .contentTransition(.symbolEffect(.replace))
+            }
+            .buttonStyle(BarIconStyle(active: controller.repeatMode != .off, showsDot: true))
+            .help(controller.repeatMode == .one ? "Repeat one" : controller.repeatMode == .all ? "Repeat all" : "Repeat off")
+            .accessibilityLabel("Repeat")
+            .accessibilityValue(controller.repeatMode == .one ? "One" : controller.repeatMode == .all ? "All" : "Off")
+            .accessibilityAddTraits(controller.repeatMode != .off ? .isSelected : [])
+        }
+    }
+
+    /// White circle, black glyph; a spinner inside while loading, which
+    /// still pauses on click.
+    private var macPlayButton: some View {
+        let buffering = controller.isBuffering
+        let label = buffering
+            ? "Pause playback while loading"
+            : (controller.isPlaying ? "Pause" : "Play")
+        return Button {
+            controller.togglePlayPause()
+        } label: {
+            ZStack {
+                Circle().fill(DS.Palette.textPrimary)
+                if buffering {
+                    ProgressView()
+                        .controlSize(.small)
+                        .environment(\.colorScheme, .light)
+                } else {
+                    Image(systemName: controller.isPlaying ? "pause.fill" : "play.fill")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(DS.Palette.base)
+                        .offset(x: controller.isPlaying ? 0 : 1)
+                }
+            }
+            .frame(width: 32, height: 32)
+            .frame(width: 40, height: 40)
+            .contentShape(Circle())
+        }
+        .buttonStyle(BarPlayStyle())
+        .disabled(!buffering && controller.current == nil)
+        .help(label)
+        .accessibilityLabel(label)
+    }
+
+    /// Right cluster: track actions, lyrics, queue, Connect, listen together,
+    /// volume, AirPlay. Small subdued icons; open panels and active modes go
+    /// green with a dot.
+    private func macExtras(tight: Bool, compact: Bool) -> some View {
+        HStack(spacing: 2) {
+            playerActionsButton
+            // Lyrics and the queue open the panel beside the library, so
+            // the list stays where it is; a second click closes it.
+            inspectorToggle(.lyrics, icon: .bchLyrics)
+            inspectorToggle(.queue, icon: .bchQueue)
+            if !tight {
+                connectButton(hit: 32)
+                    .popover(isPresented: $connectPresented, arrowEdge: .bottom) {
+                        ConnectDevicesSheet()
+                    }
+            }
+            partyButton(hit: 32)
+            if !controller.hideVolumeBar {
+                if compact {
+                    volumeButton
+                } else {
+                    inlineVolume
+                }
+            }
+            AirPlayRouteButton()
+                .frame(width: 20, height: 20)
+                .frame(width: 32, height: 32)
+                .help("AirPlay")
+                .accessibilityLabel("AirPlay")
+        }
     }
 
     private func inspectorToggle(_ kind: MacInspectorKind, icon: ImageResource) -> some View {
@@ -311,37 +443,30 @@ struct PlaybackPill: View {
                 .frame(width: 32, height: 32)
                 .contentShape(.rect)
         }
-        .buttonStyle(.plain)
-        .foregroundStyle(active ? Color.accentColor : .secondary)
+        .buttonStyle(BarIconStyle(active: active, showsDot: true))
         .help(active ? "Hide \(kind.label)" : "Show \(kind.label)")
         .accessibilityLabel(kind.label)
         .accessibilityAddTraits(active ? .isSelected : [])
     }
 
-    /// Shared 32pt hit target; glyphs sit at 15pt so shuffle, skip and
-    /// repeat weigh the same. Play is the one exception, one step larger.
-    private func pillButton(
+    /// Shared 32pt hit target with a 15pt glyph.
+    private func barButton(
         _ label: String,
-        icon: ImageResource? = nil,
-        system: String? = nil,
+        system: String,
         glyph: CGFloat = 15,
+        active: Bool? = nil,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
-            Group {
-                if let icon {
-                    Image(icon).resizable().scaledToFit().frame(width: glyph, height: glyph)
-                } else if let system {
-                    Image(systemName: system)
-                        .font(.system(size: glyph, weight: .semibold))
-                }
-            }
-            .frame(width: 32, height: 32)
-            .contentShape(.rect)
+            Image(systemName: system)
+                .font(.system(size: glyph, weight: .semibold))
+                .frame(width: 32, height: 32)
+                .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(BarIconStyle(active: active ?? false, showsDot: active != nil))
         .help(label)
         .accessibilityLabel(label)
+        .accessibilityAddTraits(active == true ? .isSelected : [])
     }
 
     /// The speaker glyph for the current volume: slash at zero, one wave
@@ -349,6 +474,31 @@ struct PlaybackPill: View {
     private var speakerIcon: String {
         guard controller.volume > 0 else { return "speaker.slash.fill" }
         return controller.volume < 0.5 ? "speaker.wave.1.fill" : "speaker.wave.2.fill"
+    }
+
+    /// Wide bars show the volume popover's contents in place: the same mute
+    /// toggle and the same slider, always visible.
+    private var inlineVolume: some View {
+        HStack(spacing: 2) {
+            Button { toggleMute() } label: {
+                Image(systemName: speakerIcon)
+                    .scaledFont(size: 14, weight: .semibold)
+                    .frame(width: 32, height: 32)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(BarIconStyle(active: false))
+            .help(controller.volume == 0 ? "Unmute" : "Mute")
+            .accessibilityLabel(controller.volume == 0 ? "Unmute" : "Mute")
+
+            PillSlider(
+                volume: Binding(
+                    get: { controller.volume },
+                    set: { controller.volume = $0 }
+                ),
+                showsLeadingIcon: false
+            )
+            .frame(width: 93)
+        }
     }
 
     /// Speaker button carrying the volume popover. Hover reveals the popover
@@ -366,12 +516,11 @@ struct PlaybackPill: View {
             }
         } label: {
             Image(systemName: speakerIcon)
-                .scaledFont(size: 15, weight: .semibold)
+                .scaledFont(size: 14, weight: .semibold)
                 .frame(width: 32, height: 32)
                 .contentShape(.rect)
         }
-        .buttonStyle(.plain)
-        .foregroundStyle(controller.volume == 0 ? .secondary : .primary)
+        .buttonStyle(BarIconStyle(active: false))
         .help("Volume")
         .accessibilityLabel("Volume")
         .accessibilityValue("\(Int(controller.volume * 100)) percent")
@@ -404,7 +553,7 @@ struct PlaybackPill: View {
                     .contentShape(.rect)
             }
             .buttonStyle(.plain)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(DS.Palette.textSubdued)
             .help(controller.volume == 0 ? "Unmute" : "Mute")
             .accessibilityLabel(controller.volume == 0 ? "Unmute" : "Mute")
 
@@ -457,49 +606,48 @@ struct PlaybackPill: View {
     // ---- Shared pieces ------------------------------------------------------
 
     @ViewBuilder
-    private var artworkOrPlaceholder: some View {
-        let side: CGFloat = inline ? 30 : 40
+    private func artwork(side: CGFloat, radius: CGFloat) -> some View {
         if controller.current != nil {
-            VideoSurface(cornerRadius: 8) {
+            VideoSurface(cornerRadius: radius) {
                 ArtworkView(entry: controller.current, side: side)
             }
             .frame(width: side, height: side)
-            .clipShape(.rect(cornerRadius: 8, style: .continuous))
-            .overlay {
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .stroke(.white.opacity(0.10), lineWidth: 0.5)
-                }
-                .id(controller.current?.id)
+            .clipShape(.rect(cornerRadius: radius, style: .continuous))
+            .id(controller.current?.id)
         } else {
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(.quaternary.opacity(0.6))
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .fill(DS.Palette.highlight)
                 .frame(width: side, height: side)
                 .overlay {
-                        Image(.bchMusicNote)
-                            .resizable()
-                            .scaledToFit()
-                            .frame(width: 17)
-                            .foregroundStyle(.secondary)
+                    Image(.bchMusicNote)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: side * 0.4)
+                        .foregroundStyle(DS.Palette.textSubdued)
                 }
         }
     }
 
+    /// Title over artist. On the tinted card the text is always white; in
+    /// the minimized system accessory it follows the system glass.
     private var info: some View {
-        VStack(alignment: .leading, spacing: 1) {
+        let primary: Color = inline ? .primary : .white
+        let secondary: Color = inline ? .secondary : .white.opacity(0.8)
+        return VStack(alignment: .leading, spacing: 1) {
             HStack(spacing: 4) {
                 Text(controller.current?.title ?? "Not Playing")
-                    .font(.callout.weight(.semibold))
-                    .foregroundStyle(controller.current == nil ? .secondary : .primary)
+                    .scaledFont(size: 14, weight: .bold, relativeTo: .subheadline)
+                    .foregroundStyle(controller.current == nil ? secondary : primary)
                     .lineLimit(1)
                 if controller.current?.isExplicit == true {
-                    ExplicitMark(color: .secondary, size: inline ? 11 : 12)
+                    ExplicitMark(color: secondary, size: inline ? 11 : 12)
                 }
             }
             // Inline there is room for the title alone, as in Music.
             if !inline {
                 Text(controller.current?.artist ?? "Music you start appears here")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .scaledFont(size: 13, relativeTo: .footnote)
+                    .foregroundStyle(secondary)
                     .lineLimit(1)
             }
         }
@@ -507,8 +655,22 @@ struct PlaybackPill: View {
 
     private var miniPlayerAccessibilityLabel: String {
         var parts = [controller.current?.title ?? "Not Playing", controller.current?.artist ?? ""]
-        if controller.current?.videoId != nil { parts.append(controller.isLiked ? "Starred" : "Not starred") }
+        if controller.current?.videoId != nil { parts.append(controller.isLiked ? "Liked" : "Not liked") }
         return parts.filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+
+    private var playbackFraction: Double {
+        guard controller.duration > 0 else { return 0 }
+        return min(max(controller.position / controller.duration, 0), 1)
+    }
+
+    /// Resting icon colour: subdued on the Mac bar, white on the tinted card.
+    private var iconRest: Color {
+        #if os(macOS)
+        DS.Palette.textSubdued
+        #else
+        inline ? Color.primary : Color.white
+        #endif
     }
 
     // MARK: - The party
@@ -516,23 +678,16 @@ struct PlaybackPill: View {
     /**
      * Who is listening, and the way in when nobody is.
      *
-     * A person glyph and nothing else, on the same reasoning as the rest of this
-     * pill: the pill is a row of transport glyphs, and anything that is not transport
-     * belongs in the player. But the *count* does belong here, because this is where
-     * a listener looks to find out whether anybody else is listening at all, and the
-     * alternative — opening the player to discover it — is a step for a fact.
-     *
-     * Highlighted when in a party, so the pill says "you are not playing this on your
-     * own" at a glance. Upstream does the same, and for the same reason.
+     * A person glyph and nothing else: the *count* belongs here, because this is
+     * where a listener looks to find out whether anybody else is listening at all,
+     * and opening the player to discover it is a step for a fact. Green when in a
+     * party, so the bar says "you are not playing this on your own" at a glance.
      */
-    private var partyButton: some View {
+    private func partyButton(hit: CGFloat) -> some View {
         let party = PartyStore.shared
         return Button {
             if party.inParty {
-                // Who is here, rather than the screen that manages it: there is
-                // nothing to create or join once there is a party, and a listener who
-                // is already playing wants to know who else is here rather than go
-                // and manage anything.
+                // Who is here, rather than the screen that manages it.
                 appModel.partyMembersPresented = true
             } else {
                 appModel.listenTogetherPresented = true
@@ -540,28 +695,27 @@ struct PlaybackPill: View {
         } label: {
             ZStack(alignment: .topTrailing) {
                 Image(systemName: "person.2.fill")
-                    .scaledFont(size: 15, weight: .semibold)
-                    .frame(width: 32, height: 32)
+                    .scaledFont(size: 14, weight: .semibold)
+                    .frame(width: hit, height: hit)
                     .contentShape(.rect)
                 if party.inParty, party.state.members.count > 1 {
+                    // Black on green: white on the accent fails contrast.
                     Text("\(party.state.members.count)")
                         .scaledFont(size: 9, weight: .bold)
                         .monospacedDigit()
-                        .foregroundStyle(.white)
+                        .foregroundStyle(DS.Palette.onAccent)
                         .padding(.horizontal, 3)
-                        .background(Color.accentColor, in: Capsule())
-                        .offset(x: 4, y: -2)
+                        .background(DS.Palette.accent, in: Capsule())
+                        .offset(x: hit > 40 ? -6 : 2, y: hit > 40 ? 6 : 0)
                 }
             }
         }
-        .buttonStyle(.plain)
-        .foregroundStyle(party.inParty ? Color.accentColor : .secondary)
+        .buttonStyle(BarIconStyle(active: party.inParty, rest: iconRest))
         .help(partyHelp(party))
         .accessibilityLabel(partyHelp(party))
     }
 
-    /// Spoken, the count is the whole point of the control; drawn, it would cost the
-    /// pill its symmetry for something the badge already says.
+    /// Spoken, the count is the whole point of the control.
     private func partyHelp(_ party: PartyStore) -> String {
         guard party.inParty else { return "Listen together" }
         let count = party.state.members.count
@@ -569,16 +723,20 @@ struct PlaybackPill: View {
     }
 
     /// Track actions open as a native menu anchored to this button. It stays tied
-    /// to the mini player instead of becoming a detached player-sized overlay.
+    /// to the bar instead of becoming a detached player-sized overlay.
     @ViewBuilder
     private var playerActionsButton: some View {
         #if os(macOS)
         Menu { playerActionItems } label: { playerActionLabel }
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
+            .frame(width: 32, height: 32)
+            .help("More actions")
+            .accessibilityLabel("More actions")
             .disabled(controller.current == nil)
         #else
         Menu { playerActionItems } label: { playerActionLabel }
+            .accessibilityLabel("More actions")
             .disabled(controller.current == nil)
         #endif
     }
@@ -593,42 +751,45 @@ struct PlaybackPill: View {
     private var playerActionLabel: some View {
         Image(systemName: "ellipsis")
             .scaledFont(size: 15, weight: .semibold)
+            #if os(macOS)
             .frame(width: 32, height: 32)
-            .contentShape(Circle())
-            .foregroundStyle(.secondary)
+            #else
+            .frame(width: 44, height: 44)
+            #endif
+            .contentShape(.rect)
+            .foregroundStyle(iconRest)
     }
 
-    /// Star for the current track, tinted with the accent color once liked.
-    /// Sits in the right cluster of the Mac and iPad pills.
-    private var likeButton: some View {
+    /// Heart for the current track, green once liked.
+    private func likeButton(hit: CGFloat) -> some View {
         Button { controller.toggleLike() } label: {
-            Image(systemName: controller.isLiked ? "star.fill" : "star")
+            Image(systemName: controller.isLiked ? "heart.fill" : "heart")
                 .scaledFont(size: 15, weight: .semibold)
-                .frame(width: 32, height: 32)
+                .frame(width: hit, height: hit)
                 .contentShape(.rect)
         }
-        .buttonStyle(.plain)
-        .foregroundStyle(controller.isLiked ? Color.accentColor : .secondary)
+        .buttonStyle(BarIconStyle(active: controller.isLiked, rest: iconRest))
         .help(controller.isLiked ? "Remove from Liked" : "Like")
         .accessibilityLabel(controller.isLiked ? "Remove from Liked" : "Like")
+        .accessibilityAddTraits(controller.isLiked ? .isSelected : [])
         .disabled(controller.current == nil)
     }
 
-    /// Cross-device Connect: a plain phone glyph at rest, radiowaves and the
-    /// accent tint once a remote device is connected. The caller presents the
-    /// sheet (popover on Mac, sheet on iPad) off this button.
-    private var connectButton: some View {
+    /// Cross-device Connect: a speaker-and-phone glyph at rest, green once a
+    /// remote device is connected. The caller presents the sheet (popover on
+    /// Mac, sheet on iOS) off this button.
+    private func connectButton(hit: CGFloat) -> some View {
         let connected = ConnectManager.shared.connectedDevice != nil
         return Button { connectPresented = true } label: {
-            Image(systemName: connected ? "iphone.radiowaves.left.and.right" : "iphone")
-                .scaledFont(size: 15, weight: .semibold)
-                .frame(width: 32, height: 32)
+            Image(systemName: connected ? "iphone.radiowaves.left.and.right" : "hifispeaker.and.iphone")
+                .scaledFont(size: 14, weight: .semibold)
+                .frame(width: hit, height: hit)
                 .contentShape(.rect)
         }
-        .buttonStyle(.plain)
-        .foregroundStyle(connected ? Color.accentColor : .secondary)
+        .buttonStyle(BarIconStyle(active: connected, rest: iconRest))
         .help(connected ? "Connected device" : "Connect devices")
         .accessibilityLabel("Connect devices")
+        .accessibilityAddTraits(connected ? .isSelected : [])
     }
 
     private var queueButton: some View {
@@ -640,11 +801,10 @@ struct PlaybackPill: View {
                 .resizable()
                 .scaledToFit()
                 .frame(width: 16, height: 16)
-                .frame(width: 32, height: 32)
-                .contentShape(Circle())
+                .frame(width: 44, height: 44)
+                .contentShape(.rect)
         }
-        .buttonStyle(.plain)
-        .foregroundStyle(.secondary)
+        .buttonStyle(BarIconStyle(active: false, rest: iconRest))
         .help("Queue")
         .accessibilityLabel("Queue")
     }
@@ -653,84 +813,83 @@ struct PlaybackPill: View {
         PlatformSettings.shared.getBoolean(key: "reduce_dynamic_blur", default: false)
     }
 
-    /// The pill's fill, honouring both the app's own preference and the system's.
-    ///
-    /// Two settings, and the difference matters: `reduce_dynamic_blur` is a
-    /// preference *this app* offers and someone can turn it off, while Reduce
-    /// Transparency is a system accessibility setting that applies to every
-    /// translucent surface on the device. Reading only the first — which is what
-    /// this did — left the pill as the one surface in the app that stayed
-    /// translucent for someone who had asked the system, everywhere, for it not to
-    /// be.
+    /// The minimized accessory's fill, honouring both the app's own
+    /// preference and the system's Reduce Transparency. (The full card is an
+    /// opaque artwork tint, so neither setting has anything to remove there.)
     private var chromeFill: AnyShapeStyle {
         if reduceTransparency || reduceBlur {
             return AnyShapeStyle(Color.primary.opacity(0.12))
         }
         #if os(iOS)
         if #available(iOS 26.0, *), horizontalSizeClass == .compact {
-            // On compact width (iPhone), the system bottom accessory draws its
-            // own glass shell; a material inside it would be a second, opaque
-            // surface inside the first. On regular width (iPad), the pill is
-            // mounted via safeAreaInset and owns its own glass/material texture.
+            // The system bottom accessory draws its own glass shell; a
+            // material inside it would be a second surface inside the first.
             return AnyShapeStyle(.clear)
         }
         #endif
         return AnyShapeStyle(.ultraThinMaterial)
     }
 
-    /// Progress hairline hugging the iOS mini-player's bottom edge.
-    private var progressHairline: some View {
-        GeometryReader { geo in
-            let progress = controller.duration > 0
-                ? controller.position / controller.duration
-                : 0
-            Capsule()
-                .fill(.tertiary)
-                .frame(width: geo.size.width * progress, height: 2)
-                .frame(maxHeight: .infinity, alignment: .bottom)
-        }
-        .allowsHitTesting(false)
-    }
-
     #if os(iOS)
-    /// The mini-player's capsule shell — drawn by us everywhere except inside
-    /// iOS 27's bottom accessory on iPhone, whose container draws its own
-    /// pill. Keeping ours there nests a second capsule inside the system's
-    /// (verified by stripping ours in the simulator: the pill still renders
-    /// fully). iPad mounts via inset with no system shell, so it keeps ours,
-    /// as do iOS 26 and the pre-26 fallback.
+    /// The mini player's shell. Full size: a rounded 8pt card filled with
+    /// the darkened artwork colour, white text, a 2pt progress line along its
+    /// bottom edge. Inline (iOS 26's minimized accessory): the system glass,
+    /// which iOS 27 draws itself, with the old hairline.
     private struct MiniPlayerChrome: ViewModifier {
+        var inline: Bool
+        var tint: Color
         var fill: AnyShapeStyle
-        var reduceTransparency: Bool
+        var progress: Double
+        var hasTrack: Bool
         @Environment(\.horizontalSizeClass) private var sizeClass
 
         func body(content: Content) -> some View {
-            if #available(iOS 27.0, *), sizeClass == .compact {
-                content
-            } else if sizeClass == .regular {
-                // Over the library the pill has artwork under it, so on iPad
-                // (where it floats in a safeAreaInset with no system accessory
-                // container) use regular material with the system background
-                // colour beneath — matching the Mac pill's frosted texture so
-                // album sleeves beneath don't bleed through the controls.
-                content
-                    .background {
-                        if reduceTransparency {
-                            Capsule().fill(Color(uiColor: .secondarySystemBackground))
-                        } else {
-                            Capsule().fill(Color(uiColor: .systemBackground).opacity(0.55))
-                                .background(.regularMaterial, in: Capsule())
-                        }
-                    }
-                    .overlay { Capsule().stroke(.white.opacity(0.12), lineWidth: 0.5) }
-                    .clipShape(Capsule())
-                    .shadow(color: .black.opacity(0.18), radius: 12, y: 5)
+            if inline {
+                if #available(iOS 27.0, *) {
+                    content
+                        .overlay(alignment: .bottom) { hairline.clipShape(Capsule()) }
+                } else {
+                    content
+                        .background { Capsule().fill(fill) }
+                        .overlay { Capsule().stroke(.white.opacity(0.10), lineWidth: 0.5) }
+                        .overlay(alignment: .bottom) { hairline }
+                        .clipShape(Capsule())
+                }
             } else {
+                let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
                 content
-                    .background { Capsule().fill(fill) }
-                    .overlay { Capsule().stroke(.white.opacity(0.10), lineWidth: 0.5) }
-                    .clipShape(Capsule())
+                    .background { shape.fill(tint) }
+                    .overlay(alignment: .bottom) {
+                        if hasTrack { progressLine }
+                    }
+                    .clipShape(shape)
+                    .shadow(color: .black.opacity(sizeClass == .regular ? 0.3 : 0.2), radius: 10, y: 4)
+                    // White text and glyphs on the tint, menus to match.
+                    .environment(\.colorScheme, .dark)
             }
+        }
+
+        private var progressLine: some View {
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Rectangle().fill(.white.opacity(0.3))
+                    Rectangle().fill(.white).frame(width: geo.size.width * progress)
+                }
+                .frame(height: 2)
+                .frame(maxHeight: .infinity, alignment: .bottom)
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+
+        private var hairline: some View {
+            GeometryReader { geo in
+                Capsule()
+                    .fill(.tertiary)
+                    .frame(width: geo.size.width * progress, height: 2)
+                    .frame(maxHeight: .infinity, alignment: .bottom)
+            }
+            .allowsHitTesting(false)
         }
     }
     #endif
@@ -804,21 +963,36 @@ struct PlaybackPill: View {
         }
     }
 
+    /// iPhone trailing controls: Connect, play / pause, next, listen
+    /// together, each a 44pt target. The inline accessory keeps play and next.
     private var buttons: some View {
-        HStack(spacing: inline ? 2 : 8) {
+        let locked = PartyStore.shared.state.controlsLocked
+        let glyph: Color = inline ? .primary : .white
+        return HStack(spacing: 0) {
+            if !inline {
+                connectButton(hit: 44)
+                    .sheet(isPresented: $connectPresented) {
+                        ConnectDevicesSheet()
+                    }
+            }
+
             Button {
                 Haptics.play(controller.isPlaying ? .pause : .resume)
                 controller.togglePlayPause()
             } label: {
-                if controller.isBuffering {
-                    ProgressView().controlSize(.small).frame(width: 22, height: 22)
-                } else {
-                    Image(systemName: controller.isPlaying ? "pause.fill" : "play.fill")
-                        .scaledFont(size: 20, weight: .semibold)
+                Group {
+                    if controller.isBuffering {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Image(systemName: controller.isPlaying ? "pause.fill" : "play.fill")
+                            .scaledFont(size: 22, weight: .semibold)
+                    }
                 }
+                .frame(width: 44, height: 44)
+                .contentShape(.rect)
             }
             .buttonStyle(.plain)
-            .frame(width: inline ? 34 : 40, height: inline ? 34 : 40)
+            .foregroundStyle(glyph)
             .disabled(controller.current == nil && !controller.isBuffering)
             .accessibilityLabel(controller.isPlaying ? "Pause" : "Play")
 
@@ -828,24 +1002,23 @@ struct PlaybackPill: View {
             } label: {
                 Image(systemName: "forward.fill")
                     .scaledFont(size: 19, weight: .semibold)
+                    .frame(width: 44, height: 44)
+                    .contentShape(.rect)
             }
             .buttonStyle(.plain)
-            .frame(width: inline ? 34 : 40, height: inline ? 34 : 40)
-            .foregroundStyle(
-                PartyStore.shared.state.controlsLocked ? Color.primary.opacity(0.3) : Color.primary
-            )
-            .disabled(!controller.canPlayNext || PartyStore.shared.state.controlsLocked)
+            .foregroundStyle(locked ? glyph.opacity(0.3) : glyph)
+            .disabled(!controller.canPlayNext || locked)
             .accessibilityLabel("Next")
 
             if !inline {
-                partyButton.frame(width: 40, height: 40)
+                partyButton(hit: 44)
             }
         }
-        .foregroundStyle(.primary)
     }
 
     private var padLeadingTransport: some View {
-        HStack(spacing: 4) {
+        let locked = PartyStore.shared.state.controlsLocked
+        return HStack(spacing: 0) {
             Button {
                 guard controller.canPlayPrevious else { return }
                 Haptics.play(.skipPrevious)
@@ -853,7 +1026,7 @@ struct PlaybackPill: View {
             } label: {
                 Image(systemName: "backward.fill")
                     .scaledFont(size: 15, weight: .semibold)
-                    .frame(width: 34, height: 34)
+                    .frame(width: 44, height: 44)
                     .contentShape(.rect)
             }
             .buttonStyle(.plain)
@@ -863,15 +1036,15 @@ struct PlaybackPill: View {
             if controller.isBuffering {
                 ProgressView()
                     .controlSize(.small)
-                    .frame(width: 34, height: 34)
+                    .frame(width: 44, height: 44)
             } else {
                 Button {
                     Haptics.play(controller.isPlaying ? .pause : .resume)
                     controller.togglePlayPause()
                 } label: {
                     Image(systemName: controller.isPlaying ? "pause.fill" : "play.fill")
-                        .scaledFont(size: 18, weight: .semibold)
-                        .frame(width: 34, height: 34)
+                        .scaledFont(size: 20, weight: .semibold)
+                        .frame(width: 44, height: 44)
                         .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
@@ -886,22 +1059,20 @@ struct PlaybackPill: View {
             } label: {
                 Image(systemName: "forward.fill")
                     .scaledFont(size: 15, weight: .semibold)
-                    .frame(width: 34, height: 34)
+                    .frame(width: 44, height: 44)
                     .contentShape(.rect)
             }
             .buttonStyle(.plain)
-            .foregroundStyle(
-                PartyStore.shared.state.controlsLocked ? Color.primary.opacity(0.3) : Color.primary
-            )
-            .disabled(!controller.canPlayNext || PartyStore.shared.state.controlsLocked)
+            .opacity(locked ? 0.3 : 1)
+            .disabled(!controller.canPlayNext || locked)
             .accessibilityLabel("Next")
         }
-        .foregroundStyle(.primary)
+        .foregroundStyle(.white)
     }
 
     private var padTrailingControls: some View {
-        HStack(spacing: 6) {
-            likeButton
+        HStack(spacing: 0) {
+            likeButton(hit: 44)
 
             playerActionsButton
 
@@ -913,92 +1084,137 @@ struct PlaybackPill: View {
                     .resizable()
                     .scaledToFit()
                     .frame(width: 15, height: 15)
-                    .frame(width: 32, height: 32)
+                    .frame(width: 44, height: 44)
                     .contentShape(.rect)
             }
-            .buttonStyle(.plain)
-            .foregroundStyle(.secondary)
+            .buttonStyle(BarIconStyle(active: false, rest: iconRest))
             .accessibilityLabel("Lyrics")
 
             queueButton
 
-            connectButton
+            connectButton(hit: 44)
                 .sheet(isPresented: $connectPresented) {
                     ConnectDevicesSheet()
                 }
 
             AirPlayRouteButton()
                 .frame(width: 22, height: 22)
-                .frame(width: 32, height: 32)
+                .frame(width: 44, height: 44)
                 .accessibilityLabel("AirPlay")
 
-            partyButton.frame(width: 32, height: 32)
+            partyButton(hit: 44)
         }
     }
     #endif
 }
 
-#if os(macOS)
-/// The now-playing slot inside the original pill chrome. At rest: artwork +
-/// title, with a 2pt seek line only as wide as this slot. Hover: that line
-/// thickens and the times replace the artwork, without touching the pill shape.
-private struct MacNowPlayingSlot<Artwork: View, Info: View>: View {
-    @Environment(PlaybackController.self) private var controller
-    @Environment(AppModel.self) private var appModel
-    @ViewBuilder var artwork: Artwork
-    @ViewBuilder var info: Info
+// MARK: - Bar button styles
 
-    @State private var hovering = false
-    @State private var dragging = false
+/// Icon button on the bar: subdued at rest, brighter on hover, green when
+/// active, with a 4pt green dot underneath for modes and open panels.
+private struct BarIconStyle: ButtonStyle {
+    var active: Bool
+    var showsDot = false
+    var rest: Color = DS.Palette.textSubdued
 
-    init(@ViewBuilder artwork: () -> Artwork, @ViewBuilder info: () -> Info) {
-        self.artwork = artwork()
-        self.info = info()
+    func makeBody(configuration: Configuration) -> some View {
+        BarIconBody(configuration: configuration, active: active, showsDot: showsDot, rest: rest)
     }
 
-    private var scrubbing: Bool { (hovering || dragging) && controller.duration > 0 }
+    private struct BarIconBody: View {
+        let configuration: ButtonStyle.Configuration
+        let active: Bool
+        let showsDot: Bool
+        let rest: Color
+        @Environment(\.isEnabled) private var isEnabled
+        @State private var hovering = false
+
+        var body: some View {
+            configuration.label
+                .foregroundStyle(active ? DS.Palette.accent : (hovering ? DS.Palette.textPrimary : rest))
+                .overlay(alignment: .bottom) {
+                    if showsDot && active {
+                        Circle()
+                            .fill(DS.Palette.accent)
+                            .frame(width: 4, height: 4)
+                            .offset(y: -1)
+                            .accessibilityHidden(true)
+                    }
+                }
+                .opacity(isEnabled ? (configuration.isPressed ? 0.7 : 1) : 0.35)
+                .scaleEffect(configuration.isPressed ? 0.94 : 1)
+                .onHover { hovering = $0 && isEnabled }
+                .animation(.easeOut(duration: 0.12), value: hovering)
+                .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+        }
+    }
+}
+
+#if os(macOS)
+/// The round play button grows a touch on hover and shrinks on press.
+private struct BarPlayStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        PlayBody(configuration: configuration)
+    }
+
+    private struct PlayBody: View {
+        let configuration: ButtonStyle.Configuration
+        @Environment(\.isEnabled) private var isEnabled
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+        @State private var hovering = false
+
+        var body: some View {
+            configuration.label
+                .scaleEffect(configuration.isPressed ? 0.96 : (hovering && !reduceMotion ? 1.06 : 1))
+                .opacity(isEnabled ? 1 : 0.4)
+                .onHover { hovering = $0 && isEnabled }
+                .animation(.easeOut(duration: 0.12), value: hovering)
+                .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+        }
+    }
+}
+
+/// Elapsed time · seek track · remaining time, always visible.
+private struct MacBarSeekBar: View {
+    @Environment(PlaybackController.self) private var controller
 
     var body: some View {
-        ZStack(alignment: .bottom) {
-            HStack(spacing: 10) {
-                artwork
-                info
-                Spacer(minLength: 0)
-            }
-            .frame(maxHeight: .infinity, alignment: .top)
-            .opacity(scrubbing ? 0.35 : 1)
-            .blur(radius: scrubbing ? 1.5 : 0)
-            .allowsHitTesting(!scrubbing)
-            .contentShape(.rect)
-            .onTapGesture { appModel.nowPlayingPresented = true }
-
-            if controller.duration > 0 {
-                VStack(spacing: 3) {
-                    if scrubbing {
-                        HStack {
-                            Text(clock(controller.position))
-                            Spacer(minLength: 0)
-                            Text(clock(max(controller.duration - controller.position, 0), remaining: true))
-                        }
-                        .font(.caption2.monospacedDigit().weight(.medium))
-                        .foregroundStyle(.white.opacity(0.9))
-                    }
-                    SlotSeekLine(
-                        progress: min(max(controller.position / controller.duration, 0), 1),
-                        thick: scrubbing,
-                        onSeek: { fraction in
-                            controller.seek(to: fraction * controller.duration)
-                        },
-                        onDragging: { dragging = $0 }
-                    )
+        let duration = controller.duration
+        let hasDuration = duration > 0
+        let position = min(max(controller.position, 0), max(duration, 0))
+        HStack(spacing: 8) {
+            Text(hasDuration ? clock(position) : "-:--")
+                .frame(width: 40, alignment: .trailing)
+            BarTrack(
+                fraction: hasDuration ? position / duration : 0,
+                window: transitionFractions,
+                mixing: controller.smartMixInProgress,
+                onScrub: { fraction in controller.seek(to: fraction * duration) }
+            )
+            .disabled(!hasDuration)
+            .accessibilityElement()
+            .accessibilityLabel("Playback position")
+            .accessibilityValue(hasDuration ? "\(clock(position)) of \(clock(duration))" : "Not available")
+            .accessibilityAdjustableAction { direction in
+                guard hasDuration else { return }
+                switch direction {
+                case .increment: controller.seek(to: min(duration, position + 5))
+                case .decrement: controller.seek(to: max(0, position - 5))
+                default: break
                 }
-                .contentShape(.rect)
-                .onHover { hovering = $0 }
             }
+            Text(hasDuration ? clock(max(duration - position, 0), remaining: true) : "-:--")
+                .frame(width: 40, alignment: .leading)
         }
-        .frame(height: 44)
-        .clipped()
-        .animation(.easeInOut(duration: 0.16), value: scrubbing)
+        .font(.system(size: 11).monospacedDigit())
+        .foregroundStyle(DS.Palette.textSubdued)
+    }
+
+    /// The planned Automix transition, as fractions of the track.
+    private var transitionFractions: ClosedRange<Double>? {
+        let duration = controller.duration
+        guard duration > 0, let w = controller.smartTransitionWindow, w.end > w.start else { return nil }
+        return (w.start / duration)...(w.end / duration)
     }
 
     private func clock(_ seconds: Double, remaining: Bool = false) -> String {
@@ -1008,43 +1224,79 @@ private struct MacNowPlayingSlot<Artwork: View, Info: View>: View {
         return remaining ? "-\(body)" : body
     }
 }
+#endif
 
-private struct SlotSeekLine: View {
-    var progress: Double
-    var thick: Bool
-    var onSeek: (Double) -> Void
-    var onDragging: (Bool) -> Void
+/// The bar's thin slider: a 4pt #4D4D4D track with a white fill that turns
+/// green and grows a white knob on hover or drag. Shows the Automix
+/// transition window as a faint band and a green sheen while a mix runs.
+private struct BarTrack: View {
+    var fraction: Double
+    var window: ClosedRange<Double>? = nil
+    var mixing = false
+    var onScrub: (Double) -> Void
+
+    @Environment(\.isEnabled) private var isEnabled
+    @State private var hovering = false
+    @State private var dragging = false
 
     var body: some View {
         GeometryReader { geo in
-            let w = geo.size.width
-            let h: CGFloat = thick ? 8 : 2
+            let w = max(geo.size.width, 1)
+            let f = min(max(fraction, 0), 1)
+            let lit = (hovering || dragging) && isEnabled
             ZStack(alignment: .leading) {
-                Capsule().fill(.primary.opacity(thick ? 0.28 : 0.18))
+                Capsule().fill(DS.Palette.textPrimary.opacity(0.3))
+                    .frame(height: 4)
+                if !dragging, let window, window.upperBound > window.lowerBound {
+                    let from = w * min(max(window.lowerBound, 0), 1)
+                    let to = w * min(max(window.upperBound, 0), 1)
+                    Capsule()
+                        .fill(DS.Palette.textPrimary.opacity(0.22))
+                        .frame(width: max(0, to - from), height: 4)
+                        .offset(x: from)
+                }
                 Capsule()
-                    .fill(.primary.opacity(thick ? 0.95 : 0.55))
-                    .frame(width: max(0, w * min(max(progress, 0), 1)))
+                    .fill(lit ? DS.Palette.accent : DS.Palette.textPrimary)
+                    .frame(width: max(0, w * f), height: 4)
+                if mixing && !dragging {
+                    Capsule()
+                        .fill(LinearGradient(
+                            colors: [DS.Palette.accent.opacity(0.0), DS.Palette.accent.opacity(0.45), DS.Palette.accent.opacity(0.0)],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        ))
+                        .frame(height: 4)
+                        .allowsHitTesting(false)
+                        .transition(.opacity)
+                }
+                if lit {
+                    Circle()
+                        .fill(Color.white)
+                        .frame(width: 12, height: 12)
+                        .shadow(color: .black.opacity(0.4), radius: 2, y: 1)
+                        .offset(x: min(max(0, w * f - 6), w - 12))
+                }
             }
-            .frame(height: h)
-            .frame(maxHeight: .infinity, alignment: .bottom)
-            .contentShape(Rectangle())
+            .frame(height: geo.size.height)
+            .contentShape(.rect)
+            .onHover { hovering = $0 }
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { g in
-                        onDragging(true)
-                        onSeek(min(max(g.location.x / max(w, 1), 0), 1))
+                        dragging = true
+                        onScrub(min(max(g.location.x / w, 0), 1))
                     }
-                    .onEnded { _ in onDragging(false) }
+                    .onEnded { _ in dragging = false }
             )
+            .animation(.easeOut(duration: 0.12), value: lit)
+            .animation(.easeInOut(duration: 0.45), value: mixing)
         }
-        .frame(height: 8)
+        .frame(height: 16)
     }
 }
-#endif
 
-/// Slim volume slider — hairline capsule track with a small knob, in the
-/// spirit of upstream's `ThinSlider`. Adapts to the surrounding foreground
-/// style (dark Now Playing backdrop vs. light pill).
+/// Slim volume slider, styled like the seek bar. Used inline in the wide Mac
+/// bar and inside the volume popover.
 struct PillSlider: View {
     @Binding var volume: Double
     /// The popover supplies its own mute button, so it can drop the icon.
@@ -1055,35 +1307,10 @@ struct PillSlider: View {
             if showsLeadingIcon {
                 Image(systemName: volume == 0 ? "speaker.slash.fill" : "speaker.fill")
                     .scaledFont(size: 12, weight: .semibold)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(DS.Palette.textSubdued)
                     .frame(width: 16, height: 16)
             }
-            GeometryReader { geo in
-                let w = geo.size.width
-                let x = w * volume
-                ZStack(alignment: .leading) {
-                    Capsule()
-                        .fill(.quaternary)
-                        .frame(height: 4)
-                    Capsule()
-                        .fill(.primary.opacity(0.55))
-                        .frame(width: max(4, x), height: 4)
-                    Circle()
-                        .fill(.primary)
-                        .frame(width: 10, height: 10)
-                        .offset(x: min(max(0, x - 5), w - 10))
-                        .shadow(color: .black.opacity(0.25), radius: 2, y: 1)
-                }
-                .frame(height: geo.size.height)
-                .contentShape(.rect)
-                .gesture(
-                    DragGesture(minimumDistance: 0)
-                        .onChanged { g in
-                            volume = min(max(0, g.location.x / w), 1)
-                        }
-                )
-            }
-            .frame(height: 14)
+            BarTrack(fraction: volume, onScrub: { volume = $0 })
         }
         .accessibilityElement()
         .accessibilityLabel("Volume")
