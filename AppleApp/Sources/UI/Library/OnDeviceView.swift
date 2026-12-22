@@ -196,9 +196,9 @@ struct OnDeviceView: View {
                 Label(controller.isPlaybackContextPlaying("local:songs") ? "Pause" : "Play",
                       systemImage: controller.isPlaybackContextPlaying("local:songs") ? "pause.fill" : "play.fill")
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Color.white)
-                    .frame(width: 116, height: 36)
-                    .background(Color.accentColor, in: Capsule())
+                    .foregroundStyle(DS.Palette.onAccent)
+                    .frame(width: 116, height: 44)
+                    .background(DS.Palette.accent, in: Capsule())
                     .contentShape(Capsule())
             }
             .buttonStyle(.plain)
@@ -436,6 +436,8 @@ struct OnDeviceView: View {
                     }
                 }
                 .listStyle(.plain)
+                .scrollContentBackground(.hidden)
+                .dsPageBackground()
             }
         }
     }
@@ -454,7 +456,7 @@ struct OnDeviceView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 8)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(LibraryPillButtonStyle())
             .clipShape(Capsule())
 
             Button {
@@ -617,7 +619,7 @@ struct LocalArtistDetailView: View {
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 8)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(LibraryPillButtonStyle())
                     .clipShape(Capsule())
 
                     Button {

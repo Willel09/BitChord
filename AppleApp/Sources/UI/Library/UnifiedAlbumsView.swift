@@ -45,7 +45,7 @@ struct UnifiedAlbumsView: View {
             if auth.signedIn && loading {
                 ScrollView { SkeletonGrid(showsTitle: true) }
             } else if let error, !hasDevice {
-                EmptyStateView(
+                LibraryEmptyState(
                     icon: Image(.bchLibrary),
                     title: "Albums couldn't load",
                     subtitle: error,
@@ -191,21 +191,21 @@ struct UnifiedAlbumsView: View {
     @ViewBuilder
     private var combinedEmpty: some View {
         if !auth.signedIn && !local.scanned {
-            EmptyStateView(
+            LibraryEmptyState(
                 icon: Image(.bchLibrary),
                 title: "Your albums live here",
                 subtitle: "Save albums on YouTube Music, or scan a folder on this device.",
                 buttonTitle: "Sign In"
             ) { auth.loginPresented = true }
         } else if local.scanned {
-            EmptyStateView(
+            LibraryEmptyState(
                 icon: Image(.bchMusicNote),
                 title: "No audio files here",
                 subtitle: "The folder you selected didn't contain any supported audio files.",
                 buttonTitle: "Choose Another Folder"
             ) { pickFolder() }
         } else {
-            EmptyStateView(
+            LibraryEmptyState(
                 icon: Image(.bchLibrary),
                 title: "No saved albums yet",
                 subtitle: "Albums you save on YouTube Music show up here, or scan a folder on this device.",

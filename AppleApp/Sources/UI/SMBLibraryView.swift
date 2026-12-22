@@ -72,7 +72,7 @@ struct SMBLibraryView: View {
     @ViewBuilder
     private var content: some View {
         if store.shares.isEmpty {
-            EmptyStateView(
+            LibraryEmptyState(
                 icon: Image(.bchLibrary),
                 title: "No network shares yet",
                 subtitle: "Mount a share in Finder on a Mac, or connect to a server in the Files app, then add its folder here. BitChord reads it like any local folder — tags, covers, gapless playback and seek included.",

@@ -45,7 +45,7 @@ struct UnifiedArtistsView: View {
             if auth.signedIn && loading {
                 ScrollView { SkeletonGrid(showsTitle: true) }
             } else if let error, !hasDevice {
-                EmptyStateView(
+                LibraryEmptyState(
                     icon: Image(.bchLibrary),
                     title: "Artists couldn't load",
                     subtitle: error,
@@ -185,21 +185,21 @@ struct UnifiedArtistsView: View {
     @ViewBuilder
     private var combinedEmpty: some View {
         if !auth.signedIn && !local.scanned {
-            EmptyStateView(
+            LibraryEmptyState(
                 icon: Image(.bchLibrary),
                 title: "Your artists live here",
                 subtitle: "Follow artists on YouTube Music, or scan a folder on this device.",
                 buttonTitle: "Sign In"
             ) { auth.loginPresented = true }
         } else if local.scanned {
-            EmptyStateView(
+            LibraryEmptyState(
                 icon: Image(.bchMusicNote),
                 title: "No audio files here",
                 subtitle: "The folder you selected didn't contain any supported audio files.",
                 buttonTitle: "Choose Another Folder"
             ) { pickFolder() }
         } else {
-            EmptyStateView(
+            LibraryEmptyState(
                 icon: Image(.bchLibrary),
                 title: "No saved artists yet",
                 subtitle: "Artists you follow on YouTube Music show up here, or scan a folder on this device.",
@@ -264,7 +264,6 @@ struct CircularArtistGridCard: View {
                 ArtworkView(url: card.thumbnailUrl, data: nil, side: 170, fill: true)
                     .aspectRatio(1, contentMode: .fit)
                     .clipShape(Circle())
-                    .shadow(color: .black.opacity(0.15), radius: 5, y: 2)
                     .modifier(NowPlayingCardAccent(
                         isCurrent: isCurrentTrack,
                         isPlaying: controller.isPlaying
@@ -273,19 +272,23 @@ struct CircularArtistGridCard: View {
                         if hovering {
                             Image(systemName: "play.fill")
                                 .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.white)
-                                .padding(10)
-                                .background(.black.opacity(0.45), in: Circle())
+                                .foregroundStyle(DS.Palette.onAccent)
+                                .padding(12)
+                                .background(DS.Palette.accent, in: Circle())
                                 .padding(8)
                                 .transition(.opacity)
                         }
                     }
                 Text(card.title)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(isCurrentTrack ? Theme.accent : .primary)
+                    .font(DS.Typeface.cardTitle)
+                    .foregroundStyle(isCurrentTrack ? DS.Palette.accent : DS.Palette.textPrimary)
                     .lineLimit(1)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: .infinity)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Text("Artist")
+                    .font(DS.Typeface.caption)
+                    .foregroundStyle(DS.Palette.textSubdued)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
             .contentShape(.rect)
             .onHover { hovering = $0 }
@@ -313,15 +316,15 @@ struct ArtistGroupRow: View {
             )
         } label: {
             HStack(spacing: 12) {
-                ArtworkView(url: group.tracks.first?.artworkURL, data: group.tracks.first?.artwork, side: 56)
+                ArtworkView(url: group.tracks.first?.artworkURL, data: group.tracks.first?.artwork, side: 64)
                     .clipShape(.circle)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(group.name)
-                        .font(.body.weight(.medium))
-                        .foregroundStyle(.primary)
-                    Text("\(group.tracks.count) song\(group.tracks.count == 1 ? "" : "s")")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(DS.Typeface.rowTitle)
+                        .foregroundStyle(DS.Palette.textPrimary)
+                    Text("Artist • \(group.tracks.count) song\(group.tracks.count == 1 ? "" : "s")")
+                        .font(DS.Typeface.caption)
+                        .foregroundStyle(DS.Palette.textSubdued)
                 }
                 Spacer(minLength: 8)
                 Image(systemName: "chevron.right")
@@ -382,7 +385,7 @@ struct LocalGroupPage: View {
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 8)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(LibraryPillButtonStyle())
                     .clipShape(Capsule())
 
                     Button {

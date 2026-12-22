@@ -55,7 +55,7 @@ struct UnifiedSongsView: View {
     var body: some View {
         Group {
             if !auth.signedIn && !local.scanned {
-                EmptyStateView(
+                LibraryEmptyState(
                     icon: Image(.bchMusicNote),
                     title: "Your songs live here",
                     subtitle: "Songs you add to your YouTube Music library, or a folder you scan on this device.",
@@ -86,7 +86,7 @@ struct UnifiedSongsView: View {
                                     .padding(.horizontal, 16)
                                     .padding(.vertical, 8)
                                 }
-                                .buttonStyle(.borderedProminent)
+                                .buttonStyle(LibraryPillButtonStyle())
                                 .clipShape(Capsule())
 
                                 Button {

@@ -14,6 +14,23 @@ import UniformTypeIdentifiers
 ///    with Mac and iPad:
 ///    Recently Played, Artists, Albums, Songs, Subscriptions, Made for You,
 ///    Downloads, On Device, Playlists, and conditional WebDAV and SMB.
+/// The category chips on the Library landing page.
+enum LibraryFilter: String, CaseIterable, Identifiable {
+    case all, playlists, artists, albums, songs, downloads, onDevice
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .all: String(localized: "All")
+        case .playlists: String(localized: "Playlists")
+        case .artists: String(localized: "Artists")
+        case .albums: String(localized: "Albums")
+        case .songs: String(localized: "Songs")
+        case .downloads: String(localized: "Downloads")
+        case .onDevice: String(localized: "On Device")
+        }
+    }
+}
+
 struct LibraryLandingView: View {
     @Environment(\.openLibraryShelf) private var openShelf
 
@@ -43,6 +60,7 @@ struct LibraryLandingView: View {
     @State private var dataGeneration: Int64?
     @State private var loading = true
     @State private var error: String?
+    @State private var filter: LibraryFilter = .all
 
     /// 16pt on a phone, 24pt on iPad/Mac — the page inset headings and the
     /// first tile of every row share, so the left edges line up.
@@ -65,47 +83,51 @@ struct LibraryLandingView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
+                libraryHeader
+
                 // 1. Replay hero: cards when there is listening data, banner before.
-                ReplayHeroSection(inset: inset) { page in appModel.openReplay(at: page) }
+                if filter == .all {
+                    ReplayHeroSection(inset: inset) { page in appModel.openReplay(at: page) }
+                }
 
                 // 2. Signed-out prompt or Signed-in Library shelves
                 if !auth.signedIn {
                     signedInPrompt
                         .padding(.horizontal, inset)
-                    downloadsShelf
-                    onDeviceShelf
-                    playlistsShelf(FeedShelf(title: "Playlists", items: []))
-                    if WebDavStore.shared.isConfigured {
+                    if shows(.downloads) { downloadsShelf }
+                    if shows(.onDevice) { onDeviceShelf }
+                    if shows(.playlists) { playlistsShelf(FeedShelf(title: "Playlists", items: [])) }
+                    if filter == .all, WebDavStore.shared.isConfigured {
                         webDavShelf
                     }
-                    if !SMBStore.shared.shares.isEmpty {
+                    if filter == .all, !SMBStore.shared.shares.isEmpty {
                         smbShelf
                     }
                 } else if loading && shelves.isEmpty && historySongs.isEmpty && librarySongs.isEmpty && madeForYouCards.isEmpty {
                     FeedSkeleton(padded: false)
                         .padding(.horizontal, inset)
-                    downloadsShelf
-                    onDeviceShelf
-                    if WebDavStore.shared.isConfigured {
+                    if shows(.downloads) { downloadsShelf }
+                    if shows(.onDevice) { onDeviceShelf }
+                    if filter == .all, WebDavStore.shared.isConfigured {
                         webDavShelf
                     }
-                    if !SMBStore.shared.shares.isEmpty {
+                    if filter == .all, !SMBStore.shared.shares.isEmpty {
                         smbShelf
                     }
                 } else if let error, shelves.isEmpty && historySongs.isEmpty && librarySongs.isEmpty && madeForYouCards.isEmpty {
-                    EmptyStateView(
+                    LibraryEmptyState(
                         icon: Image(.bchLibrary),
                         title: "Library couldn't load",
                         subtitle: error,
                         buttonTitle: "Retry"
                     ) { Task { await loadShelves() } }
                     .padding(.horizontal, inset)
-                    downloadsShelf
-                    onDeviceShelf
-                    if WebDavStore.shared.isConfigured {
+                    if shows(.downloads) { downloadsShelf }
+                    if shows(.onDevice) { onDeviceShelf }
+                    if filter == .all, WebDavStore.shared.isConfigured {
                         webDavShelf
                     }
-                    if !SMBStore.shared.shares.isEmpty {
+                    if filter == .all, !SMBStore.shared.shares.isEmpty {
                         smbShelf
                     }
                 } else {
@@ -126,36 +148,47 @@ struct LibraryLandingView: View {
     }
 
     private var signedInPrompt: some View {
-        VStack(spacing: 14) {
-            ZStack {
-                Circle()
-                    .fill(Color.accentColor.opacity(0.12))
-                    .frame(width: 56, height: 56)
-                Image(systemName: "person.crop.circle.badge.plus")
-                    .scaledFont(size: 26, weight: .semibold)
-                    .foregroundStyle(.tint)
-            }
+        VStack(alignment: .leading, spacing: 10) {
             Text("Sign in for your library")
-                .font(.headline)
+                .font(DS.Typeface.title)
+                .foregroundStyle(DS.Palette.textPrimary)
             Text("Liked playlists, albums and artists you save show up here.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
+                .font(DS.Typeface.body)
+                .foregroundStyle(DS.Palette.textSubdued)
             Button("Sign In") {
                 auth.loginPresented = true
             }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.regular)
-            .padding(.top, 4)
+            .buttonStyle(LibraryPillButtonStyle(prominent: true))
+            .padding(.top, 6)
         }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 28)
-        .padding(.horizontal, 20)
-        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(.separator.opacity(0.5), lineWidth: 0.5)
-        )
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(20)
+        .background(DS.Palette.surface, in: RoundedRectangle(cornerRadius: DS.Metrics.cardRadius, style: .continuous))
+    }
+
+    // MARK: - Header
+
+    private func shows(_ f: LibraryFilter) -> Bool { filter == .all || filter == f }
+
+    /// "Your Library" title and the category chips. The chips only narrow
+    /// which shelves are shown here; every section stays reachable from "All".
+    private var libraryHeader: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Your Library")
+                .font(DS.Typeface.hero)
+                .foregroundStyle(DS.Palette.textPrimary)
+                .accessibilityAddTraits(.isHeader)
+                .padding(.horizontal, inset)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(LibraryFilter.allCases) { f in
+                        DSChip(title: f.title, isSelected: filter == f) { filter = f }
+                            .frame(minHeight: 44)
+                    }
+                }
+                .padding(.horizontal, inset)
+            }
+        }
     }
 
     private var signedInShelves: some View {
@@ -167,7 +200,7 @@ struct LibraryLandingView: View {
 
         return VStack(alignment: .leading, spacing: 26) {
             // 1. Recently Played
-            if !historySongs.isEmpty {
+            if filter == .all, !historySongs.isEmpty {
                 songPreviewShelf(.libraryYouTube,
                     title: "Recently Played",
                     songs: Array(historySongs.prefix(10)),
@@ -180,21 +213,21 @@ struct LibraryLandingView: View {
             }
 
             // 2. Artists
-            if let artistsShelf, !artistsShelf.items.isEmpty {
+            if shows(.artists), let artistsShelf, !artistsShelf.items.isEmpty {
                 cardPreviewShelf(.libraryArtists, title: "Artists", items: Array(artistsShelf.items.prefix(10)), circular: true) {
                     UnifiedArtistsView()
                 }
             }
 
             // 3. Albums
-            if let albumsShelf, !albumsShelf.items.isEmpty {
+            if shows(.albums), let albumsShelf, !albumsShelf.items.isEmpty {
                 cardPreviewShelf(.libraryAlbums, title: "Albums", items: Array(albumsShelf.items.prefix(10))) {
                     UnifiedAlbumsView()
                 }
             }
 
             // 4. Songs
-            if !librarySongs.isEmpty {
+            if shows(.songs), !librarySongs.isEmpty {
                 songPreviewShelf(.librarySongs,
                     title: "Songs",
                     songs: Array(librarySongs.prefix(10)),
@@ -207,7 +240,7 @@ struct LibraryLandingView: View {
             }
 
             // 5. Subscriptions
-            if let subscriptionsShelf, !subscriptionsShelf.items.isEmpty {
+            if filter == .all, let subscriptionsShelf, !subscriptionsShelf.items.isEmpty {
                 cardPreviewShelf(.librarySubscriptions, title: "Subscriptions", items: Array(subscriptionsShelf.items.prefix(10)), circular: true) {
                     SavedShelfView(
                         shelfName: "Subscriptions",
@@ -218,28 +251,28 @@ struct LibraryLandingView: View {
             }
 
             // 6. Made for You
-            if !madeForYouCards.isEmpty {
+            if filter == .all, !madeForYouCards.isEmpty {
                 cardPreviewShelf(.libraryMadeForYou, title: "Made for You", items: Array(madeForYouCards.prefix(10))) {
                     MadeForYouView()
                 }
             }
 
             // 7. Downloads
-            downloadsShelf
+            if shows(.downloads) { downloadsShelf }
 
             // 8. On Device
-            onDeviceShelf
+            if shows(.onDevice) { onDeviceShelf }
 
             // 9. Playlists
-            playlistsShelf(playlists)
+            if shows(.playlists) { playlistsShelf(playlists) }
 
             // 10. WebDAV (conditional)
-            if WebDavStore.shared.isConfigured {
+            if filter == .all, WebDavStore.shared.isConfigured {
                 webDavShelf
             }
 
             // 11. SMB (conditional)
-            if !SMBStore.shared.shares.isEmpty {
+            if filter == .all, !SMBStore.shared.shares.isEmpty {
                 smbShelf
             }
         }
@@ -254,16 +287,16 @@ struct LibraryLandingView: View {
     ) -> some View {
         HStack {
             Text(title)
-                .font(.title2.weight(.bold))
+                .font(DS.Typeface.section)
+                .foregroundStyle(DS.Palette.textPrimary)
+                .accessibilityAddTraits(.isHeader)
             Spacer()
             shelfLink(tab, destination: destination) {
-                HStack(spacing: 2) {
-                    Text("Show all")
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
-                }
-                .font(.callout.weight(.medium))
-                .foregroundStyle(Theme.accent)
+                Text("Show all")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(DS.Palette.textSubdued)
+                    .frame(minHeight: 44)
+                    .contentShape(.rect)
             }
             .buttonStyle(.plain)
         }
@@ -301,17 +334,16 @@ struct LibraryLandingView: View {
                 ArtworkView(url: card.thumbnailUrl, data: nil, side: cardSide, fill: true)
                     .frame(width: cardSide, height: cardSide)
                     .clipShape(Circle())
-                    .shadow(color: .black.opacity(0.15), radius: 5, y: 2)
-                VStack(spacing: 2) {
+                    VStack(spacing: 2) {
                     Text(card.title)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.primary)
+                        .font(DS.Typeface.cardTitle)
+                        .foregroundStyle(DS.Palette.textPrimary)
                         .lineLimit(1)
                         .multilineTextAlignment(.center)
                     if let subtitle = card.subtitle, !subtitle.isEmpty {
                         Text(subtitle)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .font(DS.Typeface.caption)
+                            .foregroundStyle(DS.Palette.textSubdued)
                             .lineLimit(1)
                             .multilineTextAlignment(.center)
                     }
@@ -517,16 +549,16 @@ struct LibraryLandingView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("SMB")
-                    .font(.title2.weight(.bold))
+                    .font(DS.Typeface.section)
+                    .foregroundStyle(DS.Palette.textPrimary)
+                    .accessibilityAddTraits(.isHeader)
                 Spacer()
                 PushLink { SMBLibraryView() } label: {
-                    HStack(spacing: 2) {
-                        Text("Show all")
-                        Image(systemName: "chevron.right")
-                            .font(.caption.weight(.semibold))
-                    }
-                    .font(.callout.weight(.medium))
-                    .foregroundStyle(Theme.accent)
+                    Text("Show all")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(DS.Palette.textSubdued)
+                        .frame(minHeight: 44)
+                        .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
             }
@@ -549,7 +581,7 @@ struct LibraryLandingView: View {
         PushLink { SMBLibraryView() } label: {
             VStack(alignment: .leading, spacing: 8) {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    RoundedRectangle(cornerRadius: DS.Metrics.artRadius, style: .continuous)
                         .fill(
                             LinearGradient(
                                 colors: [
@@ -569,21 +601,20 @@ struct LibraryLandingView: View {
                         .foregroundStyle(.white)
                 }
                 .frame(width: cardSide, height: cardSide)
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: DS.Metrics.artRadius, style: .continuous))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .strokeBorder(.white.opacity(0.08), lineWidth: 1)
+                    RoundedRectangle(cornerRadius: DS.Metrics.artRadius, style: .continuous)
+                        .strokeBorder(.white.opacity(0.06), lineWidth: 1)
                 )
-                .shadow(color: .black.opacity(0.15), radius: 5, y: 2)
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(share.name)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.primary)
+                        .font(DS.Typeface.cardTitle)
+                        .foregroundStyle(DS.Palette.textPrimary)
                         .lineLimit(1)
                     Text(share.stateLabel)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(DS.Typeface.caption)
+                        .foregroundStyle(DS.Palette.textSubdued)
                         .lineLimit(1)
                 }
             }
@@ -604,17 +635,16 @@ struct LibraryLandingView: View {
             VStack(alignment: .leading, spacing: 8) {
                 ArtworkView(url: artworkURL, data: artworkData, side: cardSide, fill: true)
                     .frame(width: cardSide, height: cardSide)
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .shadow(color: .black.opacity(0.15), radius: 5, y: 2)
+                    .clipShape(RoundedRectangle(cornerRadius: DS.Metrics.artRadius, style: .continuous))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.primary)
+                        .font(DS.Typeface.cardTitle)
+                        .foregroundStyle(DS.Palette.textPrimary)
                         .lineLimit(1)
                     if !subtitle.isEmpty {
                         Text(subtitle)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .font(DS.Typeface.caption)
+                            .foregroundStyle(DS.Palette.textSubdued)
                             .lineLimit(1)
                     }
                 }
@@ -636,7 +666,7 @@ struct LibraryLandingView: View {
         shelfLink(tab, destination: destination) {
             VStack(alignment: .leading, spacing: 8) {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    RoundedRectangle(cornerRadius: DS.Metrics.artRadius, style: .continuous)
                         .fill(
                             LinearGradient(
                                 colors: colors,
@@ -653,21 +683,20 @@ struct LibraryLandingView: View {
                         .foregroundStyle(.white)
                 }
                 .frame(width: cardSide, height: cardSide)
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: DS.Metrics.artRadius, style: .continuous))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .strokeBorder(.white.opacity(0.08), lineWidth: 1)
+                    RoundedRectangle(cornerRadius: DS.Metrics.artRadius, style: .continuous)
+                        .strokeBorder(.white.opacity(0.06), lineWidth: 1)
                 )
-                .shadow(color: .black.opacity(0.15), radius: 5, y: 2)
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.primary)
+                        .font(DS.Typeface.cardTitle)
+                        .foregroundStyle(DS.Palette.textPrimary)
                         .lineLimit(1)
                     Text(subtitle)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(DS.Typeface.caption)
+                        .foregroundStyle(DS.Palette.textSubdued)
                         .lineLimit(1)
                 }
             }
@@ -802,16 +831,15 @@ struct LikedMusicTile: View {
         } label: {
             VStack(alignment: .leading, spacing: 8) {
                 LikedMusicArtwork(side: side)
-                .shadow(color: .black.opacity(0.15), radius: 5, y: 2)
 
                 Text("Liked Music")
-                    .font(.callout.weight(.semibold))
-                    .foregroundStyle(.primary)
+                    .font(DS.Typeface.cardTitle)
+                    .foregroundStyle(DS.Palette.textPrimary)
                     .lineLimit(1)
 
-                Text("Songs you liked")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                Text("Playlist • Songs you liked")
+                    .font(DS.Typeface.caption)
+                    .foregroundStyle(DS.Palette.textSubdued)
                     .lineLimit(1)
             }
             .frame(width: side, alignment: .leading)
@@ -825,4 +853,88 @@ struct LikedMusicTile: View {
 
 extension EnvironmentValues {
     @Entry var openLibraryShelf: ((AppModel.Tab) -> Void)? = nil
+}
+
+
+// MARK: - Shared Library pieces
+
+/// Pill button for the Library's calls to action. `prominent` is the white pill
+/// with black text used on empty states; otherwise a green pill with black text.
+struct LibraryPillButtonStyle: ButtonStyle {
+    var prominent: Bool = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 14, weight: .bold))
+            .foregroundStyle(DS.Palette.onAccent)
+            .padding(.horizontal, 24)
+            .frame(minHeight: 44)
+            .background(Capsule().fill(prominent ? Color.white : DS.Palette.accent))
+            .contentShape(Capsule())
+            .scaleEffect(configuration.isPressed ? 0.96 : 1)
+            .opacity(configuration.isPressed ? 0.85 : 1)
+    }
+}
+
+/// The Library's empty state: big bold title, subdued text, white pill button.
+/// Same inputs as `EmptyStateView`.
+struct LibraryEmptyState: View {
+    var icon: Image
+    var title: LocalizedStringKey
+    var subtitle: LocalizedStringKey
+    var verbatimSubtitle: String?
+    var buttonTitle: LocalizedStringKey?
+    var action: (() -> Void)?
+
+    init(icon: Image, title: LocalizedStringKey, subtitle: LocalizedStringKey,
+         buttonTitle: LocalizedStringKey? = nil, action: (() -> Void)? = nil) {
+        self.icon = icon
+        self.title = title
+        self.subtitle = subtitle
+        self.verbatimSubtitle = nil
+        self.buttonTitle = buttonTitle
+        self.action = action
+    }
+
+    @_disfavoredOverload
+    init<S: StringProtocol>(icon: Image, title: LocalizedStringKey, subtitle: S,
+                            buttonTitle: LocalizedStringKey? = nil, action: (() -> Void)? = nil) {
+        self.icon = icon
+        self.title = title
+        self.subtitle = ""
+        self.verbatimSubtitle = String(subtitle)
+        self.buttonTitle = buttonTitle
+        self.action = action
+    }
+
+    private var subtitleLabel: Text {
+        verbatimSubtitle.map { Text(verbatim: $0) } ?? Text(subtitle)
+    }
+
+    var body: some View {
+        VStack(spacing: 10) {
+            icon
+                .resizable()
+                .scaledToFit()
+                .frame(width: 40)
+                .foregroundStyle(DS.Palette.textSubdued)
+                .padding(.bottom, 6)
+                .accessibilityHidden(true)
+            Text(title)
+                .font(DS.Typeface.title)
+                .foregroundStyle(DS.Palette.textPrimary)
+                .multilineTextAlignment(.center)
+            subtitleLabel
+                .font(DS.Typeface.body)
+                .foregroundStyle(DS.Palette.textSubdued)
+                .multilineTextAlignment(.center)
+            if let buttonTitle, let action {
+                Button(buttonTitle, action: action)
+                    .buttonStyle(LibraryPillButtonStyle(prominent: true))
+                    .padding(.top, 10)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(32)
+    }
 }

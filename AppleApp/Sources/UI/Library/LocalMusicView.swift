@@ -136,14 +136,14 @@ struct LocalSongsBrowser: View {
     @ViewBuilder
     var body: some View {
         if !local.scanned {
-            EmptyStateView(
+            LibraryEmptyState(
                 icon: Image(.bchLibrary),
                 title: "Scan your music",
                 subtitle: "Pick a folder — BitChord reads its tags, artwork and plays it with gapless and crossfade.",
                 buttonTitle: "Choose Folder"
             ) { onPickFolder() }
         } else if local.tracks.isEmpty {
-            EmptyStateView(
+            LibraryEmptyState(
                 icon: Image(.bchMusicNote),
                 title: "No audio files here",
                 subtitle: "The folder you selected didn't contain any supported audio files.",
@@ -153,7 +153,7 @@ struct LocalSongsBrowser: View {
             VStack(spacing: 0) {
                 songsToolbar
                 if local.visibleTracks.isEmpty {
-                    EmptyStateView(
+                    LibraryEmptyState(
                         icon: Image(.bchSearch),
                         title: "Nothing matches",
                         subtitle: "No track in this library matches \u{201C}\(local.query)\u{201D}.",
@@ -205,6 +205,8 @@ struct LocalSongsBrowser: View {
                     }
                 }
                 .listStyle(.plain)
+                .scrollContentBackground(.hidden)
+                .dsPageBackground()
             case .grid:
                 ScrollView {
                     LazyVGrid(
@@ -236,7 +238,7 @@ struct LocalSongsBrowser: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 8)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(LibraryPillButtonStyle())
             .clipShape(Capsule())
 
             Button {
@@ -311,14 +313,14 @@ struct LocalAlbumGrid: View {
     @ViewBuilder
     var body: some View {
         if !local.scanned {
-            EmptyStateView(
+            LibraryEmptyState(
                 icon: Image(.bchLibrary),
                 title: "Scan your music",
                 subtitle: "Pick a folder — BitChord reads its tags, artwork and plays it with gapless and crossfade.",
                 buttonTitle: "Choose Folder"
             ) { onPickFolder() }
         } else if local.albumGroups.isEmpty {
-            EmptyStateView(
+            LibraryEmptyState(
                 icon: Image(.bchLibrary),
                 title: "No albums yet",
                 subtitle: "Albums group themselves once a folder with tagged music is scanned.",
@@ -348,13 +350,14 @@ struct LocalAlbumCell: View {
         } label: {
             VStack(alignment: .leading, spacing: 8) {
                 ArtworkView(url: group.tracks.first?.artworkURL, data: group.tracks.first?.artwork, side: 170)
-                    .clipShape(.rect(cornerRadius: 10, style: .continuous))
+                    .clipShape(.rect(cornerRadius: DS.Metrics.artRadius, style: .continuous))
                 Text(group.name)
-                    .font(.callout.weight(.semibold))
+                    .font(DS.Typeface.cardTitle)
+                    .foregroundStyle(DS.Palette.textPrimary)
                     .lineLimit(1)
                 Text(group.artist)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(DS.Typeface.caption)
+                    .foregroundStyle(DS.Palette.textSubdued)
                     .lineLimit(1)
             }
         }
@@ -372,14 +375,14 @@ struct LocalArtistList: View {
     @ViewBuilder
     var body: some View {
         if !local.scanned {
-            EmptyStateView(
+            LibraryEmptyState(
                 icon: Image(.bchLibrary),
                 title: "Scan your music",
                 subtitle: "Pick a folder — BitChord reads its tags, artwork and plays it with gapless and crossfade.",
                 buttonTitle: "Choose Folder"
             ) { onPickFolder() }
         } else if local.artistGroups.isEmpty {
-            EmptyStateView(
+            LibraryEmptyState(
                 icon: Image(.bchLibrary),
                 title: "No artists yet",
                 subtitle: "Artists group themselves once a folder with tagged music is scanned.",
@@ -393,6 +396,8 @@ struct LocalArtistList: View {
                 }
             }
             .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .dsPageBackground()
         }
     }
 }

@@ -68,6 +68,7 @@ struct LibraryGridView: View {
             .padding(.horizontal, 24)
             .padding(.vertical, 16)
         }
+        .dsPageBackground()
         .navigationTitle(title)
         #if os(iOS)
         .navigationBarTitleDisplayMode(.large)
@@ -138,18 +139,15 @@ struct LocalTrackCard: View {
             VStack(alignment: .leading, spacing: 8) {
                 artwork
                     .aspectRatio(1, contentMode: .fit)
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .strokeBorder(.separator, lineWidth: 0.5)
-                    )
+                    .clipShape(RoundedRectangle(cornerRadius: DS.Metrics.artRadius, style: .continuous))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(track.title)
-                        .font(.subheadline.weight(.medium))
+                        .font(DS.Typeface.cardTitle)
+                        .foregroundStyle(DS.Palette.textPrimary)
                         .lineLimit(1)
                     Text(track.artist)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(DS.Typeface.caption)
+                        .foregroundStyle(DS.Palette.textSubdued)
                         .lineLimit(1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

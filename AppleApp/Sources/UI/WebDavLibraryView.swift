@@ -45,7 +45,7 @@ struct WebDavLibraryView: View {
     private var content: some View {
         switch store.state {
         case .notConfigured:
-            EmptyStateView(
+            LibraryEmptyState(
                 icon: Image(.bchLibrary),
                 title: "No remote library yet",
                 subtitle: "Point BitChord at a WebDAV share in Sources and it will appear here.",
@@ -55,7 +55,7 @@ struct WebDavLibraryView: View {
         case .loading:
             ProgressView().controlSize(.large).frame(maxWidth: .infinity, maxHeight: .infinity)
         case .empty:
-            EmptyStateView(
+            LibraryEmptyState(
                 icon: Image(.bchLibrary),
                 title: "Nothing on that share",
                 subtitle: "The server answered and there is no audio in it. If you expected a folder here, it may be somewhere else on the share.",
@@ -63,7 +63,7 @@ struct WebDavLibraryView: View {
                 action: nil
             )
         case .failed(let message):
-            EmptyStateView(
+            LibraryEmptyState(
                 icon: Image(.bchLibrary),
                 title: "Can’t read that share",
                 subtitle: message,
@@ -343,7 +343,7 @@ struct WebDavConflictAlert: View {
                     toast.show("Kept both copies of “\(conflict.title)”")
                     advance(deletingLocal: false, applyEverywhere: true)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(LibraryPillButtonStyle())
                 .frame(maxWidth: .infinity)
                 Button("Keep Remote — Delete Local Copy", role: .destructive) {
                     advance(deletingLocal: true, applyEverywhere: applyToAll)

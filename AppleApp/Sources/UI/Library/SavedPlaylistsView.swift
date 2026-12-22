@@ -38,7 +38,7 @@ struct SavedShelfView: View {
     var body: some View {
         Group {
             if !auth.signedIn {
-                EmptyStateView(
+                LibraryEmptyState(
                     icon: Image(.bchLibrary),
                     title: "Sign in for your library",
                     subtitle: emptySubtitle,
@@ -47,14 +47,14 @@ struct SavedShelfView: View {
             } else if loading {
                 ScrollView { SkeletonGrid() }
             } else if let error, items.isEmpty {
-                EmptyStateView(
+                LibraryEmptyState(
                     icon: Image(.bchLibrary),
                     title: "\(title) couldn't load",
                     subtitle: error,
                     buttonTitle: "Retry"
                 ) { Task { await load() } }
             } else if items.isEmpty {
-                EmptyStateView(
+                LibraryEmptyState(
                     icon: Image(.bchLibrary),
                     title: "Nothing here yet",
                     subtitle: emptySubtitle,
@@ -170,7 +170,7 @@ struct SavedPlaylistsView: View {
             if loading && auth.signedIn {
                 ScrollView { SkeletonGrid() }
             } else if let error, items.isEmpty, devicePlaylists.isEmpty {
-                EmptyStateView(
+                LibraryEmptyState(
                     icon: Image(.bchLibrary),
                     title: "Playlists couldn't load",
                     subtitle: error,
@@ -341,7 +341,7 @@ struct SavedPlaylistsView: View {
                 .multilineTextAlignment(.center)
             HStack {
                 Button("Import Playlist File", systemImage: "doc.badge.plus") { showImportPicker = true }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(LibraryPillButtonStyle())
                 PushLink { LocalMusicView() } label: {
                     Label("Browse Local Music", systemImage: "folder")
                 }

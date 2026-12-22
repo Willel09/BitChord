@@ -39,7 +39,7 @@ struct YoutubeLibraryView: View {
     var body: some View {
         Group {
             if !auth.signedIn {
-                EmptyStateView(
+                LibraryEmptyState(
                     icon: Image(.bchLibrary),
                     title: "Sign in for your library",
                     subtitle: "Liked playlists, albums and artists live here.",
@@ -48,14 +48,14 @@ struct YoutubeLibraryView: View {
             } else if loading {
                 ScrollView { FeedSkeleton() }
             } else if let error, shelves.isEmpty, historySongs.isEmpty {
-                EmptyStateView(
+                LibraryEmptyState(
                     icon: Image(.bchLibrary),
                     title: "Recently Played couldn't load",
                     subtitle: error,
                     buttonTitle: "Retry"
                 ) { Task { await load() } }
             } else if shelves.isEmpty, historySongs.isEmpty {
-                EmptyStateView(
+                LibraryEmptyState(
                     icon: Image(.bchClock),
                     title: "Nothing played yet",
                     subtitle: "Tracks you play and save will show up here.",
@@ -217,20 +217,24 @@ struct NewPlaylistTile: View {
         Button(action: onCreate) {
             VStack(alignment: .leading, spacing: 8) {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    RoundedRectangle(cornerRadius: DS.Metrics.artRadius, style: .continuous)
+                        .fill(DS.Palette.elevated)
+                        .frame(width: side, height: side)
+                    RoundedRectangle(cornerRadius: DS.Metrics.artRadius, style: .continuous)
                         .strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: [6, 4]))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(DS.Palette.textMuted)
                         .frame(width: side, height: side)
                     Image(systemName: "plus")
                         .font(.title2)
-                        .foregroundStyle(.tint)
+                        .foregroundStyle(DS.Palette.textPrimary)
                 }
                 Text("New Playlist")
-                    .font(.callout.weight(.semibold))
+                    .font(DS.Typeface.cardTitle)
+                    .foregroundStyle(DS.Palette.textPrimary)
                     .lineLimit(1)
                 Text("Saved to YouTube Music")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(DS.Typeface.caption)
+                    .foregroundStyle(DS.Palette.textSubdued)
                     .lineLimit(1)
             }
             .frame(width: side, alignment: .leading)
@@ -269,6 +273,8 @@ struct LocalM3uDetailView: View {
             }
         }
         .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .dsPageBackground()
         .navigationTitle(playlist.name)
         #if os(iOS)
         .toolbar {

@@ -27,9 +27,11 @@ struct CachedSongsView: View {
                     }
                 }
                 .listStyle(.plain)
+                .scrollContentBackground(.hidden)
+                .dsPageBackground()
                 .accessibilityLabel("Loading")
             } else if entries.isEmpty {
-                EmptyStateView(
+                LibraryEmptyState(
                     icon: Image(.bchMusicNote),
                     title: "Nothing cached",
                     subtitle: "Songs you play are kept on disk so they start instantly and play again offline.",
@@ -101,6 +103,8 @@ struct CachedSongsView: View {
             }
         }
         .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .dsPageBackground()
     }
 
     private func row(_ entry: StreamFileCache.CachedEntry) -> some View {
