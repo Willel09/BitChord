@@ -6,7 +6,7 @@ import BitChordShared
 /// step can be skipped and every choice changed later in Settings.
 ///
 /// The artwork wall (`WelcomeArtworkWall`, supplied in its own file) fills the
-/// whole surface. A rose-to-black shade rises from the foot so white text stays
+/// whole surface. A clear-to-black shade rises from the foot so white text stays
 /// readable over any cover art; the hero copy carries a soft shadow for the same
 /// reason where the wall shows through at full strength. On wide canvases (iPad,
 /// Mac) the composition opens into a leading hero beside a trailing glass panel
@@ -35,13 +35,6 @@ struct OnboardingView: View {
         self.requestLogin = requestLogin
     }
 
-    /// Onboarding's rose ramp, harmonised with the app's accent (`AccentColor`,
-    /// #FA2D57). Used only in the bottom shade; text is always white over the
-    /// shade or the wall.
-    private enum Rose {
-        static let deep = Color(red: 0.980, green: 0.176, blue: 0.341)    // #FA2D57
-        static let mid = Color(red: 1.000, green: 0.435, blue: 0.525)     // #FF6F86
-    }
 
     var body: some View {
         GeometryReader { geo in
@@ -127,8 +120,8 @@ struct OnboardingView: View {
                 }
                 .frame(maxWidth: 380)
                 .padding(36)
-                .background(.black.opacity(0.54), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).strokeBorder(.white.opacity(0.16)))
+                .background(DS.Palette.base.opacity(0.92), in: RoundedRectangle(cornerRadius: DS.Metrics.panelRadius, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: DS.Metrics.panelRadius, style: .continuous).strokeBorder(DS.Palette.divider))
                 Spacer()
             }
             .frame(maxWidth: .infinity)
@@ -160,7 +153,7 @@ struct OnboardingView: View {
             .accessibilityLabel("BitChord")
 
             Text(step == 0 ? "What should we call you?" : greetingText)
-                .font(.largeTitle.weight(.bold))
+                .font(.largeTitle.weight(.heavy))
                 .foregroundStyle(.white)
                 .multilineTextAlignment(alignment == .center ? .center : .leading)
                 .shadow(color: .black.opacity(0.35), radius: 8, y: 2)
@@ -205,13 +198,14 @@ struct OnboardingView: View {
                 .foregroundStyle(.white)
                 .padding(.vertical, 16)
                 .padding(.horizontal, 20)
+                .tint(DS.Palette.accent)
                 .background {
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .fill(.white.opacity(0.14))
+                    RoundedRectangle(cornerRadius: DS.Metrics.cardRadius, style: .continuous)
+                        .fill(DS.Palette.highlight.opacity(0.92))
                 }
                 .overlay {
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .stroke(.white.opacity(nameFocused ? 0.65 : 0.28),
+                    RoundedRectangle(cornerRadius: DS.Metrics.cardRadius, style: .continuous)
+                        .stroke(nameFocused ? Color.white : Color.white.opacity(0.18),
                                 lineWidth: nameFocused ? 2 : 1)
                 }
                 .focused($nameFocused)
@@ -256,11 +250,7 @@ struct OnboardingView: View {
 
             if step == 0 {
                 primaryButton("Continue", action: saveNameAndContinue)
-                Button("Skip") { name = ""; step = 1 }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.white.opacity(0.72))
-                    .font(.callout)
-                    .padding(.vertical, 6)
+                secondaryButton("Skip") { name = ""; step = 1 }
                     .accessibilityHint("Continue without a name")
             } else {
                 if auth.signedIn {
@@ -270,18 +260,17 @@ struct OnboardingView: View {
                         requestLogin()
                         finish()
                     }
-                    Button("Continue as Guest", action: finish)
-                        .buttonStyle(.plain)
-                        .foregroundStyle(.white.opacity(0.72))
-                        .font(.callout)
-                        .padding(.vertical, 6)
+                    secondaryButton("Continue as Guest", action: finish)
                         .accessibilityHint("You can sign in later from Settings")
                 }
-                Button("Back") { step = 0 }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.white.opacity(0.5))
-                    .font(.callout)
-                    .padding(.vertical, 4)
+                Button { step = 0 } label: {
+                    Text("Back")
+                        .font(.callout.weight(.semibold))
+                        .foregroundStyle(DS.Palette.textSubdued)
+                        .frame(minWidth: 88, minHeight: 44)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
             }
         }
         .frame(maxWidth: 360)
@@ -290,18 +279,18 @@ struct OnboardingView: View {
 
     // MARK: - Parts
 
-    /// The rose-to-black shade rising from the foot. Clear at the top so the
-    /// artwork wall shows at full strength behind the hero; saturated rose
-    /// through the middle; near-solid black at the foot where the controls and
-    /// their white text sit.
+    /// The black shade rising from the foot. Clear at the top so the artwork
+    /// wall shows at full strength behind the hero, then into solid black
+    /// where the controls and their white text sit — the streaming look's
+    /// cover-wall-into-black welcome.
     private var bottomShade: some View {
         LinearGradient(
             stops: [
                 .init(color: .clear, location: 0.0),
-                .init(color: Rose.mid.opacity(0.12), location: 0.35),
-                .init(color: Rose.deep.opacity(0.50), location: 0.62),
-                .init(color: .black.opacity(0.86), location: 0.85),
-                .init(color: .black.opacity(0.95), location: 1.0),
+                .init(color: .black.opacity(0.25), location: 0.30),
+                .init(color: .black.opacity(0.72), location: 0.55),
+                .init(color: .black.opacity(0.94), location: 0.78),
+                .init(color: .black, location: 1.0),
             ],
             startPoint: .top,
             endPoint: .bottom
@@ -310,18 +299,29 @@ struct OnboardingView: View {
         .accessibilityHidden(true)
     }
 
-    /// The one primary action per page: a white capsule with rose text. White
-    /// on the dark shade reads as the brightest thing on screen; rose text ties
-    /// it back to the app's accent.
-    private func primaryButton(_ title: String, action: @escaping () -> Void) -> some View {
+    /// The one primary action per page: a green capsule with black text
+    /// (never white on the accent).
+    private func primaryButton(_ title: LocalizedStringKey, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.headline)
-                .foregroundStyle(Rose.deep)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 15)
-                .background(.white, in: .capsule)
-                .shadow(color: .black.opacity(0.25), radius: 14, y: 6)
+                .font(.headline.weight(.bold))
+                .foregroundStyle(DS.Palette.onAccent)
+                .frame(maxWidth: .infinity, minHeight: 50)
+                .background(DS.Palette.accent, in: .capsule)
+                .contentShape(.capsule)
+        }
+        .buttonStyle(PressScaleStyle())
+    }
+
+    /// The page's quieter alternative: an outlined capsule, white on black.
+    private func secondaryButton(_ title: LocalizedStringKey, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.headline.weight(.bold))
+                .foregroundStyle(DS.Palette.textPrimary)
+                .frame(maxWidth: .infinity, minHeight: 50)
+                .overlay(Capsule().strokeBorder(DS.Palette.textMuted, lineWidth: 1))
+                .contentShape(.capsule)
         }
         .buttonStyle(PressScaleStyle())
     }
