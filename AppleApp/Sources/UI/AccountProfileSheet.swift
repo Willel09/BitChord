@@ -374,12 +374,19 @@ struct TopBarAccountButton: View {
     @Environment(\.openSettings) private var openSettings
     #endif
     @State private var showingProfiles = false
+    /// Grows the tap area around the 34 pt circle (the iPad sidebar uses 44).
+    private let minHitSide: CGFloat?
+
+    init(minHitSide: CGFloat? = nil) { self.minHitSide = minHitSide }
 
     var body: some View {
         Button {
             showingProfiles = true
         } label: {
             profileCircle
+                .frame(width: minHitSide, height: minHitSide)
+                // Other call sites keep the circle as the tap shape.
+                .contentShape(minHitSide == nil ? AnyShape(Circle()) : AnyShape(Rectangle()))
         }
         .buttonStyle(ProfileCircleButtonStyle())
         .accessibilityLabel(auth.signedIn ? "Account and Settings" : "Sign In and Settings")

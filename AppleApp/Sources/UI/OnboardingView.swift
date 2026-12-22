@@ -158,6 +158,18 @@ struct OnboardingView: View {
                 .multilineTextAlignment(alignment == .center ? .center : .leading)
                 .shadow(color: .black.opacity(0.35), radius: 8, y: 2)
         }
+        // A local dark wash behind the hero copy: the shade is clear up here,
+        // and a bright cover under white text would otherwise fall below
+        // 4.5:1. At 62 % black even a pure-white tile leaves ≈ #616161 behind
+        // the text (≈ 6:1). Padded out and back so layout is unchanged.
+        .padding(24)
+        .background {
+            RoundedRectangle(cornerRadius: 32, style: .continuous)
+                .fill(.black.opacity(0.62))
+                .blur(radius: 18)
+                .accessibilityHidden(true)
+        }
+        .padding(-24)
     }
 
     /// The page-1 heading: personalised when a name was entered, a plain
@@ -328,11 +340,15 @@ struct OnboardingView: View {
 
     /// Press feedback for the capsule: a slight settle, so the custom drawing
     /// does not feel dead next to the system's own buttons.
+    /// Under Reduce Motion the press dims instead of scaling.
     private struct PressScaleStyle: ButtonStyle {
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
         func makeBody(configuration: Configuration) -> some View {
             configuration.label
-                .scaleEffect(configuration.isPressed ? 0.97 : 1)
-                .animation(.smooth(duration: 0.15), value: configuration.isPressed)
+                .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
+                .opacity(configuration.isPressed && reduceMotion ? 0.8 : 1)
+                .animation(Motion.once(reduceMotion, curve: .smooth(duration: 0.15)), value: configuration.isPressed)
         }
     }
 
