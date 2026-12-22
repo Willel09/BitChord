@@ -422,7 +422,8 @@ extension PlaybackController {
             PlaybackTrackerBridge.shared.onPlaying(videoId: id)
         }
         if let dolbyRenderer { dolbyRenderer.seek(seconds) } else { engine.seek(seconds: seconds) }
-        nowPlaying.update(position: seconds)
+        // An explicit seek is published at once; only the periodic tick throttles.
+        nowPlaying.update(position: seconds, force: true)
         position = seconds
         positionSampledAt = Date()
         VideoPlayback.shared.transportClockChanged()

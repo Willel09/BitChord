@@ -241,6 +241,12 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate {
     /// Closing the last document-style window leaves the app resident when
     /// close-to-tray is enabled, and honors the separate stop-music preference.
     @MainActor
+    /// Quitting skips any listening-history write still waiting on its
+    /// interval; land the newest state before the process goes.
+    func applicationWillTerminate(_ notification: Notification) {
+        ListeningStore.shared.flushNow(waitUntilWritten: true)
+    }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         return !(UserDefaults.standard.object(forKey: "mac.closeToTray") as? Bool ?? true)
     }

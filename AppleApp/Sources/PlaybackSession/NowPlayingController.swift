@@ -212,15 +212,13 @@ final class NowPlayingController {
             MPMediaItemPropertyTitle: title,
             MPMediaItemPropertyArtist: artist,
             MPMediaItemPropertyPlaybackDuration: duration,
-            MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? Double(PlatformSettings.shared.getFloat(key: "playback_speed", default: 1)) : 0.0,
-            MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue,
         ]
         if let explicit = self.isExplicit { info[MPMediaItemPropertyIsExplicit] = NSNumber(value: explicit) }
-        if let position {
-            info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = position
-        } else if let old = MPNowPlayingInfoCenter.default().nowPlayingInfo?[MPNowPlayingInfoPropertyElapsedPlaybackTime] {
-            info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = old
-        }
+        // Metadata never carries the clock: a given position re-anchors it, a
+        // new track without one starts at zero, and otherwise the running
+        // clock is projected to now. `publishLegacy` writes it.
+        let rate = isPlaying ? Double(PlatformSettings.shared.getFloat(key: "playback_speed", default: 1)) : 0.0
+        anchorTransport(position: position ?? (trackChanged ? 0 : nil), rate: rate)
         if lastRequestedURL != thumbnailUrl { lastRequestedURL = nil }
         if let item = artworkFromBytes(artworkData) {
             info[MPMediaItemPropertyArtwork] = item
@@ -229,7 +227,7 @@ final class NowPlayingController {
         } else if let artwork, artworkURL == thumbnailUrl {
             info[MPMediaItemPropertyArtwork] = artwork
         }
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+        publishLegacy(info)
 #if os(macOS)
         MPNowPlayingInfoCenter.default().playbackState = isPlaying ? .playing : .paused
 #endif
@@ -265,7 +263,10 @@ final class NowPlayingController {
         // iOS 27 surfaces see a single consistent snapshot.
         update(id: key, title: lastTitle, artist: lastArtist, duration: lastDuration,
                artworkData: lastArtworkData, thumbnailUrl: lastThumbnailUrl,
-               isPlaying: lastIsPlaying, position: lastPosition)
+               // No position: the clock keeps running from its own anchor
+               // (both surfaces). Replaying `lastPosition` — the playhead when
+               // the metadata was first given — rewound the system clock.
+               isPlaying: lastIsPlaying, position: nil)
     }
 
     private func prewarmLockScreenCanvas() {
@@ -348,7 +349,9 @@ final class NowPlayingController {
         commands.changePlaybackPositionCommand.isEnabled = canSeek
     }
 
-    func update(position: Double) {
+    /// The playhead. `force` publishes at once (an explicit seek); periodic
+    /// samples are throttled.
+    func update(position: Double, force: Bool = false) {
 #if os(iOS)
         if #available(iOS 27, *), let model = modern as? ModernNowPlaying {
             model.updatePosition(position)
@@ -356,47 +359,83 @@ final class NowPlayingController {
         }
 #endif
         let center = MPNowPlayingInfoCenter.default()
-        var info = center.nowPlayingInfo ?? [:]
-        let now = ProcessInfo.processInfo.systemUptime
-        let rate = (info[MPNowPlayingInfoPropertyPlaybackRate] as? NSNumber)?.doubleValue ?? 0
+        let info = center.nowPlayingInfo ?? [:]
+        let rate = transport?.rate
+            ?? (info[MPNowPlayingInfoPropertyPlaybackRate] as? NSNumber)?.doubleValue ?? 0
+        anchorTransport(position: position, rate: rate)
         // The system runs the published clock forward at the published rate on
         // its own. This is called on every 0.25 s position tick, and each
         // write ships the whole dictionary, artwork included, to mediaremoted —
-        // so it is written only when the clock the system shows has drifted,
-        // and at least every few seconds. A value or rate written by anyone
-        // else since (a seek, a rate change, a new track) forces the write.
-        if let last = lastElapsedPush,
+        // so a periodic sample is written only when the clock the system shows
+        // has drifted, and at least every few seconds. Every publication
+        // resets the baseline (`publishLegacy`); a value or rate written by
+        // anyone else since forces the write.
+        let now = ProcessInfo.processInfo.systemUptime
+        if !force, let last = lastElapsedPush,
            let published = (info[MPNowPlayingInfoPropertyElapsedPlaybackTime] as? NSNumber)?.doubleValue,
            published == last.position, rate == last.rate, now - last.at < Self.elapsedRefreshInterval,
            abs(last.position + (now - last.at) * rate - position) < Self.elapsedDriftTolerance {
             return
         }
-        info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = position
-        info[MPNowPlayingInfoPropertyMediaType] = MPNowPlayingInfoMediaType.audio.rawValue
-        center.nowPlayingInfo = info
-        lastElapsedPush = (position, now, rate)
+        publishLegacy(info)
     }
 
-    /// The last elapsed time `update(position:)` published, with when and at
-    /// which rate, so a tick that matches the system's own projection is skipped.
+    /// The legacy surface's transport, kept apart from its metadata: the
+    /// playhead the app last reported (nil when none is known), when, and at
+    /// which rate. Any publication — metadata, artwork, rate, seek or tick —
+    /// writes the elapsed time projected from it, never a value copied out of
+    /// an older dictionary.
+    private var transport: (position: Double?, at: TimeInterval, rate: Double)?
+    /// The elapsed time last published, with when and at which rate, so a
+    /// periodic sample that matches the system's own projection is skipped.
     private var lastElapsedPush: (position: Double, at: TimeInterval, rate: Double)?
     private static let elapsedDriftTolerance = 0.3
     private static let elapsedRefreshInterval: TimeInterval = 5
 
+    private func projectedElapsed(at now: TimeInterval) -> Double? {
+        guard let transport, let position = transport.position else { return nil }
+        var elapsed = position + max(0, now - transport.at) * transport.rate
+        if lastDuration > 0 { elapsed = min(elapsed, lastDuration) }
+        return max(0, elapsed)
+    }
+
+    /// Re-anchors the clock: at `position` when given, otherwise where the
+    /// running clock has reached, then at `rate` from now.
+    private func anchorTransport(position: Double?, rate: Double) {
+        let now = ProcessInfo.processInfo.systemUptime
+        let validRate = rate.isFinite ? max(0, rate) : 0
+        transport = (position ?? projectedElapsed(at: now), now, validRate)
+    }
+
+    /// The one writer of `MPNowPlayingInfoCenter.nowPlayingInfo` while it
+    /// holds content: stamps the fresh clock onto `info` and resets the
+    /// periodic throttle's baseline to what was published.
+    private func publishLegacy(_ info: [String: Any]) {
+        var info = info
+        let now = ProcessInfo.processInfo.systemUptime
+        info[MPNowPlayingInfoPropertyMediaType] = MPNowPlayingInfoMediaType.audio.rawValue
+        if let transport { info[MPNowPlayingInfoPropertyPlaybackRate] = transport.rate }
+        if let elapsed = projectedElapsed(at: now), let transport {
+            info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = elapsed
+            lastElapsedPush = (elapsed, now, transport.rate)
+        } else {
+            info.removeValue(forKey: MPNowPlayingInfoPropertyElapsedPlaybackTime)
+            lastElapsedPush = nil
+        }
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+    }
+
     func updateRate(_ rate: Double, position: Double? = nil) {
+        // A later metadata republish must carry the current transport state.
+        lastIsPlaying = rate > 0
 #if os(iOS)
         if #available(iOS 27, *), let model = modern as? ModernNowPlaying {
             model.updateRate(rate, position: position)
             return
         }
 #endif
-        var info = MPNowPlayingInfoCenter.default().nowPlayingInfo ?? [:]
-        info[MPNowPlayingInfoPropertyPlaybackRate] = rate
-        if let position {
-            info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = position
-        }
-        info[MPNowPlayingInfoPropertyMediaType] = MPNowPlayingInfoMediaType.audio.rawValue
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+        anchorTransport(position: position, rate: rate)
+        publishLegacy(MPNowPlayingInfoCenter.default().nowPlayingInfo ?? [:])
 #if os(macOS)
         MPNowPlayingInfoCenter.default().playbackState = rate > 0 ? .playing : .paused
 #endif
@@ -457,6 +496,8 @@ final class NowPlayingController {
         canvasPrewarmTask = nil
         metadataKey = nil
         hasPublishedMetadata = false
+        transport = nil
+        lastElapsedPush = nil
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
 #if os(macOS)
         MPNowPlayingInfoCenter.default().playbackState = .stopped
@@ -507,7 +548,9 @@ final class NowPlayingController {
                 if let isExplicit = self.isExplicit {
                     info[MPMediaItemPropertyIsExplicit] = NSNumber(value: isExplicit)
                 }
-                MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+                // Fresh clock with the artwork: the dictionary read above holds
+                // the elapsed time of the last publication, seconds old.
+                self.publishLegacy(info)
             }
         }
     }
