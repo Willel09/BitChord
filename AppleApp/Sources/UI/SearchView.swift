@@ -146,52 +146,7 @@ struct ToolbarSearchSourceSwitcher: View {
     }
 }
 
-#if os(macOS)
-/// The Mac titlebar's search field, placed as a first-class `ToolbarItem` so
-/// SwiftUI owns the exact trailing order: search pill, YouTube/Addons switcher,
-/// account and Downloads.
-///
-/// Relying on `.searchable(placement: .toolbar)` puts the field in a separate
-/// `com.apple.SwiftUI.search` toolbar slot at the far right after every
-/// `primaryAction` item, and mutating `NSToolbar` behind SwiftUI's back to
-/// reorder it caused SwiftUI to reconcile the toolbar on every view update and
-/// flicker the controls.
-private struct MacToolbarSearchField: View {
-    @Binding var text: String
-    var focused: FocusState<Bool>.Binding
-    var onSubmit: () -> Void
-
-    var body: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(.secondary)
-            TextField("Search", text: $text)
-                .textFieldStyle(.plain)
-                .font(.system(size: 13))
-                .focused(focused)
-                .onSubmit(onSubmit)
-            if !text.isEmpty {
-                Button {
-                    text = ""
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Clear search")
-            }
-        }
-        .padding(.horizontal, 10)
-        .frame(width: 240, height: 28)
-        .contentShape(.rect)
-        .onTapGesture {
-            focused.wrappedValue = true
-        }
-    }
-}
-#else
+#if os(iOS)
 /// The iPad top bar's search control, placed as a first-class `ToolbarItem`
 /// just ahead of the YouTube / Library / Addons switcher.
 ///
@@ -326,6 +281,9 @@ struct SearchView: View {
     /// Settings is a scene on the Mac, not an in-app cover.
     @Environment(\.openSettings) private var openSettings
     @Environment(\.openWindow) private var openWindow
+    #if os(macOS)
+    @Environment(\.macMainWindow) private var macMainWindow
+    #endif
     #endif
     @State private var query = ""
     private let initialQuery: String?
@@ -595,6 +553,15 @@ struct SearchView: View {
                     focusTheField()
                     appModel.focusSearch = false
                 }
+                #if os(macOS)
+                // The top bar's prompt and ⌘F ask for the field before this
+                // page exists; the request is waiting when it appears.
+                .onAppear {
+                    guard appModel.focusSearch else { return }
+                    focusTheField()
+                    appModel.focusSearch = false
+                }
+                #endif
                 .onChange(of: appModel.pendingSearchQuery) { _, pending in
                     guard let pending, !pending.isEmpty else { return }
                     query = pending
@@ -653,6 +620,10 @@ struct SearchView: View {
         Task { @MainActor in
             #if os(iOS)
             isSearchPresented = true
+            #else
+            // The field is the top bar's, built on the update after this
+            // page arrives or a pushed page pops; give it that update.
+            try? await Task.sleep(for: .milliseconds(80))
             #endif
             searchFieldFocused = true
         }
@@ -773,21 +744,35 @@ struct SearchView: View {
                     .help("Open these search results in a new window")
                 }
             }
-            // Music's titlebar order: search pill first, then the YouTube/Addons
-            // tab switcher, and lastly the window's Profile and Downloads buttons.
-            ToolbarItem(id: MacToolbarItemID.searchField, placement: .primaryAction) {
-                MacToolbarSearchField(text: $query, focused: $searchFieldFocused) {
-                    Task {
-                        await performSearch()
-                        searchFieldFocused = false
-                    }
-                }
-            }
-            ToolbarItem(id: MacToolbarItemID.searchSource, placement: .primaryAction) {
-                ToolbarSearchSourceSwitcher(selection: $searchSource)
+            // The streaming app's top bar, centred in the titlebar: Home and
+            // Radio, then this page's live field in the search capsule, with
+            // the YouTube / Library / Addons source as a menu inside it and
+            // Explore's browse button at its end. Other pages show the same
+            // bar with a prompt that comes here (RootView's `macTopBar`).
+            if #available(macOS 26.0, *) {
+                ToolbarItem(id: MacToolbarItemID.searchField, placement: .principal) { macTopBar }
+                    .sharedBackgroundVisibility(.hidden)
+            } else {
+                ToolbarItem(id: MacToolbarItemID.searchField, placement: .principal) { macTopBar }
             }
             if hostsWindowControls {
                 MacWindowControls()
+            }
+        }
+    }
+
+    private var macTopBar: some View {
+        MacTopBar(
+            current: .search,
+            showsDestinations: macMainWindow,
+            isSearchFocused: searchFieldFocused,
+            onActivate: { searchFieldFocused = true }
+        ) {
+            MacTopBarSearchField(text: $query, focused: $searchFieldFocused, source: $searchSource) {
+                Task {
+                    await performSearch()
+                    searchFieldFocused = false
+                }
             }
         }
     }
