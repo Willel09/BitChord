@@ -308,14 +308,16 @@ final class ListeningStore {
         let wait = max(0, persistInterval - Date().timeIntervalSince(lastPersistAt))
         let start: () -> Void = { [weak self] in
             guard let self else { return }
+            // A flush in the meantime already wrote everything recorded so far.
+            guard self.persistDirty else {
+                self.persistRunning = false
+                return
+            }
             self.persistDirty = false
             let snapshot = (month: self.open.snapshot(), bucket: self.bucket)
             self.persistQueue.async { [weak self] in
                 guard let self else { return }
-                self.writeMonth(snapshot.month)
-                if let data = try? JSONEncoder().encode(snapshot.bucket) {
-                    UserDefaults.standard.set(data, forKey: self.v1Key)
-                }
+                self.write(snapshot)
                 DispatchQueue.main.async {
                     self.lastPersistAt = Date()
                     self.persistRunning = false
@@ -328,6 +330,32 @@ final class ListeningStore {
             DispatchQueue.main.asyncAfter(deadline: .now() + wait, execute: start)
         } else {
             start()
+        }
+    }
+
+    /// Writes the newest state now, without waiting out the write interval —
+    /// for the app going to the background or quitting, when a write still
+    /// waiting on its interval might never run. Serialized behind any write
+    /// already running (the queue is serial), so an older snapshot cannot land
+    /// after this one. `waitUntilWritten` blocks until it is on disk (quit);
+    /// otherwise `completion` runs on the main queue once it is.
+    func flushNow(waitUntilWritten: Bool = false, completion: (() -> Void)? = nil) {
+        #if DEBUG
+        if Self.persistenceDisabled { completion?(); return }
+        #endif
+        persistDirty = false
+        let snapshot = (month: open.snapshot(), bucket: bucket)
+        let work = { [self] in
+            write(snapshot)
+            if let completion { DispatchQueue.main.async(execute: completion) }
+        }
+        if waitUntilWritten { persistQueue.sync(execute: work) } else { persistQueue.async(execute: work) }
+    }
+
+    private func write(_ snapshot: (month: StoredBucket, bucket: Bucket)) {
+        writeMonth(snapshot.month)
+        if let data = try? JSONEncoder().encode(snapshot.bucket) {
+            UserDefaults.standard.set(data, forKey: v1Key)
         }
     }
 

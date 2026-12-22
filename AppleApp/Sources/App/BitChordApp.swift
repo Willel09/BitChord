@@ -223,6 +223,21 @@ struct BitChordApp: App {
                         // and serves Automix from its disk cache instead.
                         MusicUnderstandingAnalyzer.noteBackground()
                         controller.persistSession()
+                        // Listening history is written on an interval while
+                        // playing; land the newest now, before a suspended or
+                        // killed app loses what is still waiting on it.
+                        #if os(iOS)
+                        var flushTask = UIBackgroundTaskIdentifier.invalid
+                        let endFlush = {
+                            guard flushTask != .invalid else { return }
+                            UIApplication.shared.endBackgroundTask(flushTask)
+                            flushTask = .invalid
+                        }
+                        flushTask = UIApplication.shared.beginBackgroundTask(withName: "Listening history", expirationHandler: endFlush)
+                        ListeningStore.shared.flushNow(completion: endFlush)
+                        #else
+                        ListeningStore.shared.flushNow()
+                        #endif
                         // Keep the offer current as the app goes away. The
                         // playhead is written at save time, so this is about the
                         // track and the paused/running state.

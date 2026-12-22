@@ -352,8 +352,14 @@ final class ConnectManager {
         newLink.onMessage = { [weak self] message in
             Task { @MainActor in self?.handle(message: message) }
         }
-        newLink.onClosed = { [weak self] reason in
-            Task { @MainActor in self?.didDisconnect(reason: reason) }
+        // Only the active link may tear the session down: a replaced link's
+        // close lands on the main actor after its successor is installed, and
+        // used to clear the successor and stop its state timer.
+        newLink.onClosed = { [weak self, weak newLink] reason in
+            Task { @MainActor in
+                guard let self, let closing = newLink, closing === self.link else { return }
+                self.didDisconnect(reason: reason)
+            }
         }
         newLink.startReading()
         newLink.send(ConnectDeviceInfo(name: ConnectIdentity.name))
