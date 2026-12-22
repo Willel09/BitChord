@@ -48,41 +48,58 @@ struct MacWindowControls: ToolbarContent {
     }
 }
 
-/// The floating pill under a page in the browse stack. Each page carries it,
-/// the root and every pushed one: an inset on the stack itself reaches only
-/// its root page.
+/// The full-width now-playing bar along the bottom of the main window, on the
+/// black canvas under the panels — the desktop streaming layout. It is laid
+/// out below the whole split view rather than inset into each page, so the
+/// root page and every pushed one share the one bar, and it spans the
+/// library panel as well as the content.
+///
+/// The bar itself is `PlaybackPill`; this only decides where it goes.
 struct MacPillInset: ViewModifier {
+    /// The full player owns the window while it is up: the bar steps out of
+    /// the way (kept mounted, as the pages under the player are).
+    var isPlayerPresented = false
     @State private var windowWidth: CGFloat = 0
 
+    /// The bar's band: 72 pt of controls with an 8 pt canvas gutter above and
+    /// below. `ToastHost` keeps its banners clear of this band.
+    static let barHeight: CGFloat = DS.Metrics.nowPlayingBarHeight
+    static let gutter: CGFloat = DS.Metrics.panelGap
+
     func body(content: Content) -> some View {
-        GeometryReader { proxy in
-            // Only a window that is actually narrow gets the icon bar over the
-            // pill. Keying it off a collapsed sidebar too put an iPhone-style
-            // tab bar on top of the pill in a full-width window, and the
-            // window's width reads 0 until AppKit reports it, which flashed
-            // the bar on every page's first frame. A collapsed sidebar is one
-            // click on the toolbar's sidebar button away.
-            let compact = windowWidth > 0 && windowWidth < 900
-            content.safeAreaInset(edge: .bottom, spacing: 0) {
-                VStack(spacing: compact ? 8 : 0) {
-                    if compact {
-                        MacCompactNavigationBar()
-                    }
-                    PlaybackPill()
-                        .frame(maxWidth: compact ? 620 : 940)
-                        .padding(.horizontal, 18)
-                        .padding(.bottom, 12)
-                        .frame(maxWidth: .infinity)
+        // Only a window that is actually narrow gets the icon bar over the
+        // bar. Keying it off a collapsed sidebar too put an iPhone-style tab
+        // bar above the player in a full-width window, and the window's
+        // width reads 0 until AppKit reports it, which flashed the icon bar
+        // on the first frame. A collapsed sidebar is one click on the
+        // toolbar's sidebar button away.
+        let compact = windowWidth > 0 && windowWidth < 900
+        VStack(spacing: 0) {
+            content
+            VStack(spacing: Self.gutter) {
+                if compact {
+                    MacCompactNavigationBar()
                 }
-                .frame(height: compact ? 112 : 88, alignment: .bottom)
+                PlaybackPill()
+                    .frame(maxWidth: .infinity, minHeight: Self.barHeight)
             }
-            .background(WindowWidthReader { windowWidth = $0 }.frame(width: 0, height: 0))
+            .padding(.horizontal, Self.gutter)
+            .padding(.vertical, Self.gutter)
+            .frame(maxWidth: .infinity)
+            .background(DS.Palette.canvas)
+            .opacity(isPlayerPresented ? 0 : 1)
+            .allowsHitTesting(!isPlayerPresented)
+            .accessibilityHidden(isPlayerPresented)
+            .frame(height: isPlayerPresented ? 0 : nil, alignment: .top)
+            .clipped()
+            .focusSection()
         }
+        .background(WindowWidthReader { windowWidth = $0 }.frame(width: 0, height: 0))
     }
 }
 
 /// Sidebar destinations stay reachable after the split view becomes too narrow
-/// to show its leading column. The playback pill remains directly below them.
+/// to show its leading column. The now-playing bar remains directly below them.
 private struct MacCompactNavigationBar: View {
     @Environment(AppModel.self) private var appModel
     @SceneStorage("bitchord.selectedTab") private var selectedTab = AppModel.Tab.home.rawValue
@@ -102,26 +119,32 @@ private struct MacCompactNavigationBar: View {
                 Button {
                     appModel.requestedTab = tab
                 } label: {
+                    let isSelected = selectedTab == tab.rawValue
                     Label(title, systemImage: symbol)
                         .labelStyle(.iconOnly)
+                        .symbolVariant(isSelected ? .fill : .none)
+                        .font(.system(size: 15, weight: .semibold))
                         .frame(maxWidth: .infinity)
                         .frame(height: 34)
                         .contentShape(Capsule())
-                        .foregroundStyle(selectedTab == tab.rawValue ? Color.accentColor : Color.primary)
+                        .foregroundStyle(isSelected ? DS.Palette.accent : DS.Palette.textSubdued)
                         .background {
-                            if selectedTab == tab.rawValue { Capsule().fill(Color.accentColor.opacity(0.12)) }
+                            if isSelected { Capsule().fill(DS.Palette.highlight) }
                         }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(DSPressScale())
                 .help(title)
                 .accessibilityLabel(title)
+                .accessibilityAddTraits(selectedTab == tab.rawValue ? .isSelected : [])
             }
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 5)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 4)
         .frame(maxWidth: 325)
-        .background(.regularMaterial, in: Capsule())
-        .overlay(Capsule().strokeBorder(.primary.opacity(0.08), lineWidth: 1))
+        // Solid, not a material: it sits on the black canvas, and a solid
+        // fill needs no Reduce Transparency fallback.
+        .background(DS.Palette.elevated, in: Capsule())
+        .frame(maxWidth: .infinity)
     }
 }
 
@@ -195,13 +218,19 @@ private struct MacAccountToolbarButton: View {
                     Avatar(url: nil, name: name, side: 24, host: .macToolbar)
                         .clipShape(Circle())
                 } else {
-                    Image(systemName: "person.crop.circle")
+                    Image(systemName: "person.crop.circle.fill")
                         .font(.title3)
+                        .foregroundStyle(DS.Palette.textSubdued)
                 }
             }
             .frame(width: 28, height: 28)
             .contentShape(Circle())
+        } primaryAction: {
+            // One click opens the sheet, as the menu's only item does; the
+            // menu itself stays for a long press.
+            isPresented.wrappedValue = true
         }
+        .menuIndicator(.hidden)
         .help(auth.signedIn ? "Account and profiles" : "Sign in")
         .accessibilityLabel(auth.signedIn ? "Account and profiles" : "Sign in")
     }
@@ -404,14 +433,18 @@ struct MacInspectorPane: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background {
             // The panes are drawn for the player's dark backdrop and its white
-            // text. Fill the whole inspector and keep an opaque underlay: the
+            // text. Fill the whole panel and keep an opaque underlay: the
             // mesh's transparent pixels must never reveal the library below it.
+            // The queue sits on the plain dark panel, as the streaming apps'
+            // side panel does; lyrics keep the artwork-coloured wash.
             ZStack {
-                Color.black
-                MeshBackdrop(
-                    seed: controller.current?.id.hashValue ?? 0,
-                    artwork: controller.current?.artworkData
-                )
+                Color(hex: 0x121212)
+                if kind == .lyrics {
+                    MeshBackdrop(
+                        seed: controller.current?.id.hashValue ?? 0,
+                        artwork: controller.current?.artworkData
+                    )
+                }
             }
             .ignoresSafeArea()
         }

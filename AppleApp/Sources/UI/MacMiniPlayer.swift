@@ -22,24 +22,28 @@ struct MiniPlayerView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 4) {
                         Text(controller.current?.title ?? "Not Playing")
-                            .font(.headline)
+                            .scaledFont(size: 14, weight: .semibold)
+                            .foregroundStyle(DS.Palette.textPrimary)
                             .lineLimit(1)
                         if controller.current?.isExplicit == true {
-                            ExplicitMark(color: .secondary, size: 12)
+                            ExplicitMark(color: DS.Palette.textSubdued, size: 12)
                         }
                     }
                     Text(controller.current?.artist ?? "Pick something to play")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .scaledFont(size: 12)
+                        .foregroundStyle(DS.Palette.textSubdued)
                         .lineLimit(1)
                 }
                 Spacer(minLength: 0)
                 if controller.current != nil {
                     Button { controller.toggleLike() } label: {
                         Image(systemName: controller.isLiked ? "star.fill" : "star")
-                            .foregroundStyle(controller.isLiked ? Color.accentColor : .secondary)
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(controller.isLiked ? DS.Palette.accent : DS.Palette.textSubdued)
+                            .frame(width: 32, height: 32)
+                            .contentShape(.rect)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(DSPressScale())
                     .help(controller.isLiked ? "Remove from Liked" : "Like")
                     .accessibilityLabel(controller.isLiked ? "Remove from Liked" : "Like")
                 }
@@ -57,9 +61,9 @@ struct MiniPlayerView: View {
                         offsetMs: LyricsOffsetBridge.offsetMs()
                     ) {
                         Text(line)
-                            .font(.subheadline)
+                            .scaledFont(size: 12)
                             .italic()
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(DS.Palette.textSubdued)
                             .lineLimit(1)
                             .truncationMode(.tail)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -68,17 +72,16 @@ struct MiniPlayerView: View {
                 }
             }
             progress
-            HStack(spacing: 28) {
+            HStack(spacing: 24) {
                 transportButton("backward.fill", help: "Previous") { controller.previous() }
-                transportButton(controller.isPlaying || controller.isBuffering ? "pause.fill" : "play.fill",
-                                help: controller.isPlaying ? "Pause" : "Play", size: 24) {
-                    controller.togglePlayPause()
-                }
+                playPauseButton
                 transportButton("forward.fill", help: "Next") { controller.next() }
             }
             .frame(maxWidth: .infinity)
             if compact {
-                Divider()
+                Rectangle()
+                    .fill(DS.Palette.divider)
+                    .frame(height: 1)
                 HStack {
                     Button("Open BitChord") {
                         NSApp.activate()
@@ -88,34 +91,61 @@ struct MiniPlayerView: View {
                     Button("Mini Player") { openWindow(id: MiniPlayerWindow.id) }
                 }
                 .buttonStyle(.borderless)
-                .font(.callout)
+                .scaledFont(size: 13, weight: .semibold)
+                .foregroundStyle(DS.Palette.textSubdued)
                 Menu {
                     Toggle("Keep BitChord open when windows close", isOn: $closeToTray)
                 } label: {
                     Label("Window Behavior", systemImage: "macwindow")
                 }
                 .menuStyle(.borderlessButton)
+                .foregroundStyle(DS.Palette.textSubdued)
             }
         }
         .padding(16)
         .frame(width: compact ? 300 : 340)
+        // The streaming app's dark surface, whichever window hosts it.
+        .background(DS.Palette.surface.ignoresSafeArea())
+        .tint(DS.Palette.accent)
+    }
+
+    /// Play / pause as the now-playing bar draws it: a white disc with a black
+    /// glyph.
+    private var playPauseButton: some View {
+        let showsPause = controller.isPlaying || controller.isBuffering
+        return Button {
+            controller.togglePlayPause()
+        } label: {
+            Image(systemName: showsPause ? "pause.fill" : "play.fill")
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(DS.Palette.canvas)
+                .offset(x: showsPause ? 0 : 1)
+                .frame(width: 40, height: 40)
+                .background(Circle().fill(DS.Palette.textPrimary))
+                .contentShape(Circle())
+        }
+        .buttonStyle(DSPressScale())
+        .disabled(controller.current == nil && controller.queue.isEmpty)
+        .help(controller.isPlaying ? "Pause" : "Play")
+        .accessibilityLabel(controller.isPlaying ? "Pause" : "Play")
     }
 
     private var artwork: some View {
         Group {
             if controller.current != nil {
-                VideoSurface(cornerRadius: 8) {
+                VideoSurface(cornerRadius: DS.Metrics.artRadius) {
                     ArtworkView(entry: controller.current, side: 56)
                 }
                 .id(controller.current?.id)
             } else {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(.quaternary)
-                    .overlay { Image(systemName: "music.note").foregroundStyle(.secondary) }
+                RoundedRectangle(cornerRadius: DS.Metrics.artRadius, style: .continuous)
+                    .fill(DS.Palette.highlight)
+                    .overlay { Image(systemName: "music.note").foregroundStyle(DS.Palette.textSubdued) }
             }
         }
         .frame(width: 56, height: 56)
-        .clipShape(.rect(cornerRadius: 8, style: .continuous))
+        .clipShape(.rect(cornerRadius: DS.Metrics.artRadius, style: .continuous))
+        .shadow(color: .black.opacity(0.35), radius: 6, y: 3)
         .onTapGesture {
             guard controller.current != nil else { return }
             NSApp.activate()
@@ -135,14 +165,16 @@ struct MiniPlayerView: View {
                     in: 0...max(duration, 1)
                 )
                 .controlSize(.mini)
+                .tint(DS.Palette.accent)
                 .disabled(duration <= 0)
+                .accessibilityLabel("Playback position")
                 HStack {
                     Text(Self.clock(controller.position))
                     Spacer()
                     Text("-" + Self.clock(max(0, duration - controller.position)))
                 }
                 .font(.caption2.monospacedDigit())
-                .foregroundStyle(.secondary)
+                .foregroundStyle(DS.Palette.textSubdued)
             }
         }
     }
@@ -151,12 +183,14 @@ struct MiniPlayerView: View {
         Button(action: action) {
             Image(systemName: symbol)
                 .scaledFont(size: size, weight: .semibold)
-                .frame(width: 36, height: 30)
+                .foregroundStyle(DS.Palette.textSubdued)
+                .frame(width: 36, height: 32)
                 .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(DSPressScale())
         .disabled(controller.current == nil && controller.queue.isEmpty)
         .help(help)
+        .accessibilityLabel(help)
     }
 
     private static func clock(_ seconds: Double) -> String {

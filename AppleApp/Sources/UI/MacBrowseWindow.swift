@@ -13,6 +13,8 @@ enum MacBrowseWindow {
     static let sceneID = "mac-browse-window"
 }
 
+/// A second window in the main window's look: one rounded page panel on the
+/// black canvas, under a dark titlebar.
 struct MacBrowseWindowView: View {
     let route: MacBrowseWindowRoute?
 
@@ -22,6 +24,13 @@ struct MacBrowseWindowView: View {
                 .navigationDestination(for: PushRoute.self) { $0.make() }
         }
         .environment(\.inBrowseStack, true)
+        .dsPanel()
+        .padding([.horizontal, .bottom], DS.Metrics.panelGap)
+        .padding(.top, DS.Metrics.panelGap)
+        .background(DS.Palette.canvas.ignoresSafeArea())
+        .containerBackground(DS.Palette.canvas, for: .window)
+        .toolbarBackground(DS.Palette.canvas, for: .windowToolbar)
+        .toolbarBackgroundVisibility(.visible, for: .windowToolbar)
         .frame(minWidth: 700, minHeight: 560)
     }
 
@@ -36,6 +45,7 @@ struct MacBrowseWindowView: View {
             LibraryGridView(title: title, items: items)
         case nil:
             ContentUnavailableView("Nothing to Show", systemImage: "macwindow")
+                .foregroundStyle(DS.Palette.textSubdued)
         }
     }
 }
