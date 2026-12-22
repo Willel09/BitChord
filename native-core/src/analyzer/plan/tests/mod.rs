@@ -11,16 +11,15 @@ use super::edges::{
     section_fade_cap, tempo_summary, transparent_playback_rate,
 };
 use super::key::{camelot, harmonically_compatible, key_distance, keys_clash, trusted_key};
-use super::mix_out::{
-    bass_swap_fraction_for, fade_out_span, resolve_mix_out_anchor,
-    resolve_mix_out_anchor_keeping_fade,
-};
+use super::edges::{arrival_satisfied, arrival_window};
+use super::mix_out::{bass_swap_fraction_for, fade_out_span, resolve_mix_out_anchor};
 use super::technique::{
     clean_crossfade, note_technique, recent_techniques, EFFECT_INTRO_BEATS,
     EFFECT_INTRO_KEY_CLASH_DB, EFFECT_INTRO_MIN_SECONDS,
 };
 use super::vocal_overlap::{is_vocal_clash, vocal_activity_between};
 use super::wsola::phrase_switch;
+use super::{plan_analyzed, PairRequest};
 use super::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;

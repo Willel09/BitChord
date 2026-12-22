@@ -154,9 +154,11 @@ fn a_long_fade_out_is_mixed_out_of_while_still_audible() {
 }
 
 #[test]
-fn an_album_join_and_spoken_material_keep_the_records_own_fade() {
-    let out = radio_fade_out();
-    let (anchor, _) = resolve_mix_out_anchor_keeping_fade(&out);
+fn the_keep_fade_policy_removes_the_fade_out_anchor() {
+    let mut out = radio_fade_out();
+    out.keep_fade = true;
+    assert!(fade_out_span(&out).is_none());
+    let (anchor, _) = resolve_mix_out_anchor(&out);
     assert!((anchor - 204.0).abs() < 1e-9, "anchor {anchor}");
 }
 
@@ -229,4 +231,114 @@ fn a_breakdown_that_comes_back_is_not_a_fade_out() {
         }
     });
     assert!(fade_out_span(&out).is_none());
+}
+
+#[test]
+fn a_stepped_outro_is_not_a_fade_out() {
+    // Full, then a sustained half level, then a quarter level eight seconds
+    // later: two arrangement steps, flat between them.
+    let mut out = matched(0.0, 210.0);
+    out.content_end = 205.0;
+    with_ending(&mut out, 210.0, 180.0, |t| {
+        if t < 188.0 {
+            0.4
+        } else if t <= 205.0 {
+            0.2
+        } else {
+            0.0
+        }
+    });
+    assert!(fade_out_span(&out).is_none());
+}
+
+#[test]
+fn short_material_gets_no_early_fade_anchor_and_no_negative_start() {
+    // A 40 s clip that fades over its last 24 s.
+    let mut out = matched(0.0, 40.0);
+    out.content_end = 38.0;
+    with_ending(&mut out, 40.0, 14.0, |t| {
+        if t > 38.0 {
+            0.0
+        } else {
+            0.8 * 10f64.powf(-(t - 14.0) / 20.0)
+        }
+    });
+    assert!(fade_out_span(&out).is_none());
+    let inc = matched(0.0, 200.0);
+    let plan = plan_from(&out, &inc, 12.0, false);
+    assert_eq!(plan.style, TransitionStyle::EqualPower);
+    assert!(plan.transition_end_seconds - plan.fade_seconds >= 0.0);
+
+    // A six-second sting: the fade fits inside it, and inside the incoming.
+    let mut sting = matched(0.0, 6.0);
+    sting.content_end = 6.0;
+    let mut blip = matched(0.0, 5.0);
+    blip.content_end = 5.0;
+    let plan = plan_from(&sting, &blip, 12.0, false);
+    assert!(plan.transition_end_seconds - plan.fade_seconds >= 0.0, "{plan:?}");
+    assert!(plan.fade_seconds <= 5.0 + 1e-9, "fade {}", plan.fade_seconds);
+}
+
+fn album_request() -> super::PairRequest<'static> {
+    super::PairRequest {
+        blocked: false,
+        album_sequential: true,
+        fade: 8.0,
+        outgoing_duration: 210.0,
+        allow_effects: true,
+        phrase_bars: 0,
+        loopmix_enabled: false,
+        tier_label: "test",
+    }
+}
+
+fn flat_incoming() -> Analysis {
+    let mut inc = matched(0.0, 200.0);
+    with_ending(&mut inc, 200.0, 1e9, |_| 0.8);
+    inc
+}
+
+#[test]
+fn an_album_in_order_keeps_its_fade_out_as_a_gapless_join() {
+    let out = radio_fade_out();
+    let inc = flat_incoming();
+    let plan = super::plan_analyzed(&out, || Arc::new(inc.clone()), &album_request());
+    assert_eq!(plan.style, TransitionStyle::Gapless);
+}
+
+#[test]
+fn an_album_outro_near_the_end_is_not_an_interior_cliff() {
+    let mut out = radio_fade_out();
+    out.mix_out_candidates.push(audio_analysis::MixCuePoint {
+        time: 198.0,
+        score: 0.9,
+        kind: "outro_start".into(),
+    });
+    let inc = flat_incoming();
+    let plan = super::plan_analyzed(&out, || Arc::new(inc.clone()), &album_request());
+    assert_eq!(plan.style, TransitionStyle::Gapless);
+}
+
+#[test]
+fn an_album_cliff_is_mixed_out_of_and_the_fade_stays_excluded_downstream() {
+    // A weak cliff at 196 s that, outside album policy, loses to the fade-out
+    // anchor (~190.5 s). On an album the gapless check accepts the cliff, and
+    // every later anchor resolution must agree — not pick the fade back up.
+    let mut out = radio_fade_out();
+    out.mix_out_candidates.push(audio_analysis::MixCuePoint {
+        time: 196.0,
+        score: 0.85,
+        kind: "energy_cliff".into(),
+    });
+    let (fade_anchor, _) = resolve_mix_out_anchor(&out);
+    assert!(fade_anchor < 193.0, "outside album policy the fade wins: {fade_anchor}");
+
+    let inc = flat_incoming();
+    let plan = super::plan_analyzed(&out, || Arc::new(inc.clone()), &album_request());
+    assert_ne!(plan.style, TransitionStyle::Gapless);
+    assert!(
+        plan.transition_end_seconds >= 196.0 - 0.05,
+        "end {} fell back onto the fade anchor {fade_anchor}",
+        plan.transition_end_seconds
+    );
 }

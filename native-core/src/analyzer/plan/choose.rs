@@ -431,6 +431,10 @@ pub(super) fn plan_from_with_phrase_bars(
     if too_short {
         let mut plan = plain_fallback(fade, outgoing);
         plan.cue_seconds = entry;
+        // Nor may it outlast what the incoming has to play.
+        if incoming.duration > entry {
+            plan.fade_seconds = plan.fade_seconds.min(incoming.duration - entry);
+        }
         plan.reason = "fade: a track is too short for a technique".into();
         return plan;
     }
