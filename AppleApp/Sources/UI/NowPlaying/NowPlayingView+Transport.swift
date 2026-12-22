@@ -60,6 +60,8 @@ extension NowPlayingView {
                 } else if showsStatus, showsPlaybackStatusLine, let badge = qualityBadge {
                     Button { showPipeline = true } label: {
                         QualityCaption(badge: badge, reducedMotion: motionReduced)
+                            .frame(minHeight: PlayerHit.minimum)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(badge.title)
@@ -145,7 +147,9 @@ extension NowPlayingView {
                         .onEnded { _ in volumeDragging = false }
                 )
             }
-            .frame(height: 14)
+            // The drag surface is a full hit target; the track itself stays
+            // a hairline centred in it.
+            .frame(height: PlayerHit.minimum)
             Image(systemName: "speaker.wave.3.fill")
                 .scaledFont(size: 12, weight: .semibold)
                 .foregroundStyle(.white.opacity(0.7))
@@ -169,13 +173,28 @@ extension NowPlayingView {
     /// disappears into a bright wash. Shuffle and repeat are the same switches
     /// the queue-modes row carries; they turn green with a dot when on.
     var playerTransport: some View {
-        HStack(spacing: 0) {
+        // The full-size row needs about 316pt. Where that is not available
+        // (a compact landscape column) the compact row takes over: smaller
+        // glyphs and disc, tighter spacing, every target still ≥ 44pt.
+        ViewThatFits(in: .horizontal) {
+            playerTransport(compact: false)
+            playerTransport(compact: true)
+        }
+    }
+
+    func playerTransport(compact: Bool) -> some View {
+        let skipGlyph: CGFloat = compact ? 24 : 30
+        let skipFrame: CGFloat = compact ? 44 : 52
+        let disc: CGFloat = compact ? 52 : 66
+        let discFrame: CGFloat = compact ? 52 : 72
+        let gap: CGFloat = compact ? 0 : 4
+        return HStack(spacing: 0) {
             Button {
                 Haptics.play(controller.shuffleEnabled ? .toggleOff : .toggleOn)
                 controller.toggleShuffle()
             } label: {
                 PlayerToggleGlyph(active: controller.shuffleEnabled, rest: DS.Palette.textPrimary) {
-                    Image(systemName: "shuffle").scaledFont(size: 21, weight: .semibold)
+                    Image(systemName: "shuffle").scaledFont(size: compact ? 19 : 21, weight: .semibold)
                 }
             }
             .buttonStyle(DSPressScale())
@@ -183,15 +202,15 @@ extension NowPlayingView {
             .accessibilityLabel(controller.shuffleEnabled ? "Shuffle on" : "Shuffle off")
             .accessibilityAddTraits(controller.shuffleEnabled ? .isSelected : [])
 
-            Spacer(minLength: 4)
+            Spacer(minLength: gap)
 
             Button {
                 Haptics.play(.skipPrevious)
                 controller.previous()
             } label: {
                 Image(systemName: "backward.end.fill")
-                    .scaledFont(size: 30, weight: .regular)
-                    .frame(width: 52, height: 52)
+                    .scaledFont(size: skipGlyph, weight: .regular)
+                    .frame(width: skipFrame, height: skipFrame)
                     .contentShape(Rectangle())
                     .playerGlyph()
             }
@@ -200,7 +219,7 @@ extension NowPlayingView {
             .help("Previous")
             .accessibilityLabel("Previous track")
 
-            Spacer(minLength: 4)
+            Spacer(minLength: gap)
 
             Button {
                 Haptics.play(controller.isPlaying ? .pause : .resume)
@@ -216,14 +235,14 @@ extension NowPlayingView {
                             .tint(.black)
                     } else {
                         Image(systemName: controller.isPlaying ? "pause.fill" : "play.fill")
-                            .font(.system(size: 28, weight: .bold))
+                            .font(.system(size: compact ? 22 : 28, weight: .bold))
                             .foregroundStyle(Color.black)
                             .offset(x: controller.isPlaying ? 0 : 2)
-                            .contentTransition(.symbolEffect(.replace))
+                            .contentTransition(motionReduced ? .identity : .symbolEffect(.replace))
                     }
                 }
-                .frame(width: 66, height: 66)
-                .frame(width: 72, height: 72)
+                .frame(width: disc, height: disc)
+                .frame(width: discFrame, height: discFrame)
                 .contentShape(Circle())
             }
             .buttonStyle(DSPressScale(scale: 0.94))
@@ -231,15 +250,15 @@ extension NowPlayingView {
             .help(controller.isPlaying ? "Pause" : "Play")
             .accessibilityLabel(controller.isBuffering ? "Buffering" : (controller.isPlaying ? "Pause" : "Play"))
 
-            Spacer(minLength: 4)
+            Spacer(minLength: gap)
 
             Button {
                 Haptics.play(.skipNext)
                 controller.next()
             } label: {
                 Image(systemName: "forward.end.fill")
-                    .scaledFont(size: 30, weight: .regular)
-                    .frame(width: 52, height: 52)
+                    .scaledFont(size: skipGlyph, weight: .regular)
+                    .frame(width: skipFrame, height: skipFrame)
                     .contentShape(Rectangle())
                     .playerGlyph()
             }
@@ -248,16 +267,16 @@ extension NowPlayingView {
             .help("Next")
             .accessibilityLabel("Next track")
 
-            Spacer(minLength: 4)
+            Spacer(minLength: gap)
 
             Button {
                 Haptics.play(.select)
-                withAnimation(.spring(response: 0.28, dampingFraction: 0.8)) { controller.cycleRepeat() }
+                withAnimation(motionReduced ? nil : .spring(response: 0.28, dampingFraction: 0.8)) { controller.cycleRepeat() }
             } label: {
                 PlayerToggleGlyph(active: controller.repeatMode != .off, rest: DS.Palette.textPrimary) {
                     Image(systemName: controller.repeatMode == .one ? "repeat.1" : "repeat")
-                        .scaledFont(size: 21, weight: .semibold)
-                        .contentTransition(.symbolEffect(.replace))
+                        .scaledFont(size: compact ? 19 : 21, weight: .semibold)
+                        .contentTransition(motionReduced ? .identity : .symbolEffect(.replace))
                 }
             }
             .buttonStyle(DSPressScale())
@@ -266,7 +285,7 @@ extension NowPlayingView {
             .accessibilityAddTraits(controller.repeatMode != .off ? .isSelected : [])
         }
         .foregroundStyle(DS.Palette.textPrimary)
-        .padding(.horizontal, 18)
+        .padding(.horizontal, compact ? 0 : 18)
         .frame(maxWidth: 460)
     }
 

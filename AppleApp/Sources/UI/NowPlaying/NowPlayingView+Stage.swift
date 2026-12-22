@@ -69,6 +69,14 @@ extension NowPlayingView {
             )
     }
 
+    /// The one hero predicate: the stage, the header placement and the
+    /// close-swipe zone all ask this, so they never disagree about whether
+    /// the full-bleed banner (still art, canvas or a music video in it) is up.
+    func usesHeroArtwork(width: CGFloat) -> Bool {
+        !isIPad && pane == .main &&
+            PlayerLayout.usesFullBleedArtwork(width: width, preferenceEnabled: fullBleedOn)
+    }
+
     var lyricsClock: LyricsClock {
         LyricsClock(playing: controller.isPlaying) { [controller] in controller.livePosition(at: $0) }
     }
@@ -147,9 +155,7 @@ extension NowPlayingView {
             )
             // Full Bleed remains a phone preference; the iPad keeps its
             // contained sleeve even when the preference is enabled.
-            let hero = !isIPad && !collapsed && PlayerLayout.usesFullBleedArtwork(
-                width: geo.size.width, preferenceEnabled: fullBleedOn
-            )
+            let hero = !collapsed && usesHeroArtwork(width: geo.size.width)
             // On iPad portrait, the panel takes the whole stage above the
             // pinned transport; it is part of the player page, not a nested sheet.
             VStack(spacing: 0) {
@@ -412,7 +418,7 @@ extension NowPlayingView {
                         volumeRow(hugsGlyphs: true)
                             .padding(.horizontal, actionGlyphInkInset(width: geometry.size.width))
                     }
-                    .frame(height: 16)
+                    .frame(height: PlayerHit.minimum)
                 } else {
                     deckVolumeRow
                         .padding(.horizontal, 24)

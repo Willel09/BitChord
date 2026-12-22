@@ -151,7 +151,9 @@ struct LyricsPane: View {
         let passed = row.id < focus.lead
         let alpha = passed
             ? (phoneColumn ? LyricStyle.passedAlphaPhone : LyricStyle.passedAlpha)
-            : (phoneColumn ? LyricStyle.upcomingAlphaPhone : LyricStyle.upcomingAlpha)
+            : (distance <= 1
+                ? LyricStyle.nextAlpha
+                : (phoneColumn ? LyricStyle.upcomingAlphaPhone : LyricStyle.upcomingAlpha))
         return LyricRowLook(
             alpha: alpha,
             blur: blur,
@@ -251,14 +253,10 @@ struct LyricsPane: View {
                         // Upstream's status row stays tappable when a track has
                         // no lyric: the sources that lost the race are still
                         // there, and "search again" can still answer.
-                        Button("Choose a Source…") { onChooseSource() }
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundStyle(DS.Palette.textPrimary)
-                            .padding(.horizontal, 18)
-                            .frame(minHeight: 36)
-                            .overlay(Capsule().strokeBorder(DS.Palette.textSubdued, lineWidth: 1))
-                            .contentShape(Capsule())
-                            .buttonStyle(DSPressScale())
+                        Button { onChooseSource() } label: {
+                            PlayerCapsuleLabel(title: "Choose a Source…")
+                        }
+                        .buttonStyle(DSPressScale())
                     }
                 }
             } else {
@@ -359,13 +357,10 @@ struct LyricsPane: View {
                                 .font(.subheadline.weight(.medium))
                                 .foregroundStyle(.white.opacity(0.72))
                             if let onChangeSource {
-                                Button("Change", action: onChangeSource)
-                                    .buttonStyle(.plain)
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(.white)
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 3)
-                                    .background(.white.opacity(0.14), in: Capsule())
+                                Button(action: onChangeSource) {
+                                    PlayerCapsuleLabel(title: "Change", kind: .tinted, size: 13)
+                                }
+                                .buttonStyle(DSPressScale())
                             }
                             Spacer(minLength: 0)
                         }
