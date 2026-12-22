@@ -38,6 +38,10 @@ struct ConnectDevicesSheet: View {
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(DS.Palette.elevated)
+            .listRowBackground(DS.Palette.highlight)
+            .tint(DS.Palette.accent)
             .formStyle(.grouped)
             .navigationTitle("Connect")
             #if os(macOS)
@@ -80,6 +84,7 @@ struct ConnectDevicesSheet: View {
                         .buttonStyle(.bordered)
                     Button("Accept") { manager.acceptPairing() }
                         .buttonStyle(.borderedProminent)
+                        .foregroundStyle(DS.Palette.onAccent)
                 } else {
                     Button("Cancel") { manager.cancelPairing() }
                         .buttonStyle(.bordered)
@@ -130,11 +135,13 @@ struct ConnectDevicesSheet: View {
                         manager.takeBackPlayback(controller: controller)
                     }
                     .buttonStyle(.borderedProminent)
+                    .foregroundStyle(DS.Palette.onAccent)
                 } else if controller.current != nil {
                     Button("Hand Off to \(device.name)") {
                         manager.handoffToConnectedDevice(controller: controller)
                     }
                     .buttonStyle(.borderedProminent)
+                    .foregroundStyle(DS.Palette.onAccent)
                 }
                 Button("Disconnect") { manager.disconnect() }
                     .buttonStyle(.bordered)

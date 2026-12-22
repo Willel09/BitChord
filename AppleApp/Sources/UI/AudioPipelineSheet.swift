@@ -920,6 +920,10 @@ struct OutputDeviceSheet: View {
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(DS.Palette.elevated)
+            .listRowBackground(DS.Palette.highlight)
+            .tint(DS.Palette.accent)
             .formStyle(.grouped)
             .navigationTitle("Audio Output")
             #if os(iOS)

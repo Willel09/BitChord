@@ -17,6 +17,10 @@ struct LyricsProviderSheet: View {
                     providerRow(source)
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(DS.Palette.elevated)
+            .listRowBackground(DS.Palette.highlight)
+            .tint(DS.Palette.accent)
             .navigationTitle("Lyrics source")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
@@ -35,6 +39,7 @@ struct LyricsProviderSheet: View {
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
+                .foregroundStyle(DS.Palette.onAccent)
                 .padding()
             }
         }

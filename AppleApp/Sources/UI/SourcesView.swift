@@ -132,6 +132,10 @@ struct SourcesView: View {
                 Text("App-wide HTTP proxy for module fetches, addon calls, streams, artwork, lyrics, WebDAV, party sync, and the native decoder. WebSockets and background downloads are not proxied. SOCKS5 is unavailable on Apple platforms.")
             }
         }
+        .scrollContentBackground(.hidden)
+        .background(DS.Palette.elevated)
+        .listRowBackground(DS.Palette.highlight)
+        .tint(DS.Palette.accent)
         .formStyle(.grouped)
         .tint(Color.accentColor)
         .navigationTitle("Sources")
@@ -265,6 +269,7 @@ struct SourcesView: View {
             } else {
                 Button("Set Up") { editingWebDav = true }
                     .buttonStyle(.borderedProminent)
+                    .foregroundStyle(DS.Palette.onAccent)
                     .buttonBorderShape(.capsule)
             }
         }

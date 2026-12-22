@@ -149,6 +149,10 @@ struct GlobalProxySheet: View {
                     Text("Scope")
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(DS.Palette.elevated)
+            .listRowBackground(DS.Palette.highlight)
+            .tint(DS.Palette.accent)
             .formStyle(.grouped)
             .navigationTitle("Global Proxy")
             #if os(iOS)

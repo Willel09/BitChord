@@ -97,6 +97,10 @@ struct ListenTogetherView: View {
             }
             serverSection
         }
+        .scrollContentBackground(.hidden)
+        .background(DS.Palette.elevated)
+        .listRowBackground(DS.Palette.highlight)
+        .tint(DS.Palette.accent)
         .formStyle(.grouped)
         .navigationTitle("Listen together")
         #if os(macOS)
@@ -717,6 +721,7 @@ private struct ListenTogetherLanding: View {
                     .frame(maxWidth: .infinity, minHeight: 30)
             }
             .buttonStyle(.borderedProminent)
+            .foregroundStyle(DS.Palette.onAccent)
             .controlSize(.large)
             .clipShape(Capsule())
             .disabled(!enabled)
