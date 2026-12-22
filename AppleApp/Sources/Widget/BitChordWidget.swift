@@ -32,19 +32,24 @@ struct MediaWidgetEntry: TimelineEntry {
 }
 
 struct MediaWidgetProvider: TimelineProvider {
-    func placeholder(in context: Context) -> MediaWidgetEntry { snapshot() }
+    func placeholder(in context: Context) -> MediaWidgetEntry { snapshot(family: context.family) }
 
     func getSnapshot(in context: Context, completion: @escaping (MediaWidgetEntry) -> Void) {
-        completion(snapshot())
+        completion(snapshot(family: context.family))
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<MediaWidgetEntry>) -> Void) {
         // Single entry: freshness is push-driven by WidgetStatePublisher's
         // reloadTimelines, never polled (spec §9).
-        completion(Timeline(entries: [snapshot()], policy: .never))
+        completion(Timeline(entries: [snapshot(family: context.family)], policy: .never))
     }
 
-    private func snapshot() -> MediaWidgetEntry {
+    private func snapshot(family: WidgetFamily) -> MediaWidgetEntry {
+        #if os(iOS)
+        let wantsArt = ![.accessoryCircular, .accessoryRectangular, .accessoryInline].contains(family)
+        #else
+        let wantsArt = true
+        #endif
         guard let defaults = groupDefaults, let title = defaults.string(forKey: "widget.title") else {
             return .empty
         }
@@ -55,7 +60,7 @@ struct MediaWidgetProvider: TimelineProvider {
             playing: defaults.bool(forKey: "widget.playing"),
             canNext: defaults.bool(forKey: "widget.canNext"),
             canPrevious: defaults.bool(forKey: "widget.canPrevious"),
-            artwork: defaults.string(forKey: "widget.artworkPath").flatMap { try? Data(contentsOf: URL(fileURLWithPath: $0)) },
+            artwork: !wantsArt ? nil : defaults.string(forKey: "widget.artworkPath").flatMap { try? Data(contentsOf: URL(fileURLWithPath: $0)) },
             hasSession: true
         )
     }
@@ -80,8 +85,15 @@ private func tintColor(_ data: Data?) -> Color {
         return true
     }
     guard ok else { return WP.page }
-    let k = 0.55
-    return Color(red: Double(px[0]) / 255 * k, green: Double(px[1]) / 255 * k, blue: Double(px[2]) / 255 * k)
+    var r = Double(px[0]) / 255 * 0.55, g = Double(px[1]) / 255 * 0.55, b = Double(px[2]) / 255 * 0.55
+    func lin(_ c: Double) -> Double { c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }
+    let lum = 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+    // White text needs >= 4.5:1 => luminance <= ~0.18; keep margin for the scrim-free gradient.
+    if lum > 0.12 {
+        let k = pow(0.12 / lum, 1 / 2.4)
+        r *= k; g *= k; b *= k
+    }
+    return Color(red: r, green: g, blue: b)
 }
 
 struct MediaWidgetView: View {
@@ -92,9 +104,9 @@ struct MediaWidgetView: View {
         Group {
             #if os(iOS)
             switch family {
-            case .accessoryCircular: accessoryCircular
-            case .accessoryRectangular: accessoryRectangular
-            case .accessoryInline: accessoryInline
+            case .accessoryCircular: accessoryCircular.containerBackground(for: .widget) { Color.clear }
+            case .accessoryRectangular: accessoryRectangular.containerBackground(for: .widget) { Color.clear }
+            case .accessoryInline: accessoryInline.containerBackground(for: .widget) { Color.clear }
             default: homeContent
             }
             #else
@@ -114,12 +126,17 @@ struct MediaWidgetView: View {
 
     #if os(iOS)
     private var accessoryCircular: some View {
-        ZStack {
-            AccessoryWidgetBackground()
-            Image(systemName: entry.playing ? "pause.fill" : "play.fill")
-                .font(.title3)
-                .widgetAccentable()
+        Button(intent: WidgetTransportIntent(command: "toggle")) {
+            ZStack {
+                AccessoryWidgetBackground()
+                Image(systemName: entry.playing ? "pause.fill" : "play.fill")
+                    .font(.title3)
+                    .widgetAccentable()
+            }
         }
+        .buttonStyle(.plain)
+        .accessibilityLabel(entry.playing ? "Pause" : "Play")
+        .accessibilityValue(entry.hasSession ? entry.title : "Nothing queued")
     }
 
     private var accessoryRectangular: some View {
@@ -206,18 +223,21 @@ struct MediaWidgetView: View {
             Button(intent: WidgetTransportIntent(command: "previous")) {
                 Image(systemName: "backward.fill").font(.title3)
             }
+            .accessibilityLabel("Previous track")
             .disabled(!entry.canPrevious)
             .opacity(entry.canPrevious ? 1 : 0.4)
             Button(intent: WidgetTransportIntent(command: "toggle")) {
-                Image(systemName: entry.playing ? "pause.fill" : "play.fill")
-                    .font(.system(size: size * 0.45, weight: .bold))
-                    .foregroundStyle(.black)
-                    .frame(width: size, height: size)
-                    .background(Circle().fill(.white))
+                Image(systemName: entry.playing ? "pause.circle.fill" : "play.circle.fill")
+                    .symbolRenderingMode(.palette)
+                    .foregroundStyle(.black, .white)
+                    .font(.system(size: size))
+                    .widgetAccentable()
             }
+            .accessibilityLabel(entry.playing ? "Pause" : "Play")
             Button(intent: WidgetTransportIntent(command: "next")) {
                 Image(systemName: "forward.fill").font(.title3)
             }
+            .accessibilityLabel("Next track")
             .disabled(!entry.canNext)
             .opacity(entry.canNext ? 1 : 0.4)
         }
@@ -289,22 +309,6 @@ struct BitChordWidgetBundle: WidgetBundle {
         #if os(iOS)
         BitChordPlayPauseControl()
         #endif
-    }
-}
-
-struct WidgetTransportIntent: AppIntent {
-    static var title: LocalizedStringResource = "BitChord Transport"
-    static var isDiscoverable = false
-
-    @Parameter(title: "Command")
-    var command: String
-
-    init() { command = "toggle" }
-    init(command: String) { self.command = command }
-
-    func perform() async throws -> some IntentResult {
-        UserDefaults(suiteName: "group.app.bitchord.BitChord")?.set(command, forKey: "widget.command")
-        return .result()
     }
 }
 

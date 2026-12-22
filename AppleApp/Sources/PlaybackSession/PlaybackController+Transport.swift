@@ -162,6 +162,7 @@ extension PlaybackController {
                         self.positionSampledAt = Date()
                         self.nowPlaying.updateRate(speed, position: self.position)
                         self.nowPlaying.playbackDidStart()
+                        self.widgetPublisher.publish(entry: self.current, isPlaying: true, canNext: self.canPlayNext, canPrevious: self.canPlayPrevious)
                         VideoPlayback.shared.transportClockChanged()
                     } catch {
                         self.nowPlaying.updateRate(0, position: self.position)
@@ -200,6 +201,7 @@ extension PlaybackController {
         dolbyRenderer?.pause()
         positionSampledAt = Date()
         state = .paused
+        widgetPublisher.publish(entry: current, isPlaying: false, canNext: canPlayNext, canPrevious: canPlayPrevious)
         VideoPlayback.shared.transportClockChanged()
         #if os(macOS)
         Task { await HeadphoneRouting.shared.releaseWhenIdle() }

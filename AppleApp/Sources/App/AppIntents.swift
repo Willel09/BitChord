@@ -43,7 +43,17 @@ final class AppServices {
     let appModel = AppModel()
     let auth = AuthController()
 
-    private init() {}
+    private init() {
+        let controller = self.controller
+        TransportIntentRouter.handler = { command in
+            switch command {
+            case "toggle": controller.togglePlayPause()
+            case "next": controller.next()
+            case "previous": controller.previous()
+            default: break
+            }
+        }
+    }
 
     /// Wait for the app to finish coming up before an intent touches the network
     /// or the engine.

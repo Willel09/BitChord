@@ -163,6 +163,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: app.bitchord.BitChord.widget
     sources:
       - Sources/Widget
+      - Sources/SharedIntents
     info:
       path: BitChordWidget-Info.plist
       properties:
