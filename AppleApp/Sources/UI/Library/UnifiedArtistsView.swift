@@ -116,6 +116,7 @@ struct UnifiedArtistsView: View {
                         .foregroundStyle(.primary)
                         .frame(width: 34, height: 34)
                         .toolbarChrome(in: Circle())
+                        .minimumHitTarget(44)
                 }
                 .buttonStyle(ProfileCircleButtonStyle())
                 .accessibilityLabel("Scan a folder")
@@ -251,8 +252,6 @@ struct UnifiedArtistsView: View {
 struct CircularArtistGridCard: View {
     let card: ShelfCard
     @Environment(PlaybackController.self) private var controller
-    @State private var hovering = false
-
     private var isCurrentTrack: Bool {
         guard let videoId = card.videoId, !videoId.isEmpty else { return false }
         return controller.current?.id == videoId
@@ -268,17 +267,6 @@ struct CircularArtistGridCard: View {
                         isCurrent: isCurrentTrack,
                         isPlaying: controller.isPlaying
                     ))
-                    .overlay(alignment: .bottomTrailing) {
-                        if hovering {
-                            Image(systemName: "play.fill")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(DS.Palette.onAccent)
-                                .padding(12)
-                                .background(DS.Palette.accent, in: Circle())
-                                .padding(8)
-                                .transition(.opacity)
-                        }
-                    }
                 Text(card.title)
                     .font(DS.Typeface.cardTitle)
                     .foregroundStyle(isCurrentTrack ? DS.Palette.accent : DS.Palette.textPrimary)
@@ -291,7 +279,6 @@ struct CircularArtistGridCard: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .contentShape(.rect)
-            .onHover { hovering = $0 }
             .modifier(MacCardHoverLift())
         }
         .shelfCardContextMenu(card)

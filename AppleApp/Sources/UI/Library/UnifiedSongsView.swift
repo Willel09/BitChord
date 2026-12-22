@@ -108,7 +108,7 @@ struct UnifiedSongsView: View {
                         if auth.signedIn {
                             VStack(alignment: .leading, spacing: 8) {
                                 Text("Your Songs")
-                                    .font(DS.Typeface.section)
+                                    .scaledFont(size: 22, weight: .bold)
                                     .foregroundStyle(DS.Palette.textPrimary)
                                     .padding(.horizontal, inset)
                                 if songsLoading {
@@ -148,7 +148,7 @@ struct UnifiedSongsView: View {
 
                         VStack(alignment: .leading, spacing: 8) {
                             Text("On This Device")
-                                .font(DS.Typeface.section)
+                                .scaledFont(size: 22, weight: .bold)
                                 .foregroundStyle(DS.Palette.textPrimary)
                                 .padding(.horizontal, inset)
                             if !local.scanned {
