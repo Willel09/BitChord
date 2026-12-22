@@ -55,7 +55,7 @@ struct ManageAccountsView: View {
                 }
             } header: {
                 Text("Saved Accounts")
-                    .font(.system(size: 15, weight: .bold))
+                    .scaledFont(size: 15, weight: .bold, relativeTo: .subheadline)
                     .foregroundStyle(DS.Palette.textPrimary)
                     .textCase(nil)
             } footer: {
@@ -96,9 +96,10 @@ struct ManageAccountsView: View {
         #else
         .listStyle(.inset)
         #endif
+        #if os(iOS)
         .scrollContentBackground(.hidden)
         .background(DS.Palette.base)
-        .listRowBackground(DS.Palette.surface)
+        #endif
         .tint(DS.Palette.accent)
         .navigationTitle("Manage Accounts")
         #if os(iOS)

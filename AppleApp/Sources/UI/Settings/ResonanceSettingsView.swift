@@ -102,7 +102,7 @@ struct ResonanceSettingsView: View {
                 }
             } header: {
                 Text("Resonance")
-                    .font(.system(size: 15, weight: .bold))
+                    .scaledFont(size: 15, weight: .bold, relativeTo: .subheadline)
                     .foregroundStyle(DS.Palette.textPrimary)
                     .textCase(nil)
             } footer: {
@@ -110,9 +110,10 @@ struct ResonanceSettingsView: View {
             }
         }
         .formStyle(.grouped)
+        #if os(iOS)
         .scrollContentBackground(.hidden)
         .background(DS.Palette.base)
-        .listRowBackground(DS.Palette.surface)
+        #endif
         .tint(DS.Palette.accent)
         .navigationTitle("Resonance")
         .onChange(of: enabled) { _, value in

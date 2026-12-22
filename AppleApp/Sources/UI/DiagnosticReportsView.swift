@@ -59,9 +59,10 @@ struct DiagnosticReportsView: View {
                 }
             }
         }
+        #if os(iOS)
         .scrollContentBackground(.hidden)
         .background(DS.Palette.base)
-        .listRowBackground(DS.Palette.surface)
+        #endif
         .tint(DS.Palette.accent)
         .navigationTitle("Diagnostic Reports")
     }

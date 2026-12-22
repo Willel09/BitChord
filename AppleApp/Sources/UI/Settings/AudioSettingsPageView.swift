@@ -34,7 +34,7 @@ struct AudioSettingsPageView: View {
                     }
                 } header: {
                     Text(page.title)
-                        .font(.system(size: 15, weight: .bold))
+                        .scaledFont(size: 15, weight: .bold, relativeTo: .subheadline)
                         .foregroundStyle(DS.Palette.textPrimary)
                         .textCase(nil)
                 } footer: {
@@ -61,7 +61,7 @@ struct AudioSettingsPageView: View {
                         }
                     } header: {
                         Text("Current Track")
-                            .font(.system(size: 15, weight: .bold))
+                            .scaledFont(size: 15, weight: .bold, relativeTo: .subheadline)
                             .foregroundStyle(DS.Palette.textPrimary)
                             .textCase(nil)
                     } footer: {
@@ -70,9 +70,10 @@ struct AudioSettingsPageView: View {
                 }
             }
             .formStyle(.grouped)
+            #if os(iOS)
             .scrollContentBackground(.hidden)
             .background(DS.Palette.base)
-            .listRowBackground(DS.Palette.surface)
+            #endif
             .tint(DS.Palette.accent)
             .navigationTitle(page.title)
             .onAppear {

@@ -22,7 +22,7 @@ extension SettingsView {
                 ) {
                     Image(systemName: "chevron.right")
                         .scaledFont(size: 12, weight: .semibold)
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(DS.Palette.textSubdued)
                 }
             }
             .buttonStyle(.plain)

@@ -36,9 +36,10 @@ struct QualityPickerPage: View {
                 }
             }
         }
+        #if os(iOS)
         .scrollContentBackground(.hidden)
         .background(DS.Palette.base)
-        .listRowBackground(DS.Palette.surface)
+        #endif
         .tint(DS.Palette.accent)
         .navigationTitle(title)
     }
@@ -77,9 +78,10 @@ struct AutomixPerformancePage: View {
                 }
             }
         }
+        #if os(iOS)
         .scrollContentBackground(.hidden)
         .background(DS.Palette.base)
-        .listRowBackground(DS.Palette.surface)
+        #endif
         .tint(DS.Palette.accent)
         .navigationTitle("Automix Performance")
     }
@@ -100,9 +102,10 @@ struct SpotifyCanvasAuthView: View {
             }
         }
         .formStyle(.grouped)
+        #if os(iOS)
         .scrollContentBackground(.hidden)
         .background(DS.Palette.base)
-        .listRowBackground(DS.Palette.surface)
+        #endif
         .tint(DS.Palette.accent)
         .navigationTitle("Spotify Canvas")
     }

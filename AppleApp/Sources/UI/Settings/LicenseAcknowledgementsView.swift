@@ -151,9 +151,10 @@ struct LicenseAcknowledgementsView: View {
                 }
             }
         }
+        #if os(iOS)
         .scrollContentBackground(.hidden)
         .background(DS.Palette.base)
-        .listRowBackground(DS.Palette.surface)
+        #endif
         .tint(DS.Palette.accent)
         .navigationTitle("Open-source licenses")
         #if os(iOS)

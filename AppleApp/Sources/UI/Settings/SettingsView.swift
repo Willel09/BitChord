@@ -532,7 +532,7 @@ struct SettingsView: View {
             .font(.footnote)
             Text("Native Apple Music Client for YouTube Music")
                 .font(.caption)
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(DS.Palette.textSubdued)
         }
         .frame(maxWidth: .infinity)
         .multilineTextAlignment(.center)
@@ -564,7 +564,7 @@ struct SettingsView: View {
                                     ForEach(entries) { row in rowInList(row) }
                                 } header: {
                                     Text(section.title)
-                                        .font(.system(size: 15, weight: .bold))
+                                        .scaledFont(size: 15, weight: .bold, relativeTo: .subheadline)
                                         .foregroundStyle(DS.Palette.textPrimary)
                                         .textCase(nil)
                                 } footer: {
@@ -593,7 +593,7 @@ struct SettingsView: View {
                             }
                         } header: {
                             Text(built.section.title)
-                                .font(.system(size: 15, weight: .bold))
+                                .scaledFont(size: 15, weight: .bold, relativeTo: .subheadline)
                                 .foregroundStyle(DS.Palette.textPrimary)
                                 .textCase(nil)
                         }
@@ -603,9 +603,10 @@ struct SettingsView: View {
                 }
             }
             .formStyle(.grouped)
+            #if os(iOS)
             .scrollContentBackground(.hidden)
             .background(DS.Palette.base)
-            .listRowBackground(DS.Palette.surface)
+            #endif
             .tint(DS.Palette.accent)
             .navigationTitle("Settings")
             #if os(iOS)
@@ -758,12 +759,12 @@ struct SettingsView: View {
             } else {
                 Section {
                     ForEach(entries.filter { !cleanupTitles.contains($0.title) }) { row in rowInList(row) }
-                } header: { sectionHeader(section.title) } footer: { if search.isEmpty { footer(for: section) } }
+                } header: { sectionHeader(Text(section.title)) } footer: { if search.isEmpty { footer(for: section) } }
             }
             if section == .downloads {
                 Section {
                     ForEach(entries.filter { cleanupTitles.contains($0.title) }) { row in rowInList(row) }
-                } header: { sectionHeader("Free Storage") } footer: {
+                } header: { sectionHeader(Text("Free Storage")) } footer: {
                     Text("Cache actions remove temporary files. Data import and backup are on Your Data & Backup.")
                 }
             }
@@ -775,16 +776,19 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
+        #if os(iOS)
         .scrollContentBackground(.hidden)
         .background(DS.Palette.base)
-        .listRowBackground(DS.Palette.surface)
+        #endif
         .tint(DS.Palette.accent)
     }
 
-    /// Section heading on the dark page: bold, white, sentence case.
-    private func sectionHeader(_ title: String) -> some View {
-        Text(title)
-            .font(.system(size: 15, weight: .bold))
+    /// Section heading on the dark page: bold, white, sentence case. Takes a
+    /// `Text` built at the call site so literals such as "Free Storage" stay
+    /// localizable (a `String` parameter would render them verbatim).
+    private func sectionHeader(_ title: Text) -> some View {
+        title
+            .scaledFont(size: 15, weight: .bold, relativeTo: .subheadline)
             .foregroundStyle(DS.Palette.textPrimary)
             .textCase(nil)
     }

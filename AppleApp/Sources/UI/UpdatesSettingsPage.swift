@@ -54,9 +54,10 @@ struct UpdatesSettingsPage: View {
             #endif
         }
         .formStyle(.grouped)
+        #if os(iOS)
         .scrollContentBackground(.hidden)
         .background(DS.Palette.base)
-        .listRowBackground(DS.Palette.surface)
+        #endif
         .tint(DS.Palette.accent)
         .navigationTitle("Version & Updates")
         .task { await checker.pollOnce() }

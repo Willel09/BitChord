@@ -58,7 +58,7 @@ struct LyricsSourcesView: View {
                     }
                 } header: {
                     Text("PaxSeniX Key")
-                        .font(.system(size: 15, weight: .bold))
+                        .scaledFont(size: 15, weight: .bold, relativeTo: .subheadline)
                         .foregroundStyle(DS.Palette.textPrimary)
                         .textCase(nil)
                 } footer: {
@@ -79,7 +79,7 @@ struct LyricsSourcesView: View {
                     }
                 } header: {
                     Text("SpicyLyrics Key")
-                        .font(.system(size: 15, weight: .bold))
+                        .scaledFont(size: 15, weight: .bold, relativeTo: .subheadline)
                         .foregroundStyle(DS.Palette.textPrimary)
                         .textCase(nil)
                 } footer: {
@@ -95,9 +95,10 @@ struct LyricsSourcesView: View {
                 }
             }
         }
+        #if os(iOS)
         .scrollContentBackground(.hidden)
         .background(DS.Palette.base)
-        .listRowBackground(DS.Palette.surface)
+        #endif
         .tint(DS.Palette.accent)
         .navigationTitle("Lyrics Sources")
         #if os(iOS)
@@ -232,9 +233,10 @@ struct TranslationPreferenceView: View {
             }
         }
         .foregroundStyle(.primary)
+        #if os(iOS)
         .scrollContentBackground(.hidden)
         .background(DS.Palette.base)
-        .listRowBackground(DS.Palette.surface)
+        #endif
         .tint(DS.Palette.accent)
         .navigationTitle("Translation Language")
         .searchable(text: $search)
