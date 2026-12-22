@@ -19,6 +19,7 @@ struct DetailView: View {
     @Environment(PlaybackController.self) private var controller
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var sizeClass
     #endif
@@ -83,6 +84,21 @@ struct DetailView: View {
         true
         #else
         sizeClass == .regular
+        #endif
+    }
+
+    /// The page's side margin: the desktop panel's 24, the phone's 16.
+    private var pagePadding: CGFloat {
+        isWide ? DS.Metrics.pagePaddingMac : DS.Metrics.pagePadding
+    }
+
+    /// How wide the column of tracks and shelves may grow. The Mac panel is
+    /// a left-aligned page like a desktop client's; a phone or iPad centres it.
+    private var contentMaxWidth: CGFloat {
+        #if os(macOS)
+        1400
+        #else
+        860
         #endif
     }
 
@@ -202,7 +218,7 @@ struct DetailView: View {
             // Where the title takes over the navigation bar. The release header
             // is a stack rather than a fixed box, so its height is estimated from
             // the sleeve it just laid out.
-            let headerHeight = isArtist ? artHeight + 44 : releaseSleeve(width) + 170
+            let headerHeight = isArtist ? artHeight : (isWide ? releaseSleeve(width) + 40 : releaseSleeve(width) + 90)
 
             ScrollView {
                 VStack(spacing: 0) {
@@ -214,7 +230,7 @@ struct DetailView: View {
 
                     if isArtist, let shelf = latestReleaseShelf(page), let card = shelf.items.first {
                         latestReleaseCard(card)
-                            .padding(.horizontal, 16)
+                            .padding(.horizontal, pagePadding)
                             .padding(.bottom, 10)
                             .task(id: card.browseId) {
                                 await loadLatestReleaseLibrary(card)
@@ -227,13 +243,14 @@ struct DetailView: View {
                                 searchField(tint: tint)
                             }
                             trackList(page, width: width)
-                                .padding(.horizontal, 16)
+                                .padding(.horizontal, pagePadding - 8)
 
                             if !isArtist {
                                 Text(playtimeSummary(page.songs))
-                                    .font(.footnote.weight(.medium))
-                                    .foregroundStyle(.secondary)
-                                    .frame(maxWidth: .infinity, alignment: .center)
+                                    .scaledFont(size: 13, relativeTo: .footnote)
+                                    .foregroundStyle(DS.Palette.textSubdued)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(.horizontal, pagePadding)
                                     .padding(.top, 16)
                                     .padding(.bottom, 8)
                             }
@@ -256,11 +273,11 @@ struct DetailView: View {
 
                         let visibleSuggested = visibleSuggestions(page)
                         if !visibleSuggested.isEmpty {
-                            VStack(alignment: .leading, spacing: 10) {
-                                Text("Suggested")
-                                    .font(.headline)
-                                    .padding(.horizontal, 28)
-                                    .padding(.top, 20)
+                            VStack(alignment: .leading, spacing: 4) {
+                                DSSectionHeader(title: "Suggested", subtitle: nil, showAll: nil)
+                                    .padding(.horizontal, pagePadding)
+                                    .padding(.top, 28)
+                                    .padding(.bottom, 6)
                                 ForEach(visibleSuggested, id: \.videoId) { song in
                                     suggestedRow(song, page: page)
                                 }
@@ -284,10 +301,10 @@ struct DetailView: View {
                                     onShowAll: canShowAll
                                         ? { showAllGrid = ShowAllGrid(title: shelf.title, items: cards) }
                                         : nil,
-                                    inset: 28
+                                    inset: pagePadding
                                 )
-                                .padding(.horizontal, 28)
-                                .padding(.top, 28)
+                                .padding(.horizontal, pagePadding)
+                                .padding(.top, 32)
                             }
                         }
 
@@ -297,8 +314,8 @@ struct DetailView: View {
                             aboutSection(page, isArtist: true)
                         }
                     }
-                    .frame(maxWidth: 860)
-                    .frame(maxWidth: .infinity)
+                    .frame(maxWidth: contentMaxWidth, alignment: .leading)
+                    .frame(maxWidth: .infinity, alignment: isWide ? .leading : .center)
                 }
                 .padding(.bottom, 36)
             }
@@ -385,8 +402,9 @@ struct DetailView: View {
         }
     }
 
-    /// The artist page's hero: the photo edge to edge, dissolved into the page
-    /// wash at its foot, with the name and controls sitting on the join.
+    /// The artist page's hero: the photo edge to edge, fading into the page
+    /// at its foot, with the name set huge over the bottom-left of it, and the
+    /// action row beneath.
     ///
     /// Upstream's `ArtistHeader` plus `PageBackground`: an artist's picture is
     /// the page's colour story rather than a framed sleeve, which is what tells
@@ -397,9 +415,11 @@ struct DetailView: View {
         artHeight: CGFloat
     ) -> some View {
         let title = page.title.isEmpty ? initialTitle : page.title
+        let listeners = page.monthlyListenerCount.flatMap { $0.isEmpty ? nil : $0 }
+            .map { $0.components(separatedBy: " ").first ?? $0 }
 
-        return ZStack(alignment: .bottom) {
-            ZStack(alignment: .top) {
+        return VStack(alignment: .leading, spacing: 0) {
+            ZStack(alignment: .bottomLeading) {
                 heroImage(url: page.thumbnailUrl, data: headerArt, height: artHeight)
 
                 if let canvasURL {
@@ -408,75 +428,82 @@ struct DetailView: View {
                         .clipped()
                 }
 
-                // Upstream's gradient: settling the foot of the picture onto the
-                // wash colour the page is painted in.
+                // The foot of the picture settles into the page so the name
+                // reads on any photo.
                 LinearGradient(
                     stops: [
-                        .init(color: .clear, location: 0.35),
-                        .init(color: tint.wash.opacity(0.92), location: 1.0)
+                        .init(color: .clear, location: 0.3),
+                        // A dark foot in either appearance: the name is
+                        // white and must keep 4.5:1 over any photo.
+                        .init(color: .black.opacity(0.4), location: 0.65),
+                        .init(color: .black.opacity(0.7), location: 1.0)
                     ],
                     startPoint: .top,
                     endPoint: .bottom
                 )
                 .frame(height: artHeight)
                 .allowsHitTesting(false)
-            }
-            .frame(height: artHeight)
-            .frame(maxHeight: .infinity, alignment: .top)
-            .overlay(alignment: .bottom) {
-                mergeBand(tint: tint)
-                    .frame(height: 80)
-                    .offset(y: 20)
-                    .allowsHitTesting(false)
-            }
 
-            VStack(spacing: 6) {
-                if let signature = artistSignature, signature.artistName == title {
-                    VStack(spacing: 3) {
-                        AsyncImage(url: signature.imageURL) { image in
-                            image.resizable()
-                                .renderingMode(.template)
-                                .scaledToFit()
-                                .foregroundStyle(.white)
-                        } placeholder: {
-                            Text(title).font(.largeTitle.bold())
+                VStack(alignment: .leading, spacing: 6) {
+                    if let signature = artistSignature, signature.artistName == title {
+                        VStack(alignment: .leading, spacing: 3) {
+                            AsyncImage(url: signature.imageURL) { image in
+                                image.resizable()
+                                    .renderingMode(.template)
+                                    .scaledToFit()
+                                    .foregroundStyle(.white)
+                            } placeholder: {
+                                Text(title).font(DS.Typeface.display)
+                            }
+                            .frame(maxWidth: 320, maxHeight: 84, alignment: .leading)
+                            .accessibilityLabel("Artist signature for \(title)")
+                            Text("Signed by \(title)")
+                                .font(DS.Typeface.micro)
+                                .foregroundStyle(.white.opacity(0.85))
+                                .lineLimit(1)
                         }
-                        .frame(maxWidth: 320, maxHeight: 84)
-                        .accessibilityLabel("Artist signature for \(title)")
-                        Text("Signed by \(title)")
-                            .font(.caption.weight(.medium))
+                    } else {
+                        Text(title)
+                            .font(DS.Typeface.display)
+                            .foregroundStyle(.white)
+                            .lineLimit(2)
+                            .minimumScaleFactor(0.5)
+                            .shadow(color: .black.opacity(0.3), radius: 12, y: 2)
+                            .accessibilityAddTraits(.isHeader)
+                    }
+                    if let listeners {
+                        Text("\(listeners) monthly listeners")
+                            .scaledFont(size: 14, relativeTo: .subheadline)
                             .foregroundStyle(.white.opacity(0.85))
                             .lineLimit(1)
                     }
-                    .padding(.horizontal, 24)
-                } else {
-                    Text(title)
-                        .font(.largeTitle.bold())
-                        .multilineTextAlignment(.center)
-                        .lineLimit(2)
-                        .minimumScaleFactor(0.8)
-                        .padding(.horizontal, 24)
                 }
-
-                // Upstream's header is the name (or its logo) alone: the
-                // subscriber and listener counts close the page, in About.
-                if !page.songs.isEmpty {
-                    actionRow(page, tint: tint, isArtist: true)
-                        .padding(.top, 14)
-                }
+                .padding(.horizontal, pagePadding)
+                .padding(.bottom, 14)
+                .frame(maxWidth: contentMaxWidth, alignment: .leading)
+                .environment(\.colorScheme, .dark)
             }
-            .padding(.bottom, 12)
-            .frame(maxWidth: 860)
+            .frame(height: artHeight)
+            .frame(maxWidth: .infinity)
+            .clipped()
+
+            // Upstream's header is the name (or its logo) alone: the
+            // subscriber and listener counts also close the page, in About.
+            if !page.songs.isEmpty {
+                actionRow(page, tint: tint, isArtist: true)
+                    .padding(.horizontal, pagePadding)
+                    .padding(.vertical, 12)
+                    .frame(maxWidth: contentMaxWidth, alignment: .leading)
+            }
         }
-        .frame(height: artHeight + 44) // Upstream's HEADER_DROP = 44dp
+        .frame(maxWidth: .infinity, alignment: isWide ? .leading : .center)
     }
 
-    /// A release header: the sleeve centred on its own shadow, the title, a
-    /// tappable credit, the "year · songs · length" line, then Play and Shuffle.
-    ///
-    /// This is the layout for both an album and a playlist, at every width —
-    /// Apple Music centres the sleeve on a phone and on a Mac alike; only the
-    /// sleeve and the controls' shape change with the room available.
+    /// A release header, as a streaming client draws it: on a wide window the
+    /// sleeve sits left with the type label, a huge title and the meta line
+    /// beside it; on a phone the sleeve is centred (and shrinks away as the
+    /// page scrolls) with the title and meta left-aligned under it. The
+    /// action row follows either way.
     private func releaseHeader(
         _ page: DetailPageModel,
         tint: ArtworkPalette.PageTint,
@@ -490,99 +517,144 @@ struct DetailView: View {
         let artistId = kind(of: page) == .album ? page.songs.first?.artistId : nil
         let sleeve = releaseSleeve(width)
         let info = releaseInfoLine(page)
+        let title = page.title.isEmpty ? initialTitle : page.title
 
-        return VStack(spacing: 14) {
-            ZStack {
-                ArtworkView(url: page.thumbnailUrl, data: headerArt, side: sleeve)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .shadow(color: .black.opacity(0.24), radius: 18, y: 9)
-                if let canvasURL {
-                    CanvasPlayer(url: canvasURL, fallbackURL: canvasFallbackURL, isPlaying: true)
-                        .frame(width: sleeve, height: sleeve)
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                }
-            }
-
-            VStack(spacing: 5) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(page.title.isEmpty ? initialTitle : page.title)
-                        .font(.largeTitle.bold())
-                        .lineLimit(2)
-                        .minimumScaleFactor(0.7)
-                    if page.isExplicit == true {
-                        ExplicitMark(color: .secondary, size: 18)
-                    }
-                }
-
-                if !credit.isEmpty {
-                    if let artistId {
-                        PushLink(destination: DetailView(browseId: artistId, initialTitle: credit)) {
-                            Text(credit)
-                                .font(.title3)
-                                .foregroundStyle(tint.accent)
-                                .lineLimit(1)
+        return VStack(alignment: .leading, spacing: isWide ? 24 : 14) {
+            if isWide {
+                HStack(alignment: .bottom, spacing: 24) {
+                    releaseCover(page, side: sleeve)
+                    VStack(alignment: .leading, spacing: 8) {
+                        if let label = typeLabel(page) {
+                            Text(label)
+                                .font(.system(size: 14, weight: .bold))
+                                .foregroundStyle(DS.Palette.textPrimary)
                         }
-                        .buttonStyle(.plain)
-                    } else {
-                        Text(credit)
-                            .font(.title3)
-                            .foregroundStyle(tint.accent)
-                            .lineLimit(1)
+                        HStack(alignment: .firstTextBaseline, spacing: 10) {
+                            Text(title)
+                                .font(.system(size: 72, weight: .black))
+                                .tracking(-1.5)
+                                .foregroundStyle(DS.Palette.textPrimary)
+                                .lineLimit(2)
+                                .minimumScaleFactor(0.4)
+                                .accessibilityAddTraits(.isHeader)
+                            if page.isExplicit == true {
+                                ExplicitMark(color: DS.Palette.textSubdued, size: 18)
+                            }
+                        }
+                        metaLine(credit: credit, artistId: artistId, info: info)
                     }
+                    .padding(.bottom, 4)
                 }
-
-                if !info.isEmpty {
-                    Text(info)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+            } else {
+                releaseCover(page, side: sleeve)
+                    .frame(maxWidth: .infinity)
+                    .modifier(CollapsingCover(enabled: !reduceMotion))
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(title)
+                            .scaledFont(size: 24, weight: .bold, relativeTo: .title2)
+                            .foregroundStyle(DS.Palette.textPrimary)
+                            .lineLimit(2)
+                            .minimumScaleFactor(0.7)
+                            .accessibilityAddTraits(.isHeader)
+                        if page.isExplicit == true {
+                            ExplicitMark(color: DS.Palette.textSubdued, size: 15)
+                        }
+                    }
+                    metaLine(credit: credit, artistId: artistId, info: info)
                 }
             }
-            .multilineTextAlignment(.center)
-            .padding(.horizontal, 8)
 
             if !page.songs.isEmpty {
                 actionRow(page, tint: tint, isArtist: false)
-                    .padding(.top, 6)
             } else if kind(of: page) == .playlist {
                 // Nothing to play, but an empty playlist is still one to
                 // rename or delete — and empty is when that is usually wanted.
                 releaseMoreMenu(page)
-                    .padding(.top, 6)
             }
         }
-        .frame(maxWidth: 860)
-        .frame(maxWidth: .infinity)
-        .padding(.horizontal, 24)
-        .padding(.top, isWide ? 24 : 10)
-        .padding(.bottom, 22)
+        .frame(maxWidth: contentMaxWidth, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: isWide ? .leading : .center)
+        .padding(.horizontal, pagePadding)
+        .padding(.top, isWide ? 32 : 10)
+        .padding(.bottom, 8)
     }
 
-    /// The header's controls.
-    ///
-    /// A release on a wide window gets the two capsules Apple Music uses; a
-    /// phone gets the circular pair, which keeps the row inside a 375pt screen
-    /// at any text size. The artist page keeps its labelled Play beside
-    /// Subscribe, Follow's equivalent.
+    /// The sleeve with its deep drop shadow, and the album's motion art over
+    /// it when there is one.
+    private func releaseCover(_ page: DetailPageModel, side: CGFloat) -> some View {
+        ZStack {
+            ArtworkView(url: page.thumbnailUrl, data: headerArt, side: side)
+                .clipShape(RoundedRectangle(cornerRadius: DS.Metrics.artRadius, style: .continuous))
+            if let canvasURL {
+                CanvasPlayer(url: canvasURL, fallbackURL: canvasFallbackURL, isPlaying: true)
+                    .frame(width: side, height: side)
+                    .clipShape(RoundedRectangle(cornerRadius: DS.Metrics.artRadius, style: .continuous))
+            }
+        }
+        .shadow(color: .black.opacity(0.5), radius: 30, y: 10)
+    }
+
+    /// "Artist • 2023 • 12 songs, 48 minutes": the credit bold (and a link to
+    /// the artist when the album names one), the rest subdued.
+    @ViewBuilder
+    private func metaLine(credit: String, artistId: String?, info: String) -> some View {
+        HStack(spacing: 0) {
+            if !credit.isEmpty {
+                if let artistId {
+                    PushLink(destination: DetailView(browseId: artistId, initialTitle: credit)) {
+                        Text(credit)
+                            .scaledFont(size: 14, weight: .bold, relativeTo: .subheadline)
+                            .foregroundStyle(DS.Palette.textPrimary)
+                            .lineLimit(1)
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    Text(credit)
+                        .scaledFont(size: 14, weight: .bold, relativeTo: .subheadline)
+                        .foregroundStyle(DS.Palette.textPrimary)
+                        .lineLimit(1)
+                }
+            }
+            if !info.isEmpty {
+                Text(credit.isEmpty ? info : " • \(info)")
+                    .scaledFont(size: 14, relativeTo: .subheadline)
+                    .foregroundStyle(DS.Palette.textSubdued)
+                    .lineLimit(1)
+            }
+        }
+    }
+
+    /// The small label above a release title: "Album", "Single", "Playlist".
+    private func typeLabel(_ page: DetailPageModel) -> String? {
+        let kinds = ["album", "single", "ep", "playlist", "podcast", "episode", "song", "video"]
+        let word = page.subtitle
+            .split(whereSeparator: { $0 == "•" || $0 == "·" })
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .first { kinds.contains($0.lowercased()) }
+        if let word { return word == word.uppercased() ? word : word.capitalized }
+        switch kind(of: page) {
+        case .album: return "Album"
+        case .playlist: return "Playlist"
+        default: return nil
+        }
+    }
+
+    /// The header's controls, the streaming client's action row: the big
+    /// green Play, Shuffle, Save, Download and More. A wide window lines them
+    /// up from the left behind Play; a phone puts the glyphs left and Shuffle
+    /// with Play on the right, under the thumb. The artist page keeps Play,
+    /// Shuffle and Subscribe (Follow's equivalent).
     private func actionRow(
         _ page: DetailPageModel,
         tint: ArtworkPalette.PageTint,
         isArtist: Bool
     ) -> some View {
-        // Upstream's artist ActionRow: Shuffle and Subscribe (52) either side
-        // of a 70pt Play circle, 24 apart, centred. The page's overflow is the
-        // navigation bar's, so the row carries no menu of its own.
-        HStack(spacing: isArtist ? 24 : 12) {
+        let isPlaying = controller.isPlaybackContextPlaying(browseId)
+        let shuffling = isPlaying && controller.shuffleEnabled
+        return HStack(spacing: isWide ? 20 : 8) {
             if isArtist {
-                CircleIconButton(icon: Image(.bchShuffle), label: "Shuffle", size: 52, veiled: true) {
-                    controller.play(
-                        page.songs.map { toEntry($0, fallbackArt: fallbackArt(page)) },
-                        context: page.title, contextID: browseId, shuffleRequested: true, shuffleStart: true,
-                        boundedContext: true, continuationToken: handoffContinuation(page)
-                    )
-                }
-
-                PlayCircle(isPlaying: controller.isPlaybackContextPlaying(browseId), size: 70) {
+                DSPlayButton(isPlaying: isPlaying, size: 56) {
                     let entries = page.songs.map { toEntry($0, fallbackArt: fallbackArt(page)) }
                     controller.togglePlaybackContext(
                         entries, title: page.title, contextID: browseId,
@@ -590,67 +662,93 @@ struct DetailView: View {
                         continuationToken: handoffContinuation(page)
                     )
                 }
+                .help(isPlaying ? "Pause" : "Play")
+
+                CircleIconButton(icon: Image(.bchShuffle), label: "Shuffle", active: shuffling) {
+                    controller.play(
+                        page.songs.map { toEntry($0, fallbackArt: fallbackArt(page)) },
+                        context: page.title, contextID: browseId, shuffleRequested: true, shuffleStart: true,
+                        boundedContext: true, continuationToken: handoffContinuation(page)
+                    )
+                }
 
                 // A guest sees Subscribe dimmed rather than missing, so the row
                 // keeps its shape (upstream's disabled star).
                 let subscription = auth.signedIn ? page.subscription : nil
                 let isSub = subscription.map { subscriptionOverride ?? $0.subscribed } ?? false
-                CircleIconButton(
-                    icon: Image(systemName: isSub ? "star.fill" : "star"),
-                    label: isSub ? "Unsubscribe" : "Subscribe",
-                    size: 52,
-                    veiled: true,
+                SubscribeCapsule(
+                    subscribed: isSub,
                     disabled: subscription == nil || subscribing
                 ) {
                     if let subscription {
                         Task { await toggleSubscription(subscription, artistName: page.title) }
                     }
                 }
+                Spacer(minLength: 0)
+            } else if isWide {
+                DSPlayButton(isPlaying: isPlaying, size: 56) { playContext(page) }
+                    .help(isPlaying ? "Pause" : "Play")
+                CircleIconButton(icon: Image(.bchShuffle), label: "Shuffle", active: shuffling) {
+                    playContext(page, shuffled: true)
+                }
+                releaseSecondaryControls(page, tint: tint)
+                Spacer(minLength: 0)
             } else {
-                if isWide {
-                    ShufflePill {
-                        playContext(page, shuffled: true)
-                    }
-                    PlayPill(iconOnly: false, isPlaying: controller.isPlaybackContextPlaying(browseId)) {
-                        playContext(page)
-                    }
-                } else {
-                    CircleIconButton(icon: Image(.bchShuffle), label: "Shuffle") {
-                        playContext(page, shuffled: true)
-                    }
-                    PlayPill(iconOnly: true, isPlaying: controller.isPlaybackContextPlaying(browseId)) {
-                        playContext(page)
-                    }
+                releaseSecondaryControls(page, tint: tint)
+                Spacer(minLength: 0)
+                CircleIconButton(icon: Image(.bchShuffle), label: "Shuffle", active: shuffling) {
+                    playContext(page, shuffled: true)
                 }
-
-                if auth.signedIn, page.libraryPlaylistId != nil {
-                    CircleIconButton(
-                        icon: Image(systemName: saved ? "checkmark" : "plus"),
-                        label: saved ? "Remove from Library" : "Add to Library",
-                        active: saved,
-                        activeColor: tint.accent,
-                        disabled: saving
-                    ) {
-                        Task { await toggleSave(page) }
-                    }
-                }
-
-                CircleIconButton(
-                    icon: Image(systemName: searching ? "xmark" : "magnifyingglass"),
-                    label: searching ? "Close search" : "Search this list",
-                    active: searching,
-                    activeColor: tint.accent
-                ) {
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        if searching { filter = "" }
-                        searching.toggle()
-                    }
-                }
-
-                releaseMoreMenu(page)
+                DSPlayButton(isPlaying: isPlaying, size: 56) { playContext(page) }
             }
         }
-        .frame(maxWidth: .infinity, alignment: .center)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Save, Download, Search and More: the same controls in either layout.
+    @ViewBuilder
+    private func releaseSecondaryControls(_ page: DetailPageModel, tint: ArtworkPalette.PageTint) -> some View {
+        if auth.signedIn, page.libraryPlaylistId != nil {
+            CircleIconButton(
+                icon: Image(systemName: saved ? "checkmark.circle.fill" : "plus.circle"),
+                label: saved ? "Remove from Library" : "Add to Library",
+                active: saved,
+                disabled: saving
+            ) {
+                Task { await toggleSave(page) }
+            }
+        }
+
+        downloadMenu(page)
+
+        CircleIconButton(
+            icon: Image(systemName: searching ? "xmark" : "magnifyingglass"),
+            label: searching ? "Close search" : "Search this list",
+            active: searching
+        ) {
+            withAnimation(.easeInOut(duration: 0.2)) {
+                if searching { filter = "" }
+                searching.toggle()
+            }
+        }
+
+        releaseMoreMenu(page)
+    }
+
+    /// The collection's download state as the row's arrow, opening the same
+    /// download rows the More menu carries.
+    private func downloadMenu(_ page: DetailPageModel) -> some View {
+        let store = DownloadStore.shared
+        let owner = store.collections.first { $0.browseId == browseId }
+        let requests = owner?.requests ?? []
+        let downloaded = !requests.isEmpty && store.savedEntries(for: browseId).count == requests.count
+        return CircleMenuButton(
+            label: downloaded ? "Downloaded" : "Download",
+            systemImage: downloaded ? "arrow.down.circle.fill" : "arrow.down.circle",
+            active: downloaded
+        ) {
+            CollectionDownloadActions(browseId: browseId, title: page.title)
+        }
     }
 
     /// Plays or pauses this page as a context, with the current shuffle state.
@@ -756,7 +854,7 @@ struct DetailView: View {
     private func searchField(tint: ArtworkPalette.PageTint) -> some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(DS.Palette.textSubdued)
                 .frame(width: 16, height: 16)
             TextField("Search this list", text: $filter)
                 .textFieldStyle(.plain)
@@ -765,24 +863,21 @@ struct DetailView: View {
                     filter = ""
                 } label: {
                     Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(DS.Palette.textSubdued)
+                        .frame(width: 32, height: 32)
+                        .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Clear Search")
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .background {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(.clear)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .stroke(Color.primary.opacity(0.08), lineWidth: 0.5)
-                )
-        }
-        .chromeGlass(in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .padding(.horizontal, 24)
+        .scaledFont(size: 14, relativeTo: .callout)
+        .foregroundStyle(DS.Palette.textPrimary)
+        .padding(.horizontal, 12)
+        .frame(minHeight: 40)
+        .background(DS.Palette.highlight, in: RoundedRectangle(cornerRadius: DS.Metrics.artRadius, style: .continuous))
+        .frame(maxWidth: isWide ? 360 : .infinity, alignment: .leading)
+        .padding(.horizontal, pagePadding)
         .padding(.bottom, 12)
     }
 
@@ -798,11 +893,13 @@ struct DetailView: View {
         if kind(of: page) != .playlist, desc != nil || hasStats || footerSignature != nil {
             VStack(alignment: .leading, spacing: 10) {
                 Text(isArtist ? "About the artist" : "About the album")
-                    .font(.title3.bold())
+                    .font(DS.Typeface.section)
+                    .foregroundStyle(DS.Palette.textPrimary)
+                    .accessibilityAddTraits(.isHeader)
                 if let desc {
                     Text(desc)
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
+                        .scaledFont(size: 14, relativeTo: .callout)
+                        .foregroundStyle(DS.Palette.textSubdued)
                         .textSelection(.enabled)
                 }
                 if hasStats {
@@ -823,8 +920,10 @@ struct DetailView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 28)
-            .padding(.top, 28)
+            .padding(DS.Metrics.pagePadding)
+            .background(DS.Palette.surface, in: RoundedRectangle(cornerRadius: DS.Metrics.panelRadius, style: .continuous))
+            .padding(.horizontal, pagePadding)
+            .padding(.top, 32)
         }
     }
 
@@ -847,20 +946,12 @@ struct DetailView: View {
     private func statChip(icon: String, text: String) -> some View {
         HStack(spacing: 5) {
             Image(systemName: icon)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
+                .font(.caption)
+                .foregroundStyle(DS.Palette.textSubdued)
             Text(text)
-                .font(.caption2.weight(.medium))
-                .foregroundStyle(.secondary)
+                .scaledFont(size: 13, weight: .semibold, relativeTo: .caption)
+                .foregroundStyle(DS.Palette.textPrimary)
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 5)
-        .background {
-            Capsule()
-                .fill(.clear)
-                .overlay(Capsule().stroke(Color.primary.opacity(0.08), lineWidth: 0.5))
-        }
-        .chromeGlass(in: Capsule())
     }
 
     @ViewBuilder
@@ -891,60 +982,31 @@ struct DetailView: View {
                     if let image = phase.image {
                         image.resizable().scaledToFill()
                     } else {
-                        Rectangle().fill(Color.secondary.opacity(0.15))
+                        Rectangle().fill(DS.Palette.highlight)
                     }
                 }
             } else {
-                Rectangle().fill(Color.secondary.opacity(0.15))
+                Rectangle().fill(DS.Palette.highlight)
             }
         }
         .frame(height: height)
         .clipped()
     }
 
-    /// One pane of glass across the artwork/page join, masked to arrive from
-    /// nothing and leave to nothing so neither of its own edges shows.
-    /// Skipped with Reduce Motion's blur sibling (`reduce_dynamic_blur`), like
-    /// upstream, leaving the wash gradient to settle the join on its own.
-    private func mergeBand(tint: ArtworkPalette.PageTint) -> some View {
-        Group {
-            if PlatformSettings.shared.getBoolean(key: "reduce_dynamic_blur", default: false) {
-                EmptyView()
-            } else {
-                Rectangle()
-                    .fill(.ultraThinMaterial)
-                    .mask(
-                        LinearGradient(
-                            stops: [
-                                .init(color: .clear, location: 0),
-                                .init(color: .black, location: 0.5),
-                                .init(color: .clear, location: 1),
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
-            }
-        }
-    }
-
+    /// The page behind everything: the base colour with the artwork's tint
+    /// washing down from the top.
     private func pageWash(tint: ArtworkPalette.PageTint) -> some View {
         ZStack(alignment: .top) {
-            Rectangle().fill(.background)
-            LinearGradient(
-                colors: [tint.wash, tint.wash.opacity(0.35), Color.clear],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .frame(height: 520)
-            .allowsHitTesting(false)
+            DS.Palette.base
+            DS.headerGradient(tint.wash, height: 460)
+                .allowsHitTesting(false)
         }
         .ignoresSafeArea()
     }
 
     /// The sleeve size a release header uses at this window width.
     private func releaseSleeve(_ width: CGFloat) -> CGFloat {
-        isWide ? 240 : min(210, max(140, width * 0.5))
+        isWide ? 232 : min(250, max(160, width * 0.62))
     }
 
     /// "2023 · 12 songs · 48 minutes" — the line under a release's credit.
@@ -1050,28 +1112,27 @@ struct DetailView: View {
             }
         }
         .padding(12)
-        .frame(maxWidth: 860)
-        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .frame(maxWidth: contentMaxWidth)
+        .dsHover(radius: DS.Metrics.panelRadius, rest: DS.Palette.surface)
     }
 
     private func latestReleaseBody(_ card: ShelfCard) -> some View {
         HStack(spacing: 14) {
             ArtworkView(url: card.thumbnailUrl, data: nil, side: 72)
-                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .shadow(color: .black.opacity(0.16), radius: 6, y: 3)
+                .clipShape(RoundedRectangle(cornerRadius: DS.Metrics.artRadius, style: .continuous))
+                .shadow(color: .black.opacity(0.4), radius: 8, y: 4)
             VStack(alignment: .leading, spacing: 3) {
                 Text("Latest Release")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .tracking(0.6)
-                    .textCase(.uppercase)
+                    .font(DS.Typeface.micro)
+                    .foregroundStyle(DS.Palette.textSubdued)
                 Text(card.title)
-                    .font(.headline)
+                    .scaledFont(size: 16, weight: .bold, relativeTo: .headline)
+                    .foregroundStyle(DS.Palette.textPrimary)
                     .lineLimit(1)
                 if let subtitle = card.subtitle, !subtitle.isEmpty {
                     Text(subtitle)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .scaledFont(size: 13, relativeTo: .subheadline)
+                        .foregroundStyle(DS.Palette.textSubdued)
                         .lineLimit(1)
                 }
             }
@@ -1080,7 +1141,7 @@ struct DetailView: View {
                 .resizable()
                 .scaledToFit()
                 .frame(width: 12)
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(DS.Palette.textSubdued)
         }
         .contentShape(.rect)
     }
@@ -1128,12 +1189,15 @@ struct DetailView: View {
         if kind(of: page) == .artist {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Top songs")
-                    .font(.title3.bold())
-                    .padding(.horizontal, 12)
+                    .font(DS.Typeface.section)
+                    .foregroundStyle(DS.Palette.textPrimary)
+                    .accessibilityAddTraits(.isHeader)
+                    .padding(.horizontal, 8)
                     .padding(.top, 8)
                 artistTopSongs(page, songs: songs, width: width, fallback: fallback)
             }
         } else if owned {
+                tableHeader(showsAlbum: kind(of: page) == .playlist)
                 List {
                     ForEach(Array(songs.enumerated()), id: \.offset) { index, song in
                         SongRow(
@@ -1150,7 +1214,9 @@ struct DetailView: View {
                             playNext: { controller.playNext(toEntry(song, fallbackArt: fallback)) },
                             addToQueue: { controller.addToQueue(toEntry(song, fallbackArt: fallback)) },
                             playlistBrowseId: browseId,
-                            playlistOwned: true
+                            playlistOwned: true,
+                            index: tableIndex(index),
+                            showsAlbum: kind(of: page) == .playlist
                         )
                         .listRowInsets(EdgeInsets(top: 2, leading: 0, bottom: 2, trailing: 0))
                         .listRowBackground(Color.clear)
@@ -1167,7 +1233,7 @@ struct DetailView: View {
                 .listStyle(.plain)
                 .scrollContentBackground(.hidden)
                 .scrollDisabled(true)
-                .frame(minHeight: CGFloat(max(songs.count, 1)) * 58)
+                .frame(minHeight: CGFloat(max(songs.count, 1)) * (DS.Metrics.rowHeight + 4))
                 #if os(iOS)
                 // Owned playlists are reorderable, so they get a real edit mode
                 // with an explicit Reorder control rather than being permanently
@@ -1182,7 +1248,9 @@ struct DetailView: View {
                                     editMode = editMode == .active ? .inactive : .active
                                 }
                             }
-                            .font(.callout)
+                            .scaledFont(size: 14, weight: .bold, relativeTo: .callout)
+                            .foregroundStyle(DS.Palette.textPrimary)
+                            .frame(minHeight: 44)
                             .padding(.trailing, 16)
                             .padding(.bottom, 4)
                         }
@@ -1194,6 +1262,7 @@ struct DetailView: View {
                 // and Return plays whatever the arrows landed on.
                 .rowKeyboardNavigation(ids: songs.map { toEntry($0, fallbackArt: fallback).id })
             } else {
+                tableHeader(showsAlbum: kind(of: page) == .playlist)
                 LazyVStack(spacing: 0) {
                     ForEach(Array(songs.enumerated()), id: \.element.videoId) { index, song in
                         SongRow(
@@ -1210,7 +1279,9 @@ struct DetailView: View {
                             playNext: { controller.playNext(toEntry(song, fallbackArt: fallback)) },
                             addToQueue: { controller.addToQueue(toEntry(song, fallbackArt: fallback)) },
                             playlistBrowseId: browseId,
-                            playlistOwned: page.playlistOwned == true
+                            playlistOwned: page.playlistOwned == true,
+                            index: tableIndex(index),
+                            showsAlbum: kind(of: page) == .playlist
                         )
                         .onAppear {
                             if song.videoId == songs.last?.videoId {
@@ -1221,6 +1292,45 @@ struct DetailView: View {
                 }
                 .rowKeyboardNavigation(ids: songs.map { toEntry($0, fallbackArt: fallback).id })
             }
+    }
+
+    /// The Mac track table's row number; a phone row has none.
+    private func tableIndex(_ offset: Int) -> Int? {
+        #if os(macOS)
+        offset + 1
+        #else
+        nil
+        #endif
+    }
+
+    /// The Mac track table's column heads, matching `SongRow`'s table layout.
+    @ViewBuilder
+    private func tableHeader(showsAlbum: Bool) -> some View {
+        #if os(macOS)
+        VStack(spacing: 6) {
+            HStack(spacing: 12) {
+                Text(verbatim: "#").frame(width: 24, alignment: .trailing)
+                Color.clear.frame(width: 40, height: 1)
+                Text("Title").frame(maxWidth: .infinity, alignment: .leading)
+                if showsAlbum {
+                    Text("Album").frame(maxWidth: .infinity, alignment: .leading)
+                }
+                Color.clear.frame(width: 60, height: 1)
+                Image(systemName: "clock")
+                    .frame(minWidth: 44, alignment: .trailing)
+                    .accessibilityLabel("Duration")
+                Color.clear.frame(width: 32, height: 1)
+            }
+            .font(.system(size: 14))
+            .foregroundStyle(DS.Palette.textSubdued)
+            .padding(.horizontal, 8)
+            Rectangle()
+                .fill(DS.Palette.divider)
+                .frame(height: 1)
+        }
+        .padding(.bottom, 8)
+        .accessibilityHidden(true)
+        #endif
     }
 
     /// An artist's top songs as upstream lays them out: columns of four, at most
@@ -1237,7 +1347,7 @@ struct DetailView: View {
         let columns = stride(from: 0, to: top.count, by: 4).map { Array(top[$0..<min($0 + 4, top.count)]) }
         // One column fills the width minus a peek on a phone; wider layouts
         // fit as many 360 pt columns as there is room for.
-        let columnWidth = min(max(width - 32 - 36, 260), 360)
+        let columnWidth = min(max(width - 32 - 36, 260), isWide ? 420 : 360)
         let queue = top.map { toEntry($0, fallbackArt: fallback) }
         return ScrollView(.horizontal, showsIndicators: false) {
             LazyHStack(alignment: .top, spacing: 12) {
@@ -1255,7 +1365,8 @@ struct DetailView: View {
                                     )
                                 },
                                 playNext: { controller.playNext(toEntry(song, fallbackArt: fallback)) },
-                                addToQueue: { controller.addToQueue(toEntry(song, fallbackArt: fallback)) }
+                                addToQueue: { controller.addToQueue(toEntry(song, fallbackArt: fallback)) },
+                                index: tableIndex(columnIndex * 4 + rowIndex)
                             )
                         }
                     }
@@ -1312,17 +1423,17 @@ struct DetailView: View {
                 Button {
                     Task { await addSuggested(song, to: page) }
                 } label: {
-                    Image(systemName: "plus.circle.fill")
-                        .font(.title2)
-                        .foregroundStyle(.tint)
-                        .frame(width: 36, height: 36)
+                    Image(systemName: "plus.circle")
+                        .font(.system(size: 22, weight: .regular))
+                        .foregroundStyle(DS.Palette.textSubdued)
+                        .frame(width: 44, height: 44)
                         .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Add \(song.title) to \(page.title)")
             }
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, pagePadding - 8)
     }
 
     /// Adds one of the suggested tracks to this playlist: out of the Suggested
@@ -1690,6 +1801,8 @@ private struct DetailSkeleton: View {
     var isArtist: Bool
     var wide: Bool
 
+    private var padding: CGFloat { wide ? DS.Metrics.pagePaddingMac : DS.Metrics.pagePadding }
+
     var body: some View {
         GeometryReader { geo in
             let width = geo.size.width
@@ -1705,247 +1818,197 @@ private struct DetailSkeleton: View {
             #endif
             .scrollDisabled(true)
         }
+        .background(DS.Palette.base.ignoresSafeArea())
         .accessibilityElement()
         .accessibilityLabel("Loading")
     }
 
-    /// `artistHeader`'s box: the hero at its real height, the name and the
-    /// Shuffle / Play / Subscribe circles on its foot, then "Top songs".
+    /// `artistHeader`'s box: the hero at its real height with the name on its
+    /// foot, the Play / Shuffle / Subscribe row, then "Top songs".
     private func artist(width: CGFloat, height: CGFloat) -> some View {
         let artHeight = min(width / 0.95, height * 0.55)
-        return VStack(spacing: 0) {
-            ZStack(alignment: .bottom) {
+        return VStack(alignment: .leading, spacing: 0) {
+            ZStack(alignment: .bottomLeading) {
                 SkeletonBlock(height: artHeight, cornerRadius: 0)
-                    .frame(maxHeight: .infinity, alignment: .top)
-                VStack(spacing: 14) {
-                    SkeletonBlock(height: 30, cornerRadius: 8)
-                        .frame(width: min(width * 0.5, 260))
-                    HStack(spacing: 24) {
-                        Circle().fill(.quaternary).frame(width: 52, height: 52)
-                        Circle().fill(.quaternary).frame(width: 70, height: 70)
-                        Circle().fill(.quaternary).frame(width: 52, height: 52)
-                    }
-                }
-                .padding(.bottom, 12)
+                SkeletonBlock(height: 40, cornerRadius: 6)
+                    .frame(width: min(width * 0.5, 300))
+                    .padding(.horizontal, padding)
+                    .padding(.bottom, 16)
             }
-            .frame(height: artHeight + 44)
-
+            .frame(height: artHeight)
+            actionRow
+                .padding(.horizontal, padding)
+                .padding(.vertical, 12)
             VStack(alignment: .leading, spacing: 8) {
-                SkeletonBlock(height: 20, cornerRadius: 6).frame(width: 110)
-                    .padding(.horizontal, 12)
+                SkeletonBlock(height: 22, cornerRadius: 6).frame(width: 120)
+                    .padding(.horizontal, 8)
                     .padding(.top, 8)
                 VStack(spacing: 0) {
                     ForEach(0..<4, id: \.self) { _ in SkeletonSongRow() }
                 }
             }
-            .padding(.horizontal, 16)
-            .frame(maxWidth: 860, alignment: .leading)
-            .frame(maxWidth: .infinity)
+            .padding(.horizontal, padding - 8)
         }
     }
 
-    /// `releaseHeader`'s stack: the sleeve (`releaseSleeve`), title, credit and
-    /// info lines, and the action row as wide or narrow draws it.
+    /// `releaseHeader`'s layout: sleeve beside the text on a wide window,
+    /// above it on a phone, then the action row and rows.
     private func release(width: CGFloat) -> some View {
-        let sleeve = wide ? 240 : min(210, max(140, width * 0.5))
-        return VStack(spacing: 14) {
-            SkeletonBlock(height: sleeve, cornerRadius: 12)
-                .frame(width: sleeve)
-            VStack(spacing: 8) {
-                SkeletonBlock(height: 22, cornerRadius: 6).frame(width: min(width * 0.55, 280))
-                SkeletonBlock(height: 16, cornerRadius: 5).frame(width: min(width * 0.35, 170))
-                SkeletonBlock(height: 11, cornerRadius: 4).frame(width: min(width * 0.45, 200))
-            }
-            HStack(spacing: 12) {
-                if wide {
-                    SkeletonBlock(height: 46, cornerRadius: 23).frame(width: 111)
-                    SkeletonBlock(height: 46, cornerRadius: 23).frame(width: 95)
-                } else {
-                    Circle().fill(.quaternary).frame(width: 46, height: 46)
-                    Circle().fill(.quaternary).frame(width: 46, height: 46)
+        let sleeve = wide ? 232 : min(250, max(160, width * 0.62))
+        return VStack(alignment: .leading, spacing: wide ? 24 : 14) {
+            if wide {
+                HStack(alignment: .bottom, spacing: 24) {
+                    SkeletonBlock(height: sleeve).frame(width: sleeve)
+                    textLines(width: width)
                 }
-                Circle().fill(.quaternary).frame(width: 46, height: 46)
-                Circle().fill(.quaternary).frame(width: 46, height: 46)
+            } else {
+                SkeletonBlock(height: sleeve).frame(width: sleeve)
+                    .frame(maxWidth: .infinity)
+                textLines(width: width)
             }
-            .padding(.top, 6)
+            actionRow
             VStack(spacing: 0) {
                 ForEach(0..<8, id: \.self) { _ in SkeletonSongRow() }
             }
-            .padding(.top, 8)
+            .padding(.horizontal, -8)
         }
-        .frame(maxWidth: 860)
-        .frame(maxWidth: .infinity)
-        .padding(.horizontal, 24)
-        .padding(.top, wide ? 24 : 10)
+        .padding(.horizontal, padding)
+        .padding(.top, wide ? 32 : 10)
+    }
+
+    private func textLines(width: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if wide { SkeletonBlock(height: 12, cornerRadius: 4).frame(width: 60) }
+            SkeletonBlock(height: wide ? 48 : 24, cornerRadius: 6).frame(width: min(width * 0.55, wide ? 420 : 260))
+            SkeletonBlock(height: 12, cornerRadius: 4).frame(width: min(width * 0.45, 240))
+        }
+    }
+
+    private var actionRow: some View {
+        HStack(spacing: 20) {
+            Circle().fill(DS.Palette.highlight).frame(width: 56, height: 56)
+            Circle().fill(DS.Palette.highlight).frame(width: 28, height: 28)
+            Circle().fill(DS.Palette.highlight).frame(width: 28, height: 28)
+            Circle().fill(DS.Palette.highlight).frame(width: 28, height: 28)
+        }
     }
 }
 
-// MARK: - Circular Action Buttons
+// MARK: - Action row controls
 
+/// The phone release header's sleeve: it shrinks, fades and lags behind as
+/// the page scrolls up, as a streaming client's does. Read from the scroll
+/// position by `visualEffect`, so scrolling never re-renders the page.
+private struct CollapsingCover: ViewModifier {
+    var enabled: Bool
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content.visualEffect { view, proxy in
+                let scrolled = max(0, 10 - proxy.frame(in: .scrollView).minY)
+                let progress = min(scrolled / 240, 1)
+                return view
+                    .scaleEffect(1 - 0.3 * progress, anchor: .bottom)
+                    .opacity(1 - progress)
+                    .offset(y: scrolled * 0.45)
+            }
+        } else {
+            content
+        }
+    }
+}
+
+/// One of the action row's glyph buttons: a bare subdued glyph that turns
+/// white on hover and green when on, in a hit area of at least 44pt (phone)
+/// or 32pt (Mac). No filled disc, so nothing is ever white on green.
 private struct CircleIconButton: View {
     let icon: Image
     let label: String
-    var size: CGFloat = 46
-    /// Upstream's artist-row look: a light veil with a hairline edge rather
-    /// than the flat grey disc.
-    var veiled: Bool = false
+    var size: CGFloat = 44
     var active: Bool = false
     var activeColor: Color? = nil
     var disabled: Bool = false
     let action: () -> Void
+    @State private var hovering = false
 
     var body: some View {
         Button(action: action) {
-            Circle()
-                .fill(active ? (activeColor ?? .accentColor) : Color.primary.opacity(veiled ? 0.10 : 0.12))
-                .overlay {
-                    if veiled {
-                        Circle().strokeBorder(Color.white.opacity(0.14), lineWidth: 1)
-                    }
-                }
-                .overlay {
-                    icon
-                        .renderingMode(.template)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: size * 0.44, height: size * 0.44)
-                        .foregroundStyle(active ? Color.white : Color.primary)
-                }
+            icon
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+                .frame(width: min(26, size * 0.6), height: min(26, size * 0.6))
+                .foregroundStyle(
+                    active ? (activeColor ?? DS.Palette.accent)
+                        : hovering ? DS.Palette.textPrimary : DS.Palette.textSubdued
+                )
                 .frame(width: size, height: size)
+                .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(DSPressScale())
         .disabled(disabled)
         .opacity(disabled ? 0.45 : 1)
+        .onHover { hovering = $0 }
         .accessibilityLabel(label)
+        .accessibilityAddTraits(active ? .isSelected : [])
         .help(label)
     }
 }
 
-/// The artist page's Play: a filled circle with the glyph punched out of it,
-/// so the page shows through, as Apple's does (upstream `PlayCircle`, icon
-/// at 56% of the circle).
-private struct PlayCircle: View {
-    var isPlaying: Bool
-    var size: CGFloat = 70
-    var color: Color = .white
+/// The artist page's Subscribe, drawn as the outlined Follow capsule.
+private struct SubscribeCapsule: View {
+    var subscribed: Bool
+    var disabled: Bool
     let action: () -> Void
+    @State private var hovering = false
 
     var body: some View {
         Button(action: action) {
-            ZStack {
-                Circle().fill(color)
-                Image(systemName: isPlaying ? "pause.fill" : "play.fill")
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: size * 0.56 * 0.6, height: size * 0.56 * 0.6)
-                    .offset(x: isPlaying ? 0 : size * 0.03)
-                    .blendMode(.destinationOut)
-            }
-            .compositingGroup()
-            .frame(width: size, height: size)
-            .contentShape(Circle())
+            Text(subscribed ? "Subscribed" : "Subscribe")
+                .scaledFont(size: 14, weight: .bold, relativeTo: .callout)
+                .foregroundStyle(DS.Palette.textPrimary)
+                .padding(.horizontal, 16)
+                .frame(minHeight: 32)
+                .background(Capsule().strokeBorder(
+                    hovering ? DS.Palette.textPrimary : DS.Palette.textMuted, lineWidth: 1
+                ))
+                #if os(iOS)
+                .frame(minHeight: 44)
+                #endif
+                .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(isPlaying ? "Pause" : "Play")
-        .help(isPlaying ? "Pause" : "Play")
+        .buttonStyle(DSPressScale())
+        .disabled(disabled)
+        .opacity(disabled ? 0.45 : 1)
+        .onHover { hovering = $0 }
+        .accessibilityLabel(subscribed ? "Unsubscribe" : "Subscribe")
+        .accessibilityAddTraits(subscribed ? .isSelected : [])
+        .help(subscribed ? "Unsubscribe" : "Subscribe")
     }
 }
 
-private struct PlayPill: View {
-    var iconOnly: Bool = true
-    var size: CGFloat = 46
-    var isPlaying: Bool = false
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Group {
-                if iconOnly {
-                    Circle()
-                        .fill(Color.white)
-                        .overlay {
-                            Image(systemName: isPlaying ? "pause.fill" : "play.fill")
-                                .resizable()
-                                .scaledToFit()
-                                .frame(width: size * 0.40, height: size * 0.40)
-                                .offset(x: isPlaying ? 0 : 1.5)
-                                .foregroundStyle(Color.black)
-                        }
-                        .frame(width: size, height: size)
-                } else {
-                    HStack(spacing: 8) {
-                        Image(systemName: isPlaying ? "pause.fill" : "play.fill")
-                            .font(.body.weight(.bold))
-                            .foregroundStyle(Color.black)
-                        Text(isPlaying ? "Pause" : "Play")
-                            .font(.body.weight(.semibold))
-                            .foregroundStyle(Color.black)
-                    }
-                    .padding(.horizontal, 24)
-                    .frame(height: size)
-                    .background(Color.white, in: Capsule())
-                }
-            }
-            .shadow(color: .black.opacity(0.20), radius: 6, y: 3)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(isPlaying ? "Pause" : "Play")
-        .help(isPlaying ? "Pause" : "Play")
-    }
-}
-
-/// The secondary half of a release header's Play/Shuffle pair.
-///
-/// A capsule rather than a circle, so it reads as the peer of Play at a wide
-/// width; the phone layout keeps a circle, which fits beside the sleeve's title.
-private struct ShufflePill: View {
-    var size: CGFloat = 46
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 8) {
-                Image(.bchShuffle)
-                    .renderingMode(.template)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: size * 0.38, height: size * 0.38)
-                Text("Shuffle")
-                    .font(.body.weight(.semibold))
-            }
-            .padding(.horizontal, 20)
-            .frame(height: size)
-            .background(.thinMaterial, in: Capsule())
-            .overlay(Capsule().strokeBorder(.primary.opacity(0.12), lineWidth: 0.5))
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Shuffle")
-        .help("Shuffle")
-    }
-}
-
+/// A glyph that opens a menu: the row's "…", and the download arrow.
 private struct CircleMenuButton<Content: View>: View {
     let label: String
-    var size: CGFloat = 46
+    var systemImage: String = "ellipsis"
+    var active: Bool = false
+    var size: CGFloat = 44
     @ViewBuilder let content: () -> Content
 
     var body: some View {
         Menu {
             content()
         } label: {
-            Circle()
-                .fill(Color.primary.opacity(0.12))
-                .overlay {
-                    Image(systemName: "ellipsis")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(Color.primary)
-                }
+            Image(systemName: systemImage)
+                .font(.system(size: systemImage == "ellipsis" ? 20 : 24, weight: systemImage == "ellipsis" ? .bold : .regular))
+                .foregroundStyle(active ? DS.Palette.accent : DS.Palette.textSubdued)
                 .frame(width: size, height: size)
+                .contentShape(.rect)
         }
         #if os(macOS)
         // AppKit's borderless menu draws only a label's text and image, so
-        // the circle came out as a bare ellipsis glyph. The button style with
-        // a plain button draws the label as built.
+        // the glyph's frame was lost. The button style with a plain button
+        // draws the label as built.
         .menuStyle(.button)
         .buttonStyle(.plain)
         .menuIndicator(.hidden)

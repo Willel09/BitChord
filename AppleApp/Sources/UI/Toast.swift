@@ -158,9 +158,15 @@ struct ToastHost: View {
             }
         }
         .animation(.spring(response: 0.36, dampingFraction: 0.86), value: center.current)
-        // A toast is decorative confirmation; the action it announces has already
-        // happened, and re-announcing it would double up with whatever caused it.
+        // Hit testing only while a notice shows, so the host never blocks the
+        // page beneath it.
         .allowsHitTesting(center.current != nil)
+        // The banner is the only feedback many actions give ("Added to queue",
+        // a Wi-Fi-only refusal), so VoiceOver hears it as it appears.
+        .onChange(of: center.current?.id) { _, id in
+            guard id != nil, let message = center.current?.message else { return }
+            AccessibilityNotification.Announcement(message).post()
+        }
         .sheet(item: trackLogBinding) { entry in
             TrackLogSheet(entry: entry)
         }
@@ -201,44 +207,55 @@ private struct ToastBanner: View {
     @Environment(ToastCenter.self) private var center
 
     var body: some View {
+        // The streaming-app snackbar: a light rounded bar with dark text,
+        // floating just above the player.
         HStack(spacing: 10) {
             Image(systemName: symbol)
-                .font(.callout)
+                .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(tint)
             // Never truncated: the failure messages are the ones that say what
             // to do, and their advice is in the last clause (issue 17).
             Text(notice.message)
-                .font(.callout)
-                .foregroundStyle(.primary)
+                .scaledFont(size: 14, weight: .semibold, relativeTo: .callout)
+                .foregroundStyle(Self.ink)
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
             if let action = notice.action {
-                Button(action.title) {
+                Button {
                     action.perform()
                     center.dismiss()
+                } label: {
+                    Text(action.title)
+                        .scaledFont(size: 14, weight: .bold, relativeTo: .callout)
+                        .foregroundStyle(Self.ink)
+                        .underline()
+                        .frame(minHeight: 32)
+                        .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
-                .font(.callout.weight(.semibold))
             }
         }
-        .padding(.vertical, 10)
-        .padding(.horizontal, 14)
-        // A capsule only suits one line; a wrapped message in one has its
-        // first and last lines cut into by the ends.
-        .background(.regularMaterial, in: shape)
-        .overlay {
-            shape.strokeBorder(.separator.opacity(0.5), lineWidth: 0.5)
-        }
-        .shadow(color: .black.opacity(0.18), radius: 12, y: 4)
-        .frame(maxWidth: 420)
+        .padding(.vertical, 12)
+        .padding(.horizontal, 16)
+        .frame(minHeight: 44)
+        .background(shape.fill(Self.paper))
+        .shadow(color: .black.opacity(0.35), radius: 14, y: 6)
+        .frame(maxWidth: 440)
+        .environment(\.colorScheme, .light)
         // The whole message on hover too, as issue 17 asked.
         .help(notice.message)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isStaticText)
     }
 
+    /// The bar and its text: off-white with near-black, readable over any
+    /// artwork wash in either appearance.
+    private static let paper = Color(hex: 0xEBEBEB)
+    private static let ink = Color(hex: 0x121212)
+
     private var shape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: notice.message.count > 48 ? 18 : 22, style: .continuous)
+        RoundedRectangle(cornerRadius: DS.Metrics.panelRadius, style: .continuous)
     }
 
     private var symbol: String {
@@ -251,9 +268,10 @@ private struct ToastBanner: View {
 
     private var tint: Color {
         switch notice.kind {
-        case .success: .green
-        case .failure: .orange
-        case .info: .accentColor
+        // Dark enough to read on the light bar (the bright accent is not).
+        case .success: Color(hex: 0x117A37)
+        case .failure: Color(hex: 0xC4162A)
+        case .info: Self.ink
         }
     }
 }

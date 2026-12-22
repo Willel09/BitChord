@@ -63,7 +63,7 @@ struct ArtworkView: View {
                     .aspectRatio(1, contentMode: .fit)
             }
         }
-        .background(.quaternary)
+        .background(DS.Palette.highlight)
         .clipped()
         // No `.id()` here. Keying the subtree on the URL and byte count made
         // SwiftUI tear down and rebuild the whole image on every artwork change,
@@ -128,7 +128,7 @@ struct ArtworkView: View {
 
     private var placeholder: some View {
         ZStack {
-            Rectangle().fill(.quaternary.opacity(0.6))
+            Rectangle().fill(DS.Palette.highlight)
             GeometryReader { proxy in
                 Image(.bchMusicNote)
                     .resizable()
@@ -136,7 +136,7 @@ struct ArtworkView: View {
                     .frame(width: proxy.size.width * 0.4)
                     .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
             }
-            .foregroundStyle(.secondary)
+            .foregroundStyle(DS.Palette.textMuted)
         }
     }
 }
@@ -148,9 +148,9 @@ private struct RemoteArtwork: View {
 
     @ViewBuilder private var missingArtwork: some View {
         if let fallbackInitials {
-            Text(fallbackInitials).font(.title2.weight(.semibold)).foregroundStyle(.secondary)
+            Text(fallbackInitials).font(.title2.weight(.bold)).foregroundStyle(DS.Palette.textSubdued)
         } else if finished && LocalArtwork.isReference(url) {
-            Image(.bchMusicNote).resizable().scaledToFit().padding(20).foregroundStyle(.secondary)
+            Image(.bchMusicNote).resizable().scaledToFit().padding(20).foregroundStyle(DS.Palette.textMuted)
         } else {
             ProgressView().controlSize(.mini)
         }
@@ -167,14 +167,14 @@ private struct RemoteArtwork: View {
             if let image {
                 Image(uiImage: image).resizable().scaledToFill()
             } else {
-                Rectangle().fill(.quaternary.opacity(0.6))
+                Rectangle().fill(DS.Palette.highlight)
                     .overlay { missingArtwork }
             }
 #else
             if let image {
                 Image(nsImage: image).resizable().scaledToFill()
             } else {
-                Rectangle().fill(.quaternary.opacity(0.6))
+                Rectangle().fill(DS.Palette.highlight)
                     .overlay { missingArtwork }
             }
 #endif
@@ -366,13 +366,13 @@ enum SharedArtwork {
 /// Upstream `Skeletons.kt`'s shimmer — the loading look on every feed.
 struct SkeletonBlock: View {
     var height: CGFloat
-    var cornerRadius: CGFloat = Theme.Metrics.rowRadius
+    var cornerRadius: CGFloat = DS.Metrics.artRadius
     @State private var phase: Bool = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-            .fill(.quaternary)
+            .fill(DS.Palette.highlight)
             .frame(height: height)
             // A skeleton that still pulses is still motion. With Reduce Motion on
             // it is a static placeholder, which is what the setting is asking for.
@@ -396,18 +396,19 @@ struct SkeletonSongRow: View {
     var body: some View {
         HStack(spacing: 12) {
             if showArt {
-                SkeletonBlock(height: 44, cornerRadius: 8)
-                    .frame(width: 44)
+                SkeletonBlock(height: DS.Metrics.rowArt, cornerRadius: DS.Metrics.artRadius)
+                    .frame(width: DS.Metrics.rowArt)
             }
             VStack(alignment: .leading, spacing: 8) {
-                SkeletonBlock(height: 12)
+                SkeletonBlock(height: 12, cornerRadius: 6)
                     .frame(maxWidth: 190, alignment: .leading)
-                SkeletonBlock(height: 10)
+                SkeletonBlock(height: 10, cornerRadius: 5)
                     .frame(maxWidth: 128, alignment: .leading)
             }
         }
-        // SongRow's own padding around its 44pt art: 52pt a row.
+        // SongRow's own padding around its 48pt art: a 56pt row.
         .padding(.vertical, 4)
+        .padding(.horizontal, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityHidden(true)
     }
@@ -436,7 +437,7 @@ struct SkeletonRows: View {
 /// One loading shelf card, square like the artwork cards it stands in for.
 struct SkeletonShelfCard: View {
     var side: CGFloat = Theme.Metrics.shelfCard
-    var cornerRadius: CGFloat = 12
+    var cornerRadius: CGFloat = DS.Metrics.artRadius
 
     var body: some View {
         SkeletonBlock(height: side, cornerRadius: cornerRadius)
@@ -511,23 +512,36 @@ struct EmptyStateView: View {
     }
 
     var body: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 10) {
             icon
                 .resizable()
                 .scaledToFit()
-                .frame(width: 42)
-                .foregroundStyle(.secondary)
-                .padding(.bottom, 4)
+                .frame(width: 44)
+                .foregroundStyle(DS.Palette.textSubdued)
+                .padding(.bottom, 6)
             Text(title)
-                .font(.title3.weight(.bold))
-            subtitleLabel
-                .font(.callout)
-                .foregroundStyle(.secondary)
+                .scaledFont(size: 24, weight: .bold, relativeTo: .title2)
+                .foregroundStyle(DS.Palette.textPrimary)
                 .multilineTextAlignment(.center)
+            subtitleLabel
+                .scaledFont(size: 14, relativeTo: .callout)
+                .foregroundStyle(DS.Palette.textSubdued)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 420)
             if let buttonTitle, let action {
-                Button(buttonTitle, action: action)
-                    .buttonStyle(.bordered)
-                    .padding(.top, 6)
+                // The streaming look's empty-state call to action: a white
+                // pill with dark text, never white on green.
+                Button(action: action) {
+                    Text(buttonTitle)
+                        .scaledFont(size: 14, weight: .bold, relativeTo: .callout)
+                        .foregroundStyle(DS.Palette.base)
+                        .padding(.horizontal, 22)
+                        .frame(minHeight: 44)
+                        .background(Capsule().fill(DS.Palette.textPrimary))
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(DSPressScale(scale: 0.97))
+                .padding(.top, 10)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -548,7 +562,7 @@ struct EmptyStateView: View {
 /// server, so the app does no per-frame work at all.
 struct PlayingBars: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    var color: Color = .accentColor
+    var color: Color = DS.Palette.accent
 
     var body: some View {
         PlayingBarsLayers(color: color, animated: !reduceMotion)
@@ -868,6 +882,13 @@ extension EnvironmentValues {
 /// A queue row: artwork, title/artist, duration; hover highlight, context
 /// menu (macOS nuance from UI spec §5). Rows always show a sleeve — album
 /// tracks that omit per-song art inherit the page cover at the call site.
+///
+/// Drawn as the streaming-app track row: 48pt sleeve, 16pt title (green when it
+/// is the playing track), 13pt subdued subtitle with the explicit badge, and a
+/// trailing "…" that opens the same song menu the long press / right click
+/// does. On the Mac a page can pass `index` to get the track-table look: a
+/// number column that turns into a play glyph on hover and into the playing
+/// bars while this track plays.
 struct SongRow: View {
     let entry: QueueEntry
     var isCurrent: Bool = false
@@ -876,13 +897,22 @@ struct SongRow: View {
     var addToQueue: (() -> Void)?
     var playlistBrowseId: String? = nil
     var playlistOwned: Bool = false
+    /// The row's 1-based position in a track table (Mac). `nil` draws the
+    /// ordinary row; presentation only.
+    var index: Int? = nil
+    /// Whether the Mac track table shows the album column.
+    var showsAlbum: Bool = false
 
     @Environment(PlaybackController.self) private var controller
     @Environment(AuthController.self) private var auth
     @Environment(ToastCenter.self) private var toast
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.colorScheme) private var colorScheme
     @State private var hovering = false
     @Environment(\.rowSelection) private var rowSelection
+    #if os(macOS)
+    @Environment(\.rowFocus) private var rowFocus
+    #endif
 
     /// How many lines a track's text may take.
     ///
@@ -909,11 +939,34 @@ struct SongRow: View {
         false
         #endif
     }
+    /// The hover-only controls also show for the keyboard: on the selected or
+    /// focused row, not just under the pointer.
+    private var revealsControls: Bool {
+        #if os(macOS)
+        hovering || isSelected || rowFocus?.wrappedValue == entry.id
+        #else
+        true
+        #endif
+    }
     private var buffering: Bool { controller.current?.id == entry.id && controller.isBuffering }
 
     /// Rows observe only the presence index, without scanning or validating assets.
     private var isDownloaded: Bool {
         !entry.isLocal && DownloadStore.shared.isDownloaded(entry)
+    }
+
+    /// The playing track's green, darkened on a light page where the bright
+    /// accent would fail contrast as text.
+    private var activeTint: Color {
+        colorScheme == .dark ? DS.Palette.accent : Color(hex: 0x117A37)
+    }
+
+    private var tableMode: Bool {
+        #if os(macOS)
+        index != nil
+        #else
+        false
+        #endif
     }
 
     var body: some View {
@@ -928,27 +981,51 @@ struct SongRow: View {
             #else
             // A phone row is the play button itself: there is no pointer to
             // select with, and a double click would mean starting it twice.
-            Button(action: play) {
-                rowContent
+            // The "…" sits beside the button, not inside its label, so its
+            // menu opens instead of the tap starting the track.
+            HStack(spacing: 0) {
+                Button(action: play) {
+                    rowContent
+                }
+                .buttonStyle(.plain)
+                moreMenu
             }
-            .buttonStyle(.plain)
             #endif
         }
         .background {
-            RoundedRectangle(cornerRadius: Theme.Metrics.rowRadius, style: .continuous)
+            RoundedRectangle(cornerRadius: DS.Metrics.artRadius, style: .continuous)
                 .fill(rowFill)
         }
+        #if os(macOS)
+        .overlay {
+            // A visible keyboard focus ring: the selected tint alone is faint
+            // on the dark page.
+            if rowFocus?.wrappedValue == entry.id {
+                RoundedRectangle(cornerRadius: DS.Metrics.artRadius, style: .continuous)
+                    .strokeBorder(DS.Palette.textPrimary.opacity(0.55), lineWidth: 1.5)
+                    .allowsHitTesting(false)
+            }
+        }
+        #endif
         .onHover { hovering = $0 }
+        .animation(.easeOut(duration: 0.12), value: hovering)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityLabel)
         .accessibilityAddTraits(active || isSelected ? [.isButton, .isSelected] : .isButton)
-        #if os(macOS)
         // The element ignores its children, so its actions belong on the element
         // rather than inside the row: VoiceOver's press and "Play" both start it,
-        // as they did when the row was a Button.
+        // as they did when the row was a Button. The row's other everyday
+        // actions are named too, so they are not swipe- or hover-only.
         .accessibilityAction { play() }
         .accessibilityAction(named: "Play") { play() }
-        #endif
+        .accessibilityAction(named: "Play Next") {
+            (playNext ?? { controller.playNext(entry) })()
+            toast.queueNotice("Playing next: \(entry.title)")
+        }
+        .accessibilityAction(named: "Add to Queue") {
+            (addToQueue ?? { controller.addToQueue(entry) })()
+            toast.queueNotice("Added to queue: \(entry.title)")
+        }
         .songContextMenu(entry, playlistBrowseId: playlistBrowseId, playlistOwned: playlistOwned)
         #if os(iOS)
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
@@ -968,7 +1045,10 @@ struct SongRow: View {
                 } label: {
                     Label("Queue", systemImage: "text.badge.plus")
                 }
-                .tint(Color.accentColor)
+                // A swipe button's label is always white, so it sits on the
+                // raised grey rather than the green (white on green fails
+                // contrast).
+                .tint(Color(hex: 0x3E3E3E))
             }
             if auth.signedIn, let vid = entry.videoId {
                 Button {
@@ -1005,32 +1085,54 @@ struct SongRow: View {
     /// The lane itself, shared by both platforms' interaction wrappers.
     private var rowContent: some View {
         HStack(spacing: 12) {
+            #if os(macOS)
+            if let index {
+                indexColumn(index)
+            }
+            #endif
             ZStack {
-                ArtworkView(entry: entry, side: 44)
-                    .clipShape(.rect(cornerRadius: 6, style: .continuous))
+                ArtworkView(entry: entry, side: tableMode ? 40 : DS.Metrics.rowArt)
+                    .clipShape(.rect(cornerRadius: DS.Metrics.artRadius, style: .continuous))
                 if buffering {
                     ProgressView().controlSize(.small)
                 }
             }
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(entry.title)
-                        .font(.body.weight(active ? .semibold : .regular))
-                        .foregroundStyle(active ? Color.accentColor : .primary)
+                        .scaledFont(size: 16, relativeTo: .body)
+                        .foregroundStyle(active ? activeTint : DS.Palette.textPrimary)
                         .lineLimit(titleLines)
-                    if entry.isExplicit == true {
-                        ExplicitMark(color: .secondary, size: 13)
-                    }
-                    if active { PlayingBars() }
+                    // The table's number column already carries the bars.
+                    if active && !tableMode { PlayingBars(color: activeTint) }
                 }
-                if !entry.artist.isEmpty {
-                    Text(entry.artist)
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(titleLines)
+                if !entry.artist.isEmpty || entry.isExplicit == true {
+                    HStack(spacing: 5) {
+                        if entry.isExplicit == true {
+                            ExplicitMark(color: DS.Palette.textSubdued, size: 12)
+                        }
+                        if !entry.artist.isEmpty {
+                            Text(entry.artist)
+                                .scaledFont(size: 13, relativeTo: .subheadline)
+                                .foregroundStyle(DS.Palette.textSubdued)
+                                .lineLimit(titleLines)
+                        }
+                    }
                 }
             }
-            Spacer(minLength: 8)
+            .frame(maxWidth: tableMode ? .infinity : nil, alignment: .leading)
+            #if os(macOS)
+            if tableMode && showsAlbum {
+                Text(entry.albumName ?? "")
+                    .scaledFont(size: 14, relativeTo: .callout)
+                    .foregroundStyle(DS.Palette.textSubdued)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            #endif
+            if !tableMode {
+                Spacer(minLength: 8)
+            }
             if let activity = DownloadStore.shared.activity(for: entry), activity.phase != .saved {
                 DownloadProgressIndicator(activity: activity)
             } else if isDownloaded {
@@ -1038,70 +1140,127 @@ struct SongRow: View {
                 // on the device, so a Download menu row is not a mystery.
                 Image(systemName: "arrow.down.circle.fill")
                     .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(activeTint)
                     .accessibilityLabel("Downloaded")
-            }
-            if let text = entry.durationText, !text.isEmpty {
-                Text(text)
-                    .font(.callout.monospacedDigit())
-                    .foregroundStyle(.secondary)
             }
             #if os(iOS)
             if isStarred {
                 Image(systemName: "star.fill")
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(DS.Palette.textSubdued)
                     .accessibilityHidden(true)
             }
             #endif
             #if os(macOS)
-            if hovering {
-                HStack(spacing: 4) {
-                    Button {
-                        (playNext ?? { controller.playNext(entry) })()
-                        toast.queueNotice("Playing next: \(entry.title)")
-                    } label: {
-                        Image(systemName: "text.line.first.and.arrowtriangle.forward")
-                            .frame(width: 24, height: 26)
-                    }
-                    .buttonStyle(.plain)
-                    .help("Play Next")
-                    .accessibilityLabel("Play Next")
-                    Button {
-                        (addToQueue ?? { controller.addToQueue(entry) })()
-                        toast.queueNotice("Added to queue: \(entry.title)")
-                    } label: {
-                        Image(systemName: "text.badge.plus")
-                            .frame(width: 24, height: 26)
-                    }
-                    .buttonStyle(.plain)
-                    .help("Add to Queue")
-                    .accessibilityLabel("Add to Queue")
+            // Always laid out, shown on hover or keyboard focus, so the columns
+            // do not jump as the pointer moves down the list.
+            HStack(spacing: 4) {
+                Button {
+                    (playNext ?? { controller.playNext(entry) })()
+                    toast.queueNotice("Playing next: \(entry.title)")
+                } label: {
+                    Image(systemName: "text.line.first.and.arrowtriangle.forward")
+                        .frame(width: 28, height: 32)
+                        .contentShape(.rect)
                 }
-                .foregroundStyle(.secondary)
+                .buttonStyle(.plain)
+                .help("Play Next")
+                .accessibilityLabel("Play Next")
+                Button {
+                    (addToQueue ?? { controller.addToQueue(entry) })()
+                    toast.queueNotice("Added to queue: \(entry.title)")
+                } label: {
+                    Image(systemName: "text.badge.plus")
+                        .frame(width: 28, height: 32)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .help("Add to Queue")
+                .accessibilityLabel("Add to Queue")
             }
+            .foregroundStyle(DS.Palette.textSubdued)
+            .opacity(revealsControls ? 1 : 0)
+            .allowsHitTesting(revealsControls)
             #endif
-            Image(.bchChevronRight)
-                .resizable()
-                .scaledToFit()
-                .frame(width: 12)
-                .foregroundStyle(.tertiary)
-                .opacity(hovering ? 1 : 0)
-                .decorative()
+            if let text = entry.durationText, !text.isEmpty {
+                Text(text)
+                    .scaledFont(size: 14, relativeTo: .callout)
+                    .monospacedDigit()
+                    .foregroundStyle(DS.Palette.textSubdued)
+                    .frame(minWidth: tableMode ? 44 : nil, alignment: .trailing)
+            }
+            #if os(macOS)
+            moreMenu
+                .opacity(revealsControls ? 1 : 0)
+                .allowsHitTesting(revealsControls)
+            #endif
         }
-        .padding(.vertical, 4)
-        .padding(.horizontal, 8)
+        .padding(.vertical, tableMode ? 8 : 4)
+        .padding(.leading, 8)
+        .padding(.trailing, tableMode ? 8 : 4)
+        .frame(minHeight: DS.Metrics.rowHeight)
         .contentShape(.rect)
+    }
+
+    #if os(macOS)
+    /// The track table's first column: the number at rest, a play glyph under
+    /// the pointer, the green bars while this track plays.
+    @ViewBuilder
+    private func indexColumn(_ index: Int) -> some View {
+        Group {
+            if active {
+                PlayingBars(color: activeTint)
+            } else if hovering {
+                Image(systemName: "play.fill")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(DS.Palette.textPrimary)
+            } else {
+                Text("\(index)")
+                    .font(.system(size: 14).monospacedDigit())
+                    .foregroundStyle(DS.Palette.textSubdued)
+            }
+        }
+        .frame(width: 24, alignment: .trailing)
+        .accessibilityHidden(true)
+    }
+    #endif
+
+    /// The row's "…": the very song menu the context menu carries, so nothing
+    /// is reachable here that was not already reachable by long press.
+    private var moreMenu: some View {
+        Menu {
+            SongActionButtons(
+                entry: entry, playlistBrowseId: playlistBrowseId,
+                setVideoId: entry.setVideoId, playlistOwned: playlistOwned
+            )
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 15, weight: .bold))
+                .foregroundStyle(DS.Palette.textSubdued)
+                #if os(iOS)
+                .frame(width: 44, height: 44)
+                #else
+                .frame(width: 32, height: 32)
+                #endif
+                .contentShape(.rect)
+        }
+        .menuIndicator(.hidden)
+        #if os(macOS)
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        #endif
+        .fixedSize()
+        .help("More options for \(entry.title)")
+        .accessibilityLabel("More options for \(entry.title)")
     }
 
     private var rowFill: Color {
         #if os(macOS)
-        // A selected row outranks the playing and hover tints, including when
-        // keyboard navigation selects a row without starting playback.
-        if isSelected { return Color.accentColor.opacity(0.16) }
+        // A selected row outranks the hover tint, including when keyboard
+        // navigation selects a row without starting playback.
+        if isSelected { return DS.Palette.press }
         #endif
-        if active { return Color.primary.opacity(0.08) }
-        if hovering { return Color.primary.opacity(0.05) }
+        if hovering { return DS.Palette.highlight }
         return .clear
     }
 

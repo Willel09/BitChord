@@ -242,10 +242,10 @@ struct NowPlayingMorePopover: View {
                         ShareLink(item: shareURL) {
                             Image(systemName: "square.and.arrow.up")
                                 .scaledFont(size: 14, weight: .semibold)
-                                .foregroundStyle(.primary)
+                                .foregroundStyle(DS.Palette.textPrimary)
                                 .frame(maxWidth: .infinity)
                                 .frame(height: 34)
-                                .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                .background(DS.Palette.highlight, in: RoundedRectangle(cornerRadius: DS.Metrics.artRadius, style: .continuous))
                                 .contentShape(.rect)
                         }
                         .buttonStyle(.plain)
@@ -426,10 +426,10 @@ struct NowPlayingMorePopover: View {
         Button(action: action) {
             Image(systemName: systemImage)
                 .scaledFont(size: 14, weight: .semibold)
-                .foregroundStyle(active ? Color.accentColor : Color.primary)
+                .foregroundStyle(active ? DS.Palette.accent : DS.Palette.textPrimary)
                 .frame(maxWidth: .infinity)
                 .frame(height: 34)
-                .background(Color.primary.opacity(active ? 0.14 : 0.08), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .background(active ? DS.Palette.press : DS.Palette.highlight, in: RoundedRectangle(cornerRadius: DS.Metrics.artRadius, style: .continuous))
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -511,25 +511,25 @@ private struct PopoverMenuRow: View {
         Button(action: action) {
             HStack(spacing: 10) {
                 Image(systemName: systemImage)
-                    .scaledFont(size: 13, weight: .medium)
-                    .foregroundStyle(destructive ? Color.red : Color.primary.opacity(0.85))
+                    .scaledFont(size: 14, weight: .medium)
+                    .foregroundStyle(destructive ? DS.Palette.danger : DS.Palette.textSubdued)
                     .frame(width: 18)
                 Text(title)
-                    .font(.system(size: 13))
-                    .foregroundStyle(destructive ? Color.red : Color.primary)
+                    .font(.system(size: 14))
+                    .foregroundStyle(destructive ? DS.Palette.danger : DS.Palette.textPrimary)
                     .lineLimit(1)
                 Spacer(minLength: 4)
                 if let trailingSystemImage {
                     Image(systemName: trailingSystemImage)
                         .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(DS.Palette.textSubdued)
                 }
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 6)
+            .padding(.horizontal, 10)
+            .frame(minHeight: 32)
             .background(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(hovering ? Color.primary.opacity(0.10) : Color.clear)
+                RoundedRectangle(cornerRadius: DS.Metrics.artRadius, style: .continuous)
+                    .fill(hovering ? DS.Palette.highlight : Color.clear)
             )
             .contentShape(.rect)
         }
@@ -840,22 +840,24 @@ struct ContextMenuPreview: View {
             ArtworkView(url: artworkUrl, data: artworkData, side: side)
                 .clipShape(roundArtwork
                     ? AnyShape(.circle)
-                    : AnyShape(.rect(cornerRadius: 12, style: .continuous)))
-                .shadow(color: .black.opacity(0.28), radius: 14, y: 6)
+                    : AnyShape(.rect(cornerRadius: DS.Metrics.artRadius, style: .continuous)))
+                .shadow(color: .black.opacity(0.5), radius: 18, y: 8)
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
-                    .font(.headline)
+                    .scaledFont(size: 16, weight: .bold, relativeTo: .headline)
+                    .foregroundStyle(DS.Palette.textPrimary)
                     .lineLimit(2)
                 if let subtitle, !subtitle.isEmpty {
                     Text(subtitle)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .scaledFont(size: 13, relativeTo: .subheadline)
+                        .foregroundStyle(DS.Palette.textSubdued)
                         .lineLimit(2)
                 }
             }
         }
         .padding(16)
         .frame(width: 280, alignment: .leading)
+        .background(DS.Palette.elevated)
     }
 
     init(artworkUrl: String?, artworkData: Data? = nil, title: String, subtitle: String?, roundArtwork: Bool = false) {
@@ -1371,22 +1373,39 @@ struct ConfirmationDialog<ConfirmLabel: View>: View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 10) {
                 Text(title)
-                    .font(.headline)
+                    .scaledFont(size: 22, weight: .bold, relativeTo: .title3)
+                    .foregroundStyle(DS.Palette.textPrimary)
                 Text(message)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .scaledFont(size: 14, relativeTo: .subheadline)
+                    .foregroundStyle(DS.Palette.textSubdued)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 8)
+                // The confirm is a solid pill with dark text: the red for a
+                // destructive verb, otherwise the page's white; never white
+                // text on a bright fill.
                 Button(action: { onConfirm(); dismiss() }) {
                     confirmLabel()
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(destructive ? Color.black : DS.Palette.base)
                         .frame(maxWidth: .infinity)
+                        .frame(minHeight: 44)
+                        .background(Capsule().fill(destructive ? DS.Palette.danger : DS.Palette.textPrimary))
+                        .contentShape(Capsule())
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(destructive ? .red : .accentColor)
-                Button("Cancel", role: .cancel) { dismiss() }
-                    .frame(maxWidth: .infinity)
+                .buttonStyle(DSPressScale(scale: 0.98))
+                Button(role: .cancel) { dismiss() } label: {
+                    Text("Cancel")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(DS.Palette.textPrimary)
+                        .frame(maxWidth: .infinity)
+                        .frame(minHeight: 44)
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(DSPressScale(scale: 0.98))
             }
             .padding(20)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(DS.Palette.elevated.ignoresSafeArea())
             .navigationTitle("Confirm")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
