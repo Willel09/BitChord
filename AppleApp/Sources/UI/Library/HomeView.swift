@@ -258,11 +258,17 @@ struct HomeView: View {
                                 Label("More items couldn't load", systemImage: "exclamationmark.circle")
                                     .foregroundStyle(DS.Palette.textSubdued)
                                 Spacer(minLength: 8)
-                                Button("Retry") { Task { await feed.loadMore() } }
-                                    .buttonStyle(.plain)
-                                    .scaledFont(size: 14, weight: .bold)
-                                    .foregroundStyle(DS.Palette.textPrimary)
-                                    .frame(minHeight: 44)
+                                Button {
+                                    Task { await feed.loadMore() }
+                                } label: {
+                                    Text("Retry")
+                                        .scaledFont(size: 14, weight: .bold)
+                                        .foregroundStyle(DS.Palette.textPrimary)
+                                        .padding(.horizontal, 12)
+                                        .frame(minWidth: 44, minHeight: 44)
+                                        .contentShape(.rect)
+                                }
+                                .buttonStyle(.plain)
                             }
                             .scaledFont(size: 14)
                             .padding(14)

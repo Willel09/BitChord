@@ -61,6 +61,54 @@ func shelfCardIsArtist(_ card: ShelfCard) -> Bool {
     return (card.videoId ?? "").isEmpty
 }
 
+/// Starts a card's track exactly as its tap does; shared by the hover play
+/// button and the "Play" accessibility action.
+@MainActor
+func playShelfCard(
+    _ card: ShelfCard, videoId: String, playContext: String?, videoShelf: String?,
+    controller: PlaybackController, appModel: AppModel
+) {
+    let entry = QueueEntry.youtube(
+        videoId: videoId, title: card.title, artist: card.subtitle ?? "",
+        thumbnailUrl: card.thumbnailUrl, isExplicit: card.isExplicit
+    )
+    if let videoShelf {
+        controller.playVideoShelfEntry(entry, context: videoShelf, appModel: appModel)
+    } else {
+        controller.playRadio(entry, context: playContext)
+    }
+}
+
+/// Adds a named "Play" accessibility action to cards whose tap plays a track.
+struct ShelfCardPlayAction: ViewModifier {
+    let card: ShelfCard
+    var preferTrack: Bool = false
+    var playContext: String? = nil
+    var videoShelf: String? = nil
+    @Environment(PlaybackController.self) private var controller
+    @Environment(AppModel.self) private var appModel
+
+    func body(content: Content) -> some View {
+        if let videoId = shelfCardPlaysDirectly(card, preferTrack: preferTrack) {
+            content.accessibilityAction(named: "Play") {
+                playShelfCard(card, videoId: videoId, playContext: playContext,
+                              videoShelf: videoShelf, controller: controller, appModel: appModel)
+            }
+        } else {
+            content
+        }
+    }
+}
+
+extension View {
+    func shelfCardPlayAction(
+        _ card: ShelfCard, preferTrack: Bool = false, playContext: String? = nil, videoShelf: String? = nil
+    ) -> some View {
+        modifier(ShelfCardPlayAction(card: card, preferTrack: preferTrack,
+                                     playContext: playContext, videoShelf: videoShelf))
+    }
+}
+
 /// The green play button that slides in on a card on the Mac, on pointer hover
 /// and on keyboard focus. It runs the same action the card's tap does and is
 /// only drawn for cards whose tap plays; elsewhere (and on iOS) it is empty.
@@ -83,15 +131,8 @@ struct ShelfCardPlayButton: View {
         if let videoId = shelfCardPlaysDirectly(card, preferTrack: preferTrack) {
             let visible = hovering || focused
             DSPlayButton(size: size) {
-                let entry = QueueEntry.youtube(
-                    videoId: videoId, title: card.title, artist: card.subtitle ?? "",
-                    thumbnailUrl: card.thumbnailUrl, isExplicit: card.isExplicit
-                )
-                if let videoShelf {
-                    controller.playVideoShelfEntry(entry, context: videoShelf, appModel: appModel)
-                } else {
-                    controller.playRadio(entry, context: playContext)
-                }
+                playShelfCard(card, videoId: videoId, playContext: playContext,
+                              videoShelf: videoShelf, controller: controller, appModel: appModel)
             }
             .focused($focused)
             .accessibilityLabel("Play \(card.title)")
@@ -833,6 +874,7 @@ struct ShelfCardView: View {
         }
         .onHover { hovering = $0 }
         .animation(.easeOut(duration: 0.15), value: hovering)
+        .shelfCardPlayAction(card, preferTrack: preferTrack)
     }
 
     /// Whether this card's collection is in `pinned_playlists`. Read live so a
@@ -1072,6 +1114,7 @@ struct ShelfVideoCard: View {
         .onHover { hovering = $0 }
         .animation(.easeOut(duration: 0.15), value: hovering)
         .shelfCardContextMenu(card)
+        .shelfCardPlayAction(card, preferTrack: preferTrack, videoShelf: videoShelf)
     }
 }
 
@@ -1179,11 +1222,8 @@ struct HeroCard: View {
             ZStack(alignment: .bottom) {
                 ArtworkView(url: card.thumbnailUrl, data: nil, side: side)
                     .frame(width: side, height: side * 0.92)
-                LinearGradient(
-                    colors: [.clear, .black.opacity(0.10), .black.opacity(0.72)],
-                    startPoint: .center,
-                    endPoint: .bottom
-                )
+                    .brightness(hovering ? 0.06 : 0)
+                    .frame(maxHeight: .infinity, alignment: .top)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 4) {
                         Text(card.title)
@@ -1202,7 +1242,17 @@ struct HeroCard: View {
                     }
                 }
                 .padding(12)
+                .padding(.top, 28)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                // The scrim is sized to the caption block, so the text always
+                // sits on it however tall the caption runs.
+                .background(
+                    LinearGradient(
+                        colors: [.clear, .black.opacity(0.55), .black.opacity(0.8)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
             }
             .frame(width: side, height: side * 0.92)
             // Over the scrim, not under it: the pill sits on the darkest part
@@ -1213,12 +1263,12 @@ struct HeroCard: View {
             ))
             .clipShape(.rect(cornerRadius: DS.Metrics.panelRadius, style: .continuous))
             .shadow(color: .black.opacity(0.3), radius: 8, y: 4)
-            .brightness(hovering ? 0.06 : 0)
             .contentShape(.rect)
             .onHover { hovering = $0 }
             .animation(.easeOut(duration: 0.15), value: hovering)
             .shelfCardContextMenu(card)
         }
+        .shelfCardPlayAction(card, preferTrack: preferTrack)
     }
 }
 

@@ -1142,16 +1142,9 @@ private struct TopPickCard: View {
             }
             .frame(width: cardWidth, height: cardHeight)
             .clipped()
+            .brightness(hovering ? 0.06 : 0)
 
-            // Scrim + caption.
-            LinearGradient(
-                colors: [.clear, .black.opacity(0.08), .black.opacity(0.72)],
-                startPoint: .center,
-                endPoint: .bottom
-            )
-            .frame(height: cardHeight * 0.55)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-
+            // Caption over a scrim sized to the caption block itself.
             VStack(alignment: .leading, spacing: 2) {
                 Text(pick.eyebrow)
                     .scaledFont(size: 11, weight: .semibold, relativeTo: .caption2)
@@ -1169,7 +1162,15 @@ private struct TopPickCard: View {
                 }
             }
             .padding(12)
+            .padding(.top, 28)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                LinearGradient(
+                    colors: [.clear, .black.opacity(0.55), .black.opacity(0.8)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            )
 
             if isLoading {
                 ProgressView()
@@ -1181,7 +1182,6 @@ private struct TopPickCard: View {
         .frame(width: cardWidth, height: cardHeight)
         .clipShape(.rect(cornerRadius: DS.Metrics.panelRadius, style: .continuous))
         .shadow(color: .black.opacity(0.3), radius: 8, y: 4)
-        .brightness(hovering ? 0.06 : 0)
         .animation(.easeOut(duration: 0.15), value: hovering)
         .contentShape(.rect)
         .onHover { hovering = $0 }

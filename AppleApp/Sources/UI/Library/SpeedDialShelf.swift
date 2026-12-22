@@ -42,28 +42,31 @@ private let speedDialTileHeight: CGFloat = 56
 
 private let speedDialGap: CGFloat = 8
 
-/// Tiles shown before "Show more": two columns of four, or four of two.
-private let speedDialCollapsedCount = 8
+/// Tiles in view at once: two columns of four on a phone, four of two on a
+/// wide window.
+private let speedDialTilesInView = 8
 
-/// Two columns on a phone, four once the row is wide (Mac, iPad).
+/// Columns in view: two on a phone, four once the row is wide (Mac, iPad).
 private func speedDialColumns(for width: CGFloat) -> Int {
     width >= 640 ? 4 : 2
 }
 
-private func speedDialGrid(columns: Int) -> [GridItem] {
-    Array(repeating: GridItem(.flexible(), spacing: speedDialGap), count: columns)
+/// A tile's width, so `columns` of them fill the row.
+private func speedDialTileWidth(available: CGFloat, columns: Int) -> CGFloat {
+    guard available > 0 else { return 160 }
+    return max(120, (available - speedDialGap * CGFloat(columns - 1)) / CGFloat(columns))
 }
 
 // MARK: - Speed Dial Shelf
 
 /// Speed Dial: YouTube's picks of what the account plays most, as a quick-access
-/// grid of compact tiles — art flush left, a bold title beside it — two columns
-/// on a phone and four on a wide window.
+/// grid of compact tiles — art flush left, a bold title beside it. Eight tiles
+/// are in view (two columns of four on a phone, four of two on a wide window)
+/// and the rest page in sideways, with the shelf's usual paging controls.
 ///
 /// Port of upstream `SpeedDialShelf` (SpeedDialShelf.kt). A song starts a
 /// station, as any song card on Home does; an album, artist or playlist opens
-/// its page. The grid opens on the first eight picks; "Show more" reveals the
-/// rest, so nothing the shelf carried is out of reach.
+/// its page.
 struct SpeedDialShelf: View {
     let shelf: FeedShelf
     /// The heading, "Speed Dial"; `shelf` is still titled as YouTube sent it.
@@ -74,7 +77,6 @@ struct SpeedDialShelf: View {
 
     @Environment(PlaybackController.self) private var controller
     @State private var width: CGFloat = 0
-    @State private var expanded = false
 
     /// The cards that are the current track, for the playing indicator.
     private func isCurrent(_ card: ShelfCard) -> Bool {
@@ -82,38 +84,31 @@ struct SpeedDialShelf: View {
         return controller.current?.id == videoId
     }
 
-    private var visibleCards: [ShelfCard] {
-        expanded ? shelf.items : Array(shelf.items.prefix(speedDialCollapsedCount))
-    }
+    private var columns: Int { speedDialColumns(for: width) }
+    private var rows: Int { speedDialTilesInView / columns }
 
     var body: some View {
+        let tileWidth = speedDialTileWidth(available: width, columns: columns)
         VStack(alignment: .leading, spacing: 10) {
-            LazyVGrid(columns: speedDialGrid(columns: speedDialColumns(for: width)), spacing: speedDialGap) {
-                ForEach(visibleCards) { card in
-                    SpeedDialTile(
-                        card: card,
-                        preferTrack: preferTrack,
-                        showPlaying: isCurrent(card) && controller.isPlaying
-                    )
+            FeedSectionHeader(title: title)
+            ShelfScroller(inset: inset) {
+                LazyHStack(alignment: .top, spacing: speedDialGap) {
+                    ForEach(Array(shelf.items.chunked(rows).enumerated()), id: \.offset) { _, column in
+                        VStack(spacing: speedDialGap) {
+                            ForEach(column) { card in
+                                SpeedDialTile(
+                                    card: card,
+                                    preferTrack: preferTrack,
+                                    showPlaying: isCurrent(card) && controller.isPlaying
+                                )
+                                .frame(width: tileWidth)
+                            }
+                        }
+                    }
                 }
-            }
-            if shelf.items.count > speedDialCollapsedCount {
-                Button {
-                    withAnimation(.easeOut(duration: 0.2)) { expanded.toggle() }
-                } label: {
-                    Text(expanded ? "Show less" : "Show more")
-                        .scaledFont(size: 13, weight: .bold)
-                        .foregroundStyle(DS.Palette.textSubdued)
-                        .padding(.horizontal, 4)
-                        .frame(minHeight: 44)
-                        .contentShape(.rect)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(expanded ? "Show fewer \(title)" : "Show more \(title)")
+                .padding(.vertical, 2)
             }
         }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(title)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
     }
 }
@@ -149,6 +144,10 @@ private struct SpeedDialTile: View {
                     .foregroundStyle(DS.Palette.textPrimary)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
+                    #if os(macOS)
+                    // Room for the hover play button so it never covers the title.
+                    .padding(.trailing, shelfCardPlaysDirectly(card, preferTrack: preferTrack) != nil ? 52 : 0)
+                    #endif
                 Spacer(minLength: 0)
             }
             .frame(height: speedDialTileHeight)
@@ -166,6 +165,7 @@ private struct SpeedDialTile: View {
         .clipShape(.rect(cornerRadius: DS.Metrics.artRadius, style: .continuous))
         .onHover { hovering = $0 }
         .animation(.easeOut(duration: 0.15), value: hovering)
+        .shelfCardPlayAction(card, preferTrack: preferTrack)
     }
 }
 
@@ -178,12 +178,38 @@ struct SpeedDialSkeleton: View {
     @State private var width: CGFloat = 0
 
     var body: some View {
-        LazyVGrid(columns: speedDialGrid(columns: speedDialColumns(for: width)), spacing: speedDialGap) {
-            ForEach(0..<speedDialCollapsedCount, id: \.self) { _ in
-                HomeSkeletonBlock(height: speedDialTileHeight, cornerRadius: DS.Metrics.artRadius)
+        let columns = speedDialColumns(for: width)
+        let rows = speedDialTilesInView / columns
+        let tileWidth = speedDialTileWidth(available: width, columns: columns)
+        VStack(alignment: .leading, spacing: 10) {
+            HomeSkeletonBlock(height: 22, cornerRadius: 6).frame(width: 120)
+            HStack(alignment: .top, spacing: speedDialGap) {
+                ForEach(0..<columns, id: \.self) { _ in
+                    VStack(spacing: speedDialGap) {
+                        ForEach(0..<rows, id: \.self) { _ in
+                            HomeSkeletonBlock(height: speedDialTileHeight, cornerRadius: DS.Metrics.artRadius)
+                                .frame(width: tileWidth)
+                        }
+                    }
+                }
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .accessibilityHidden(true)
+    }
+}
+
+private extension Array {
+    /// Splits into consecutive runs of `size`, like Kotlin's `chunked`.
+    func chunked(_ size: Int) -> [[Element]] {
+        guard size > 0 else { return [self] }
+        var out: [[Element]] = []
+        var index = startIndex
+        while index < endIndex {
+            let end = self.index(index, offsetBy: size, limitedBy: endIndex) ?? endIndex
+            out.append(Array(self[index..<end]))
+            index = end
+        }
+        return out
     }
 }

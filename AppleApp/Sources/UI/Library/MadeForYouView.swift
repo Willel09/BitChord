@@ -95,7 +95,7 @@ struct MadeForYouView: View {
                         // from the large navigation title and must not draw it
                         // twice.
                         Text(navigationTitle)
-                            .font(DS.Typeface.hero)
+                            .scaledFont(size: 32, weight: .heavy, relativeTo: .largeTitle)
                             .foregroundStyle(DS.Palette.textPrimary)
                             .padding(.horizontal, inset)
                             .accessibilityAddTraits(.isHeader)
@@ -232,13 +232,20 @@ struct MadeForYouGridCard: View {
         // The play button is its own control over the art's bottom-right corner
         // (hover and keyboard focus on the Mac), running the card's own tap
         // action — only drawn for cards whose tap plays.
-        .overlay(alignment: .topTrailing) {
-            GeometryReader { proxy in
-                ShelfCardPlayButton(card: card, preferTrack: false, hovering: hovering)
-                    .padding(8)
-                    .frame(width: proxy.size.width, height: proxy.size.width, alignment: .bottomTrailing)
+        #if os(macOS)
+        // A square the width of the cell, top-aligned, is the artwork's box:
+        // no measuring needed.
+        .overlay(alignment: .top) {
+            if shelfCardPlaysDirectly(card, preferTrack: false) != nil {
+                Color.clear
+                    .aspectRatio(1, contentMode: .fit)
+                    .overlay(alignment: .bottomTrailing) {
+                        ShelfCardPlayButton(card: card, preferTrack: false, hovering: hovering)
+                            .padding(8)
+                    }
             }
         }
+        #endif
         .padding(10)
         .background {
             RoundedRectangle(cornerRadius: DS.Metrics.panelRadius, style: .continuous)
@@ -247,6 +254,7 @@ struct MadeForYouGridCard: View {
         .onHover { hovering = $0 }
         .animation(.easeOut(duration: 0.15), value: hovering)
         .shelfCardContextMenu(card)
+        .shelfCardPlayAction(card)
     }
 
     private var artShape: AnyShape {
