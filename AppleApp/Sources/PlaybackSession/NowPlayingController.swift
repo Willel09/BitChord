@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import WidgetKit
 #if os(macOS)
 import AppKit
 #else
@@ -935,6 +936,9 @@ private final class ModernNowPlayingSession: NowPlayingSessionDriver {
 /// container resolution and must never block the UI.
 @MainActor
 final class WidgetStatePublisher {
+    private var lastReloadKey: String?
+    private var lastReloadAt = Date.distantPast
+
     func publish(entry: QueueEntry?, isPlaying: Bool, canNext: Bool, canPrevious: Bool) {
         guard let entry else { return }
         let group = "group.app.bitchord.BitChord"
@@ -948,6 +952,10 @@ final class WidgetStatePublisher {
         let artwork = entry.artworkData
         let isExplicit = entry.isExplicit ?? false
         let artworkURL = Self.artworkFileURL()
+        // Throttled widget reload: only on track / play-state / availability change.
+        let key = "\(title)|\(artist)|\(isPlaying)|\(canNext)|\(canPrevious)|\(artwork?.count ?? 0)"
+        let shouldReload = key != lastReloadKey && Date().timeIntervalSince(lastReloadAt) > 1
+        if shouldReload { lastReloadKey = key; lastReloadAt = Date() }
         DispatchQueue.global(qos: .utility).async {
             guard let defaults = UserDefaults(suiteName: group) else { return }
             defaults.set(title, forKey: "widget.title")
@@ -964,6 +972,7 @@ final class WidgetStatePublisher {
             } else {
                 defaults.removeObject(forKey: "widget.artworkPath")
             }
+            if shouldReload { WidgetCenter.shared.reloadAllTimelines() }
         }
     }
 
