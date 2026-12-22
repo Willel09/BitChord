@@ -224,7 +224,7 @@ struct ReplayView: View {
                 VStack(alignment: .leading, spacing: 22) {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Replay")
-                            .font(.largeTitle.weight(.heavy))
+                            .font(DS.Typeface.hero)
                             .foregroundStyle(.white)
                         Text(model.summary.label)
                             .font(.title3)
@@ -316,24 +316,16 @@ struct ReplayView: View {
     }
 
     private var periodPicker: some View {
-        HStack(spacing: 2) {
-            ForEach([ListeningPeriod.thisWeek, .thisMonth, .thisYear, .allTime]) { item in
-                Button {
-                    Haptics.play(.select)
-                    period = item
-                } label: {
-                    Text(item.chip)
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(period == item ? .black : .white.opacity(0.75))
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .background(period == item ? Color.white.opacity(0.92) : Color.clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach([ListeningPeriod.thisWeek, .thisMonth, .thisYear, .allTime]) { item in
+                    DSChip(title: item.chip, isSelected: period == item) {
+                        Haptics.play(.select)
+                        period = item
+                    }
                 }
-                .buttonStyle(.plain)
             }
         }
-        .padding(3)
-        .background(.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
     /// Upstream `Habits`: the three distinct counts as tiles, then the two
@@ -996,6 +988,8 @@ private struct ReplayShareSheet: View {
                         Label("Share poster", systemImage: "square.and.arrow.up")
                     }
                     .buttonStyle(.borderedProminent)
+                    .tint(DS.Palette.accent)
+                    .foregroundStyle(DS.Palette.onAccent)
                 } else {
                     ProgressView()
                 }

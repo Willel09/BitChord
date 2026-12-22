@@ -19,7 +19,8 @@ struct RadioView: View {
                     // The Mac toolbar title is small, so the page carries the
                     // same large heading that iOS draws in its navigation bar.
                     Text("Radio")
-                        .font(.largeTitle.bold())
+                        .font(DS.Typeface.hero)
+                        .foregroundStyle(DS.Palette.textPrimary)
                         .padding(.horizontal, 16)
                         .padding(.top, 8)
                         .padding(.bottom, 14)
@@ -27,6 +28,7 @@ struct RadioView: View {
                     content
                 }
             }
+            .dsPageBackground()
             .navigationTitle("Radio")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.large)
@@ -369,7 +371,8 @@ private struct RadioFeatureCarousel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text("Your Mixes")
-                .font(.headline)
+                .font(DS.Typeface.section)
+                .foregroundStyle(DS.Palette.textPrimary)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.vertical, 10)
             ShelfScroller(inset: 16) {
@@ -420,11 +423,7 @@ private struct RadioFeatureCard: View {
             }
             .frame(width: 240)
             .background(wash)
-            .clipShape(.rect(cornerRadius: 14, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(.primary.opacity(0.10), lineWidth: 0.5)
-            }
+            .clipShape(.rect(cornerRadius: DS.Metrics.cardRadius, style: .continuous))
             .contentShape(.rect(cornerRadius: 14, style: .continuous))
             .modifier(MacCardHoverLift())
         }
@@ -503,12 +502,20 @@ private struct RadioMessageState: View {
         VStack(spacing: 16) {
             Text(verbatim: message)
                 .font(.body)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(DS.Palette.textSubdued)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity)
             if let actionTitle, let action {
-                Button(actionTitle, action: action)
-                    .buttonStyle(.bordered)
+                Button(action: action) {
+                    Text(actionTitle)
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(DS.Palette.onAccent)
+                        .padding(.horizontal, 24)
+                        .frame(minHeight: 44)
+                        .background(Capsule().fill(DS.Palette.accent))
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(DSPressScale())
             }
         }
         .padding(.horizontal, 22)

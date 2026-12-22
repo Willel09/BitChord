@@ -41,7 +41,8 @@ struct MoodGenrePlaylistsView: View {
                             VStack(alignment: .leading, spacing: 10) {
                                 HStack {
                                     Text(shelf.title)
-                                        .font(.headline)
+                                        .font(DS.Typeface.section)
+                                        .foregroundStyle(DS.Palette.textPrimary)
                                         .lineLimit(2)
                                     Spacer()
                                     if shelf.items.count > 5 {
@@ -53,8 +54,8 @@ struct MoodGenrePlaylistsView: View {
                                                 Image(systemName: "chevron.right")
                                                     .font(.caption.weight(.semibold))
                                             }
-                                            .font(.callout)
-                                            .foregroundStyle(.tint)
+                                            .scaledFont(size: 13, weight: .bold, relativeTo: .footnote)
+                                            .foregroundStyle(DS.Palette.textSubdued)
                                         }
                                     }
                                 }
@@ -75,6 +76,7 @@ struct MoodGenrePlaylistsView: View {
                 .refreshable { await load(force: true) }
             }
         }
+        .dsPageBackground()
         .navigationTitle(category.title)
         #if os(iOS)
         .navigationBarTitleDisplayMode(.large)

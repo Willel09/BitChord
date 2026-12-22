@@ -524,7 +524,7 @@ struct SearchView: View {
                 .modifier(TopRow(enabled: titleRow) {
                     HStack(spacing: 16) {
                         Text("Search")
-                            .font(.largeTitle.bold())
+                            .font(DS.Typeface.hero)
                             .accessibilityAddTraits(.isHeader)
                         Spacer(minLength: 0)
                         measuredSwitcher
@@ -814,6 +814,7 @@ struct SearchView: View {
             case .addons: addonResultsColumn
             }
         }
+        .dsPageBackground()
         .task(id: searchSource == .library ? auth.sessionEpoch : -1) {
             await loadLibrary()
         }
@@ -907,8 +908,8 @@ struct SearchView: View {
                                 }
                             } header: {
                                 Text(title)
-                                    .font(.title3.weight(.bold))
-                                    .foregroundStyle(.primary)
+                                    .font(DS.Typeface.section)
+                                    .foregroundStyle(DS.Palette.textPrimary)
                                     .textCase(nil)
                                     .padding(.top, 10)
                                     .padding(.bottom, 4)
@@ -1147,7 +1148,7 @@ struct SearchView: View {
             HStack(spacing: 8) {
                 ForEach(LibraryScope.allCases) { entry in
                     let selected = entry == libraryScope
-                    Button {
+                    DSChip(title: entry.label, isSelected: selected) {
                         if !selected {
                             #if os(iOS)
                             let generator = UISelectionFeedbackGenerator()
@@ -1158,18 +1159,7 @@ struct SearchView: View {
                                 libraryScope = entry
                             }
                         }
-                    } label: {
-                        Text(entry.label)
-                            .font(.subheadline.weight(selected ? .semibold : .regular))
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 7)
-                            .background(
-                                selected ? Color.primary : Color.secondary.opacity(0.12),
-                                in: Capsule()
-                            )
-                            .foregroundStyle(selected ? pillSelectedTextColor : Color.primary)
                     }
-                    .buttonStyle(.plain)
                 }
             }
             .padding(.horizontal, 16)
@@ -1182,8 +1172,8 @@ struct SearchView: View {
             rows()
         } header: {
             Text(title)
-                .font(.title3.weight(.bold))
-                .foregroundStyle(.primary)
+                .font(DS.Typeface.section)
+                .foregroundStyle(DS.Palette.textPrimary)
                 .textCase(nil)
                 .padding(.top, 10)
                 .padding(.bottom, 4)
@@ -1271,7 +1261,7 @@ struct SearchView: View {
                 } else {
                     HStack {
                         Text("Recently Searched")
-                            .font(.title3.weight(.bold))
+                            .font(DS.Typeface.section)
                         Spacer()
                         Button("Clear") {
                             AddonSearchHistory.clear()
@@ -1624,7 +1614,7 @@ struct SearchView: View {
                     .clipShape(Circle())
             } else {
                 ArtworkView(url: hit.thumbnailUrl, data: nil, side: 48)
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: DS.Metrics.artRadius, style: .continuous))
             }
             VStack(alignment: .leading, spacing: 3) {
                 Text(hit.title)
@@ -1640,12 +1630,6 @@ struct SearchView: View {
         .padding(.vertical, 4)
     }
 
-    #if os(iOS)
-    private var pillSelectedTextColor: Color { Color(uiColor: .systemBackground) }
-    #else
-    private var pillSelectedTextColor: Color { Color(nsColor: .windowBackgroundColor) }
-    #endif
-
     /// Upstream's `SearchFilterTabs`: horizontal scrolling filter pills (All, Songs,
     /// Videos, Albums, Artists, Playlists) with tactile feedback and inverted contrast.
     private var filterChips: some View {
@@ -1653,7 +1637,7 @@ struct SearchView: View {
             HStack(spacing: 8) {
                 ForEach(Scope.allCases) { entry in
                     let selected = entry == scope
-                    Button {
+                    DSChip(title: entry.label, isSelected: selected) {
                         if !selected {
                             #if os(iOS)
                             let generator = UISelectionFeedbackGenerator()
@@ -1664,18 +1648,7 @@ struct SearchView: View {
                                 scope = entry
                             }
                         }
-                    } label: {
-                        Text(entry.label)
-                            .font(.subheadline.weight(selected ? .semibold : .regular))
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 7)
-                            .background(
-                                selected ? Color.primary : Color.secondary.opacity(0.12),
-                                in: Capsule()
-                            )
-                            .foregroundStyle(selected ? pillSelectedTextColor : Color.primary)
                     }
-                    .buttonStyle(.plain)
                 }
             }
             .padding(.horizontal, 16)
@@ -1710,14 +1683,14 @@ struct SearchView: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
                 Text("Recently Searched")
-                    .font(.title3.weight(.bold))
+                    .font(DS.Typeface.section)
                 Spacer()
                 Button("Clear") {
                     RecentSearchStore.clear()
                     historyRevision &+= 1
                 }
-                .font(.callout)
-                .foregroundStyle(.tint)
+                .scaledFont(size: 13, weight: .bold, relativeTo: .footnote)
+                .foregroundStyle(DS.Palette.textSubdued)
             }
 
             ScrollView(.horizontal, showsIndicators: false) {
@@ -1739,8 +1712,8 @@ struct SearchView: View {
                 HStack(spacing: 12) {
                     Group {
                         if isQuery {
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .fill(.quaternary)
+                            RoundedRectangle(cornerRadius: DS.Metrics.artRadius, style: .continuous)
+                                .fill(DS.Palette.highlight)
                                 .overlay {
                                     Image(systemName: "magnifyingglass")
                                         .scaledFont(size: 18, weight: .medium)
@@ -1753,18 +1726,19 @@ struct SearchView: View {
                                     .clipShape(Circle())
                             } else {
                                 ArtworkView(url: entity.artworkUrl, data: nil, side: 52)
-                                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                    .clipShape(RoundedRectangle(cornerRadius: DS.Metrics.artRadius, style: .continuous))
                             }
                         }
                     }
 
                     VStack(alignment: .leading, spacing: 3) {
                         Text(entity.title)
-                            .font(.subheadline.weight(.semibold))
+                            .scaledFont(size: 15, weight: .semibold, relativeTo: .subheadline)
+                            .foregroundStyle(DS.Palette.textPrimary)
                             .lineLimit(1)
                         Text(isQuery ? "Search" : (entity.subtitle.isEmpty ? entity.typeLabel : "\(entity.subtitle) · \(entity.typeLabel)"))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .scaledFont(size: 13, relativeTo: .footnote)
+                            .foregroundStyle(DS.Palette.textSubdued)
                             .lineLimit(1)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -1789,7 +1763,7 @@ struct SearchView: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
         .frame(width: recentCardWidth, alignment: .leading)
-        .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+        .dsHover(radius: DS.Metrics.cardRadius, rest: DS.Palette.surface)
 
         // A recent track gets the same menu as a result row, so it can be
         // queued or filed without interrupting what is playing — upstream's
@@ -1808,15 +1782,15 @@ struct SearchView: View {
 
     private var browseCategories: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Browse Categories")
-                .font(.title3.weight(.bold))
+            Text("Browse all")
+                .font(DS.Typeface.section)
 
             switch categories.phase {
             case .loading:
                 LazyVGrid(columns: categoryColumns, spacing: 12) {
                     ForEach(0..<10, id: \.self) { _ in
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .fill(.quaternary)
+                        RoundedRectangle(cornerRadius: DS.Metrics.cardRadius, style: .continuous)
+                            .fill(DS.Palette.surface)
                             .aspectRatio(1.75, contentMode: .fit)
                             .redacted(reason: .placeholder)
                     }
@@ -2140,44 +2114,37 @@ private struct SearchCategoryTile: View {
 
     var body: some View {
         GeometryReader { geometry in
-            ZStack(alignment: .bottomLeading) {
+            ZStack(alignment: .topLeading) {
+                Rectangle().fill(accent)
+                // Art tilted and pushed off the bottom-right corner.
                 if let url = category.thumbnailUrl, let imageURL = URL(string: url) {
                     AsyncImage(url: imageURL) { phase in
                         if let image = phase.image {
                             image.resizable().scaledToFill()
                         } else {
-                            Rectangle().fill(accent.gradient)
+                            Color.black.opacity(0.18)
                         }
                     }
-                    .frame(width: geometry.size.width, height: geometry.size.height)
-                    .clipped()
-                } else {
-                    Rectangle().fill(accent.gradient)
+                    .frame(width: geometry.size.height * 0.62, height: geometry.size.height * 0.62)
+                    .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                    .shadow(color: .black.opacity(0.3), radius: 6, y: 3)
+                    .rotationEffect(.degrees(25))
+                    .offset(x: geometry.size.width * 0.58, y: geometry.size.height * 0.38)
                 }
 
-                accent.opacity(0.24)
-                LinearGradient(
-                    colors: [.clear, .black.opacity(0.62)],
-                    startPoint: .center,
-                    endPoint: .bottom
-                )
-
+                // Dark wash so white type holds contrast on bright tiles.
+                LinearGradient(colors: [.black.opacity(0.45), .clear], startPoint: .top, endPoint: .init(x: 0.5, y: 0.7))
                 Text(category.title)
-                    .font(.headline.weight(.semibold))
+                    .scaledFont(size: 17, weight: .bold, relativeTo: .headline)
                     .foregroundStyle(.white)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
-                    .shadow(color: .black.opacity(0.28), radius: 2, y: 1)
-                    .padding(14)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                    .padding(12)
+                    .frame(maxWidth: geometry.size.width * 0.8, maxHeight: .infinity, alignment: .topLeading)
             }
             .frame(width: geometry.size.width, height: geometry.size.height)
-            .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 13, style: .continuous)
-                    .strokeBorder(.white.opacity(0.12), lineWidth: 0.5)
-            }
-            .contentShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: DS.Metrics.cardRadius + 2, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: DS.Metrics.cardRadius + 2, style: .continuous))
         }
         .aspectRatio(1.75, contentMode: .fit)
         .accessibilityLabel(category.title)

@@ -39,6 +39,7 @@ struct MoodDirectory: View {
         switch moods.phase {
         case .loading:
             ScrollView { moodGrid.padding(.horizontal, 24).padding(.vertical, 20) }
+                .dsPageBackground()
         case .failed(let message):
             EmptyStateView(
                 icon: Image(.bchExplore),
@@ -52,6 +53,7 @@ struct MoodDirectory: View {
                 .padding(.horizontal, 24)
                 .padding(.vertical, 20)
             }
+            .dsPageBackground()
         }
     }
 
@@ -76,6 +78,11 @@ struct MoodDirectory: View {
             // pair a tile's id is built from — because a category that the
             // server lists twice would paint twice.
             let tiles = sections.flatMap(\.items).dedupedById()
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Browse all")
+                    .font(DS.Typeface.section)
+                    .foregroundStyle(DS.Palette.textPrimary)
+                    .accessibilityAddTraits(.isHeader)
             LazyVGrid(columns: moodColumns, spacing: 12) {
                 ForEach(tiles) { item in
                     PushLink {
@@ -85,6 +92,7 @@ struct MoodDirectory: View {
                     }
                     .buttonStyle(.plain)
                 }
+            }
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { gridWidth = $0 }
         }
@@ -175,47 +183,33 @@ private struct MoodTile: View {
     }
 
     var body: some View {
-        ZStack(alignment: .topLeading) {
-            rgbColor(stripeRGB)
-            // The duotone: a grayscale cover multiplied by the ramp's span and
-            // added over the shadow tone is exactly the luminance ramp
-            // upstream's ColorMatrix maps, composed from two blend modes.
-            ZStack {
-                rgbColor(placeholderRGB)
+        GeometryReader { geo in
+            ZStack(alignment: .topLeading) {
+                rgbColor(stripeRGB)
+                // Cover tilted ~25° and clipped by the tile's bottom-right corner.
                 if let url = category.thumbnailUrl {
-                    // The ramp's span: highlight minus shadow, per channel,
-                    // which the grayscale cover's luminance walks.
-                    let span = (
-                        max(0, highlightRGB.0 - shadowRGB.0),
-                        max(0, highlightRGB.1 - shadowRGB.1),
-                        max(0, highlightRGB.2 - shadowRGB.2)
-                    )
                     ArtworkView(url: url, data: nil, fill: true)
-                        .grayscale(1)
-                        .colorMultiply(rgbColor(span))
-                        .blendMode(.plusLighter)
+                        .frame(width: geo.size.height * 0.62, height: geo.size.height * 0.62)
+                        .clipShape(.rect(cornerRadius: DS.Metrics.artRadius, style: .continuous))
+                        .shadow(color: .black.opacity(0.3), radius: 6, y: 3)
+                        .rotationEffect(.degrees(25))
+                        .offset(x: geo.size.width * 0.62, y: geo.size.height * 0.34)
                 }
+                LinearGradient(colors: [.black.opacity(0.45), .clear], startPoint: .top, endPoint: .init(x: 0.5, y: 0.7))
+                Text(category.title)
+                    .scaledFont(size: 20, weight: .bold, relativeTo: .headline)
+                    .foregroundStyle(.white)
+                    .shadow(color: .black.opacity(0.25), radius: 3, x: 0, y: 1)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: geo.size.width * 0.7, alignment: .leading)
+                    .padding(14)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .padding(.leading, stripeFraction * 300)
-            // Pale stripes would swallow white type; a soft wash under the
-            // title keeps it legible.
-            LinearGradient(
-                colors: [.black.opacity(0.24), .clear],
-                startPoint: .top,
-                endPoint: .init(x: 0.5, y: 0.62)
-            )
-            Text(category.title)
-                .font(.headline.bold())
-                .foregroundStyle(.white)
-                .shadow(color: .black.opacity(0.35), radius: 6, x: 0, y: 1)
-                .lineLimit(2)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 12)
+            .frame(width: geo.size.width, height: geo.size.height)
         }
         .aspectRatio(1.72, contentMode: .fit)
-        .clipShape(.rect(cornerRadius: 18, style: .continuous))
-        .contentShape(.rect(cornerRadius: 18, style: .continuous))
+        .clipShape(.rect(cornerRadius: DS.Metrics.cardRadius + 2, style: .continuous))
+        .contentShape(.rect(cornerRadius: DS.Metrics.cardRadius + 2, style: .continuous))
         .accessibilityLabel(category.title)
     }
 }
@@ -225,8 +219,8 @@ private struct MoodTileSkeleton: View {
     var body: some View {
         // The tile's own shape: a SkeletonBlock fixes its height, which beat
         // the aspect ratio and stood every placeholder 400pt tall.
-        RoundedRectangle(cornerRadius: 18, style: .continuous)
-            .fill(.quaternary)
+        RoundedRectangle(cornerRadius: DS.Metrics.cardRadius + 2, style: .continuous)
+            .fill(DS.Palette.surface)
             .aspectRatio(1.72, contentMode: .fit)
             .accessibilityHidden(true)
     }
