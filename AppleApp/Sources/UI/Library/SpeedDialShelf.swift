@@ -37,32 +37,32 @@ func isSpeedDialSource(title: String) -> Bool {
 
 // MARK: - Metrics
 
-/// Tiles stacked in each column of the grid.
-private let speedDialRows = 3
-
-/// How many columns a phone's row is wide: three whole ones and a sliver of
-/// the fourth at the edge, which is what says the row goes on sideways.
-private let speedDialColumnsInView: CGFloat = 3.35
+/// A tile's height; its artwork is a flush-left square of the same side.
+private let speedDialTileHeight: CGFloat = 56
 
 private let speedDialGap: CGFloat = 8
 
-/// The largest a tile is let get. A phone in portrait never reaches it; on a
-/// tablet, or a phone on its side, tiles stop here and the row shows more
-/// columns instead of each cover growing — three rows of full-width thirds ran
-/// far below the fold on a tablet.
-private let speedDialTileMax: CGFloat = 132
+/// Tiles in view at once: two columns of four on a phone, four of two on a
+/// wide window.
+private let speedDialTilesInView = 8
 
-/// A tile's side in a row `available` wide: see `speedDialColumnsInView` and
-/// `speedDialTileMax`.
-private func speedDialTileSize(available: CGFloat, inset: CGFloat) -> CGFloat {
-    let inView = available - inset - speedDialGap * speedDialColumnsInView
-    return min(inView / speedDialColumnsInView, speedDialTileMax)
+/// Columns in view: two on a phone, four once the row is wide (Mac, iPad).
+private func speedDialColumns(for width: CGFloat) -> Int {
+    width >= 640 ? 4 : 2
+}
+
+/// A tile's width, so `columns` of them fill the row.
+private func speedDialTileWidth(available: CGFloat, columns: Int) -> CGFloat {
+    guard available > 0 else { return 160 }
+    return max(120, (available - speedDialGap * CGFloat(columns - 1)) / CGFloat(columns))
 }
 
 // MARK: - Speed Dial Shelf
 
-/// Speed Dial: YouTube's picks of what the account plays most, as a grid of
-/// covers three high that scrolls sideways a column at a time.
+/// Speed Dial: YouTube's picks of what the account plays most, as a quick-access
+/// grid of compact tiles — art flush left, a bold title beside it. Eight tiles
+/// are in view (two columns of four on a phone, four of two on a wide window)
+/// and the rest page in sideways, with the shelf's usual paging controls.
 ///
 /// Port of upstream `SpeedDialShelf` (SpeedDialShelf.kt). A song starts a
 /// station, as any song card on Home does; an album, artist or playlist opens
@@ -84,20 +84,24 @@ struct SpeedDialShelf: View {
         return controller.current?.id == videoId
     }
 
+    private var columns: Int { speedDialColumns(for: width) }
+    private var rows: Int { speedDialTilesInView / columns }
+
     var body: some View {
+        let tileWidth = speedDialTileWidth(available: width, columns: columns)
         VStack(alignment: .leading, spacing: 10) {
             FeedSectionHeader(title: title)
             ShelfScroller(inset: inset) {
                 LazyHStack(alignment: .top, spacing: speedDialGap) {
-                    ForEach(Array(shelf.items.chunked(speedDialRows).enumerated()), id: \.offset) { _, column in
+                    ForEach(Array(shelf.items.chunked(rows).enumerated()), id: \.offset) { _, column in
                         VStack(spacing: speedDialGap) {
                             ForEach(column) { card in
                                 SpeedDialTile(
                                     card: card,
-                                    side: tileSide,
                                     preferTrack: preferTrack,
                                     showPlaying: isCurrent(card) && controller.isPlaying
                                 )
+                                .frame(width: tileWidth)
                             }
                         }
                     }
@@ -107,104 +111,88 @@ struct SpeedDialShelf: View {
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
     }
-
-    private var tileSide: CGFloat {
-        guard width > 0 else { return 104 }
-        return speedDialTileSize(available: width, inset: inset)
-    }
 }
 
-/// One Speed Dial tile: its cover filling the tile, and its title along the
-/// foot over a light shade.
+/// One quick-access tile: a 56pt square cover flush left, the title in bold
+/// beside it, a lighter fill on hover and, on the Mac, a green play button that
+/// slides in on hover or keyboard focus.
 private struct SpeedDialTile: View {
     let card: ShelfCard
-    let side: CGFloat
     var preferTrack: Bool = true
     var showPlaying: Bool = false
 
-    @Environment(PlaybackController.self) private var controller
     @State private var hovering = false
 
-    private var isCurrentTrack: Bool {
-        guard let videoId = card.videoId, !videoId.isEmpty else { return false }
-        return controller.current?.id == videoId
-    }
+    private var isCurrentTrack: Bool { showPlaying }
 
     var body: some View {
         ShelfCardTap(card: card, preferTrack: preferTrack) {
-            ZStack(alignment: .bottom) {
-                ArtworkView(url: card.thumbnailUrl, data: nil, side: side)
-                    .frame(width: side, height: side)
-                LinearGradient(
-                    colors: [.clear, .black.opacity(0.6)],
-                    startPoint: .center,
-                    endPoint: .bottom
-                )
-                .frame(height: side * 0.45)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+            HStack(spacing: 12) {
+                ArtworkView(url: card.thumbnailUrl, data: nil, side: speedDialTileHeight, fill: true)
+                    .frame(width: speedDialTileHeight, height: speedDialTileHeight)
+                    .clipped()
+                    .overlay {
+                        if showPlaying {
+                            PlayingBars(color: .white)
+                                .frame(width: 16, height: 12)
+                                .padding(6)
+                                .background(.black.opacity(0.52), in: Capsule())
+                        }
+                    }
                 Text(card.title)
-                    .font(.caption2.weight(.medium))
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-                    .padding(.horizontal, 7)
-                    .padding(.bottom, 5)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                if showPlaying {
-                    PlayingBars(color: .white)
-                        .frame(width: 16, height: 12)
-                        .padding(6)
-                        .background(.black.opacity(0.52), in: Capsule())
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-                }
+                    .scaledFont(size: 13, weight: .bold)
+                    .foregroundStyle(DS.Palette.textPrimary)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                    #if os(macOS)
+                    // Room for the hover play button so it never covers the title.
+                    .padding(.trailing, shelfCardPlaysDirectly(card, preferTrack: preferTrack) != nil ? 52 : 0)
+                    #endif
+                Spacer(minLength: 0)
             }
-            .frame(width: side, height: side)
-            .clipShape(.rect(cornerRadius: 10, style: .continuous))
-            .shadow(color: .black.opacity(0.15), radius: 5, y: 2)
-            .background {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(hovering ? Color.primary.opacity(0.06) : .clear)
-                    .padding(-4)
-            }
+            .frame(height: speedDialTileHeight)
+            .frame(maxWidth: .infinity)
             .contentShape(.rect)
-            .onHover { hovering = $0 }
-            .modifier(MacCardHoverLift())
             .shelfCardContextMenu(card)
             .accessibilityLabel(card.title)
             .accessibilityHint(card.subtitle ?? "")
         }
+        .overlay(alignment: .trailing) {
+            ShelfCardPlayButton(card: card, preferTrack: preferTrack, hovering: hovering, size: 36)
+                .padding(.trailing, 8)
+        }
+        .background(hovering ? DS.Palette.press : DS.Palette.highlight)
+        .clipShape(.rect(cornerRadius: DS.Metrics.artRadius, style: .continuous))
+        .onHover { hovering = $0 }
+        .animation(.easeOut(duration: 0.15), value: hovering)
+        .shelfCardPlayAction(card, preferTrack: preferTrack)
     }
 }
 
 // MARK: - Skeleton
 
-/// Speed Dial's place at the head of Home while the feed loads, to the grid's
-/// own metrics so the covers land where the tiles stood. Four columns: the
-/// three in view and the sliver of the next.
+/// Speed Dial's place at the head of Home while the feed loads: the same grid of
+/// eight compact tiles, so the covers land where the tiles stood.
 struct SpeedDialSkeleton: View {
     var inset: CGFloat = 24
     @State private var width: CGFloat = 0
 
     var body: some View {
+        let columns = speedDialColumns(for: width)
+        let rows = speedDialTilesInView / columns
+        let tileWidth = speedDialTileWidth(available: width, columns: columns)
         VStack(alignment: .leading, spacing: 10) {
-            SkeletonBlock(height: 22, cornerRadius: 6)
-                .frame(width: 120)
-            let side = width > 0 ? speedDialTileSize(available: width, inset: inset) : 104
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .top, spacing: speedDialGap) {
-                    ForEach(0..<4, id: \.self) { _ in
-                        VStack(spacing: speedDialGap) {
-                            ForEach(0..<speedDialRows, id: \.self) { _ in
-                                SkeletonBlock(height: side, cornerRadius: 10)
-                                    .frame(width: side, height: side)
-                            }
+            HomeSkeletonBlock(height: 22, cornerRadius: 6).frame(width: 120)
+            HStack(alignment: .top, spacing: speedDialGap) {
+                ForEach(0..<columns, id: \.self) { _ in
+                    VStack(spacing: speedDialGap) {
+                        ForEach(0..<rows, id: \.self) { _ in
+                            HomeSkeletonBlock(height: speedDialTileHeight, cornerRadius: DS.Metrics.artRadius)
+                                .frame(width: tileWidth)
                         }
                     }
                 }
-                .padding(.vertical, 2)
             }
-            .scrollDisabled(true)
-            .contentMargins(.horizontal, inset, for: .scrollContent)
-            .padding(.horizontal, -inset)
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .accessibilityHidden(true)

@@ -30,6 +30,15 @@ struct HomeView: View {
         PageStack {
             content
                 .navigationTitle(greetingTitle)
+                #if os(macOS)
+                .toolbar(removing: .title)
+                #endif
+                #if os(iOS)
+                // The page draws its own big heading (see `pageHeader`), so the
+                // bar's title stays small rather than doubling it.
+                .navigationBarTitleDisplayMode(.inline)
+                #endif
+                .dsPageBackground()
                 .toolbar {
                     #if os(iOS)
                     // Upstream FrostedTopBar's root-page leading BitChord logo.
@@ -163,11 +172,47 @@ struct HomeView: View {
         }
     }
 
+    /// The page's big heading: the same greeting/title the navigation bar
+    /// carries, in the design system's hero type.
+    private var pageHeader: some View {
+        Text(greetingTitle)
+            .font(DS.Typeface.hero)
+            .foregroundStyle(DS.Palette.textPrimary)
+            .lineLimit(2)
+            .minimumScaleFactor(0.7)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 24)
+            .padding(.top, 16)
+            .padding(.bottom, 12)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    /// The soft grey-to-page gradient behind the top of Home.
+    private var headerWash: some View {
+        LinearGradient(
+            colors: [Color(hex: 0x535353).opacity(0.55), DS.Palette.base],
+            startPoint: .top,
+            endPoint: .bottom
+        )
+        .frame(height: 320)
+        .frame(maxWidth: .infinity)
+        .ignoresSafeArea(edges: .top)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
     @ViewBuilder
     private var content: some View {
         switch feed.phase {
         case .loading:
-            ScrollView { HomeFeedSkeleton() }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    pageHeader
+                    HomeFeedSkeleton()
+                }
+                .background(alignment: .top) { headerWash }
+            }
+            .background(DS.Palette.base)
         case .failed(let message):
             EmptyStateView(
                 icon: Image(.bchMusicNote),
@@ -177,8 +222,10 @@ struct HomeView: View {
             ) { Task { await feed.load() } }
         case .loaded(let shelves):
             ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                pageHeader
                 if !feed.chips.isEmpty {
-                    HomeChipBar(chips: feed.chips, state: chipState).padding(.top, 12)
+                    HomeChipBar(chips: feed.chips, state: chipState).padding(.top, 4)
                 }
                 if chipState.selected != nil {
                     HomeChipContent(state: chipState)
@@ -209,13 +256,23 @@ struct HomeView: View {
                         } else if let message = feed.paginationError {
                             HStack(spacing: 12) {
                                 Label("More items couldn't load", systemImage: "exclamationmark.circle")
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(DS.Palette.textSubdued)
                                 Spacer(minLength: 8)
-                                Button("Retry") { Task { await feed.loadMore() } }
+                                Button {
+                                    Task { await feed.loadMore() }
+                                } label: {
+                                    Text("Retry")
+                                        .scaledFont(size: 14, weight: .bold)
+                                        .foregroundStyle(DS.Palette.textPrimary)
+                                        .padding(.horizontal, 12)
+                                        .frame(minWidth: 44, minHeight: 44)
+                                        .contentShape(.rect)
+                                }
+                                .buttonStyle(.plain)
                             }
-                            .font(.subheadline)
+                            .scaledFont(size: 14)
                             .padding(14)
-                            .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 12))
+                            .background(DS.Palette.surface, in: RoundedRectangle(cornerRadius: DS.Metrics.panelRadius, style: .continuous))
                             .accessibilityElement(children: .contain)
                             .accessibilityHint(message)
                         }
@@ -223,7 +280,10 @@ struct HomeView: View {
                     .padding(.horizontal, 24)
                     .padding(.vertical, 20)
                 }
+                }
+                .background(alignment: .top) { headerWash }
             }
+            .background(DS.Palette.base)
             .modifier(ExternalScrollPosition(position: scrollPosition))
         }
     }
@@ -297,7 +357,7 @@ private struct HomeFeedSkeleton: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             chipBarPlaceholder
-                .padding(.top, 12)
+                .padding(.top, 4)
 
             VStack(alignment: .leading, spacing: 28) {
                 if !auth.signedIn {
@@ -321,7 +381,7 @@ private struct HomeFeedSkeleton: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 ForEach([64.0, 88.0, 72.0, 96.0, 80.0, 70.0], id: \.self) { w in
-                    SkeletonBlock(height: 36, cornerRadius: 18)
+                    HomeSkeletonBlock(height: DS.Metrics.chipHeight, cornerRadius: DS.Metrics.chipHeight / 2)
                         .frame(width: w)
                 }
             }
@@ -338,16 +398,16 @@ private struct HomeFeedSkeleton: View {
     /// text lines, and a trailing button.
     private var signInBannerPlaceholder: some View {
         HStack(spacing: 14) {
-            SkeletonBlock(height: 28, cornerRadius: 14).frame(width: 28)
+            HomeSkeletonBlock(height: 28, cornerRadius: 14).frame(width: 28)
             VStack(alignment: .leading, spacing: 6) {
-                SkeletonBlock(height: 16, cornerRadius: 4).frame(width: 180)
-                SkeletonBlock(height: 13, cornerRadius: 4).frame(width: 240)
+                HomeSkeletonBlock(height: 16, cornerRadius: 4).frame(width: 180)
+                HomeSkeletonBlock(height: 13, cornerRadius: 4).frame(width: 240)
             }
             Spacer(minLength: 12)
-            SkeletonBlock(height: 32, cornerRadius: 8).frame(width: 72)
+            HomeSkeletonBlock(height: 32, cornerRadius: 16).frame(width: 72)
         }
         .padding(16)
-        .background(.quaternary.opacity(0.3), in: .rect(cornerRadius: 14, style: .continuous))
+        .background(DS.Palette.surface, in: .rect(cornerRadius: DS.Metrics.panelRadius, style: .continuous))
         .accessibilityHidden(true)
     }
 
@@ -377,17 +437,17 @@ private struct HomeFeedSkeleton: View {
         let side = ShelfCarousel.cardSide(width: width, sizeClass: sizeClass)
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
-                SkeletonBlock(height: 22, cornerRadius: 6).frame(width: 130)
+                HomeSkeletonBlock(height: 22, cornerRadius: 6).frame(width: 130)
                 Spacer(minLength: 8)
-                SkeletonBlock(height: 16, cornerRadius: 4).frame(width: 60)
+                HomeSkeletonBlock(height: 16, cornerRadius: 4).frame(width: 60)
             }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(alignment: .top, spacing: 14) {
                     ForEach(0..<FindYourMood.coreMoods.count, id: \.self) { index in
                         VStack(alignment: .leading, spacing: 10) {
-                            SkeletonBlock(height: side, cornerRadius: 12)
+                            HomeSkeletonBlock(height: side, cornerRadius: 4)
                                 .frame(width: side, height: side)
-                            SkeletonBlock(height: 14, cornerRadius: 4)
+                            HomeSkeletonBlock(height: 14, cornerRadius: 4)
                                 .frame(width: side * [0.74, 0.62, 0.8, 0.56, 0.68][index % 5])
                         }
                         .frame(width: side, alignment: .leading)
@@ -423,7 +483,7 @@ private struct HomeFeedSkeleton: View {
                             VStack(spacing: 0) {
                                 ForEach(0..<4, id: \.self) { index in
                                     HStack(spacing: 12) {
-                                        RecentsSkeletonBlock(height: 48, cornerRadius: 7).frame(width: 48)
+                                        RecentsSkeletonBlock(height: 48, cornerRadius: 4).frame(width: 48)
                                         VStack(alignment: .leading, spacing: 7) {
                                             RecentsSkeletonBlock(height: 14, cornerRadius: 4)
                                                 .frame(width: [150.0, 112.0, 134.0, 96.0][index])
@@ -451,7 +511,7 @@ private struct HomeFeedSkeleton: View {
                     HStack(alignment: .top, spacing: 14) {
                         ForEach(0..<count, id: \.self) { _ in
                             VStack(alignment: .leading, spacing: 8) {
-                                RecentsSkeletonBlock(height: 160, cornerRadius: 10).frame(width: 160)
+                                RecentsSkeletonBlock(height: 160, cornerRadius: 4).frame(width: 160)
                                 RecentsSkeletonBlock(height: 14, cornerRadius: 4).frame(width: 118)
                                 RecentsSkeletonBlock(height: 12, cornerRadius: 4).frame(width: 82)
                             }
@@ -485,7 +545,7 @@ private struct HomeFeedSkeleton: View {
     /// the same column width and row height as `ShelfCarousel`'s list pager.
     private func listShelfPlaceholder(titleWidth: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            SkeletonBlock(height: 22, cornerRadius: 6).frame(width: titleWidth)
+            HomeSkeletonBlock(height: 22, cornerRadius: 6).frame(width: titleWidth)
             GeometryReader { geometry in
                 let columnWidth = ShelfCarousel.trackColumnWidth(viewportWidth: geometry.size.width + 48)
                 let count = RecentShelfLayout.placeholderCount(
@@ -498,11 +558,11 @@ private struct HomeFeedSkeleton: View {
                         VStack(spacing: 0) {
                             ForEach(0..<4, id: \.self) { index in
                                 HStack(spacing: 12) {
-                                    SkeletonBlock(height: 48, cornerRadius: 7).frame(width: 48)
+                                    HomeSkeletonBlock(height: 48, cornerRadius: 4).frame(width: 48)
                                     VStack(alignment: .leading, spacing: 7) {
-                                        SkeletonBlock(height: 14, cornerRadius: 4)
+                                        HomeSkeletonBlock(height: 14, cornerRadius: 4)
                                             .frame(width: [150.0, 112.0, 134.0, 96.0][index])
-                                        SkeletonBlock(height: 12, cornerRadius: 4)
+                                        HomeSkeletonBlock(height: 12, cornerRadius: 4)
                                             .frame(width: [92.0, 122.0, 78.0, 106.0][index])
                                     }
                                     Spacer(minLength: 4)
@@ -527,16 +587,16 @@ private struct HomeFeedSkeleton: View {
         let side = ShelfCarousel.cardSide(width: width, sizeClass: sizeClass)
         let cardWidth = side * (248.0 / 150.0)
         return VStack(alignment: .leading, spacing: 10) {
-            SkeletonBlock(height: 22, cornerRadius: 6).frame(width: titleWidth)
+            HomeSkeletonBlock(height: 22, cornerRadius: 6).frame(width: titleWidth)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(alignment: .top, spacing: 14) {
                     ForEach(0..<4, id: \.self) { index in
                         VStack(alignment: .leading, spacing: 8) {
-                            SkeletonBlock(height: cardWidth * 9 / 16, cornerRadius: 10)
+                            HomeSkeletonBlock(height: cardWidth * 9 / 16, cornerRadius: 4)
                                 .frame(width: cardWidth)
-                            SkeletonBlock(height: 14, cornerRadius: 4)
+                            HomeSkeletonBlock(height: 14, cornerRadius: 4)
                                 .frame(width: cardWidth * [0.74, 0.62, 0.8, 0.56][index % 4])
-                            SkeletonBlock(height: 12, cornerRadius: 4)
+                            HomeSkeletonBlock(height: 12, cornerRadius: 4)
                                 .frame(width: cardWidth * [0.5, 0.42, 0.55, 0.38][index % 4])
                         }
                         .frame(width: cardWidth, alignment: .leading)
@@ -564,10 +624,10 @@ private struct RecentsSkeletonBlock: View {
         GeometryReader { geometry in
             ZStack(alignment: .leading) {
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .fill(.quaternary)
+                    .fill(DS.Palette.highlight)
                 if !reduceMotion {
                     LinearGradient(
-                        colors: [.clear, .white.opacity(0.22), .clear],
+                        colors: [.clear, .white.opacity(0.10), .clear],
                         startPoint: .leading,
                         endPoint: .trailing
                     )
@@ -607,6 +667,14 @@ struct RecentShelf: View {
 
     private var isList: Bool { viewType.uppercased() != "GRID" }
 
+    private var hitTarget: CGFloat {
+        #if os(iOS)
+        44
+        #else
+        32
+        #endif
+    }
+
     /// Upstream's hero width: 70% of the row, capped at 320.
     private var heroSide: CGFloat {
         guard gridWidth > 0 else { return 240 }
@@ -617,9 +685,16 @@ struct RecentShelf: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .center) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Recents").font(.title2.weight(.bold)).lineLimit(1)
+                    Text("Recents")
+                        .scaledFont(size: 22, weight: .bold, relativeTo: .title2)
+                        .foregroundStyle(DS.Palette.textPrimary)
+                        .lineLimit(1)
+                        .accessibilityAddTraits(.isHeader)
                     if let subtitle = shelf.subtitle, !subtitle.isEmpty {
-                        Text(subtitle).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                        Text(subtitle)
+                            .scaledFont(size: 13)
+                            .foregroundStyle(DS.Palette.textSubdued)
+                            .lineLimit(1)
                     }
                 }
                 Spacer(minLength: 8)
@@ -630,9 +705,10 @@ struct RecentShelf: View {
                     Image(isList ? .bchGridView : .bchListView)
                         .resizable()
                         .scaledToFit()
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(DS.Palette.textSubdued)
                         .frame(width: 19, height: 19)
-                        .frame(width: 32, height: 32)
+                        .frame(width: hitTarget, height: hitTarget)
+                        .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
                 .help(isList ? "Switch to grid view" : "Switch to list view")
@@ -692,6 +768,8 @@ private struct RecentTrackRow: View {
         return controller.current?.id == videoId
     }
 
+    @State private var hovering = false
+
     var body: some View {
         HStack(spacing: 8) {
             Button {
@@ -704,7 +782,7 @@ private struct RecentTrackRow: View {
             } label: {
                 HStack(spacing: 12) {
                     ArtworkView(url: card.thumbnailUrl, data: nil, side: 48)
-                        .clipShape(.rect(cornerRadius: 7, style: .continuous))
+                        .clipShape(.rect(cornerRadius: DS.Metrics.artRadius, style: .continuous))
                         .modifier(NowPlayingCardAccent(
                             isCurrent: isCurrentTrack,
                             isPlaying: controller.isPlaying
@@ -712,15 +790,18 @@ private struct RecentTrackRow: View {
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 4) {
                             Text(card.title)
-                                .font(.body.weight(.medium))
-                                .foregroundStyle(isCurrentTrack ? Theme.accent : .primary)
+                                .scaledFont(size: 16)
+                                .foregroundStyle(isCurrentTrack ? DS.Palette.accent : DS.Palette.textPrimary)
                                 .lineLimit(1)
                             if card.isExplicit == true {
-                                ExplicitMark(color: .secondary, size: 12)
+                                ExplicitMark(color: DS.Palette.textSubdued, size: 12)
                             }
                         }
                         if let subtitle = card.subtitle, !subtitle.isEmpty {
-                            Text(subtitle).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                            Text(subtitle)
+                                .scaledFont(size: 14)
+                                .foregroundStyle(DS.Palette.textSubdued)
+                                .lineLimit(1)
                         }
                     }
                     Spacer(minLength: 4)
@@ -733,8 +814,8 @@ private struct RecentTrackRow: View {
             Menu { ShelfCardActionButtons(card: card) } label: {
                 Image(systemName: "ellipsis")
                     .font(.body.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 36, height: 36)
+                    .foregroundStyle(DS.Palette.textSubdued)
+                    .frame(width: trailingTarget, height: trailingTarget)
                     .contentShape(Circle())
             }
             #if os(macOS)
@@ -747,6 +828,21 @@ private struct RecentTrackRow: View {
             .accessibilityLabel("More actions for \(card.title)")
         }
         .padding(.vertical, 4)
+        .padding(.horizontal, 4)
+        .background(
+            RoundedRectangle(cornerRadius: DS.Metrics.artRadius + 2, style: .continuous)
+                .fill(hovering ? DS.Palette.highlight : .clear)
+        )
+        .onHover { hovering = $0 }
+    }
+
+    /// The overflow menu's hit target: 44pt on iOS, 36pt on the Mac.
+    private var trailingTarget: CGFloat {
+        #if os(iOS)
+        44
+        #else
+        36
+        #endif
     }
 }
 

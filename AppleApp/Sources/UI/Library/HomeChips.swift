@@ -164,10 +164,7 @@ struct HomeChipBar: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 ForEach(chips) { chip in
-                    HomeChipItem(
-                        title: chip.title,
-                        selected: chip == state.selected
-                    ) {
+                    DSChip(title: chip.title, isSelected: chip == state.selected) {
                         #if os(iOS)
                         let generator = UISelectionFeedbackGenerator()
                         generator.prepare()
@@ -175,45 +172,16 @@ struct HomeChipBar: View {
                         #endif
                         state.select(chip == state.selected ? nil : chip)
                     }
+                    #if os(iOS)
+                    // The pill is 32pt tall; the touch target is 44.
+                    .padding(.vertical, 6)
+                    #endif
                 }
             }
             .padding(.horizontal, 24)
         }
-        .padding(.bottom, 14)
-    }
-}
-
-private struct HomeChipItem: View {
-    let title: String
-    let selected: Bool
-    let onTap: () -> Void
-
-    /// The selected chip's label: the window background against the solid
-    /// ink fill, as upstream draws `surface` on `onSurface`.
-    private var selectedLabelColor: Color {
-        #if os(iOS)
-        Color(uiColor: .systemBackground)
-        #else
-        Color(nsColor: .windowBackgroundColor)
-        #endif
-    }
-
-    var body: some View {
-        Button(action: onTap) {
-            Text(title)
-                .font(.subheadline.weight(.medium))
-                .lineLimit(1)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .background(
-                    selected ? Color.primary : Color.primary.opacity(0.1),
-                    in: Capsule()
-                )
-                .foregroundStyle(selected ? selectedLabelColor : Color.primary)
-        }
-        .buttonStyle(.plain)
-        .animation(.snappy(duration: 0.2), value: selected)
-        .accessibilityAddTraits(selected ? .isSelected : [])
+        .padding(.bottom, 8)
+        .animation(.snappy(duration: 0.2), value: state.selected)
     }
 }
 
@@ -273,13 +241,13 @@ struct HomeChipContent: View {
                     } else if let message = state.paginationError {
                         HStack(spacing: 12) {
                             Label("More items couldn't load", systemImage: "exclamationmark.circle")
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(DS.Palette.textSubdued)
                             Spacer(minLength: 8)
                             Button("Retry") { Task { await state.loadMore() } }
                         }
-                        .font(.subheadline)
+                        .scaledFont(size: 14)
                         .padding(14)
-                        .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 12))
+                        .background(DS.Palette.surface, in: RoundedRectangle(cornerRadius: DS.Metrics.panelRadius, style: .continuous))
                         .accessibilityElement(children: .contain)
                         .accessibilityHint(message)
                     }

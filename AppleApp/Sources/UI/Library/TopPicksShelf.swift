@@ -1142,34 +1142,35 @@ private struct TopPickCard: View {
             }
             .frame(width: cardWidth, height: cardHeight)
             .clipped()
+            .brightness(hovering ? 0.06 : 0)
 
-            // Scrim + caption.
-            LinearGradient(
-                colors: [.clear, .black.opacity(0.08), .black.opacity(0.72)],
-                startPoint: .center,
-                endPoint: .bottom
-            )
-            .frame(height: cardHeight * 0.55)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-
+            // Caption over a scrim sized to the caption block itself.
             VStack(alignment: .leading, spacing: 2) {
                 Text(pick.eyebrow)
-                    .font(.caption2.weight(.medium))
+                    .scaledFont(size: 11, weight: .semibold, relativeTo: .caption2)
                     .foregroundStyle(eyebrowColor)
                     .lineLimit(1)
                 Text(displayTitle)
-                    .font(.callout.weight(.semibold))
+                    .scaledFont(size: 15, weight: .semibold)
                     .foregroundStyle(.white)
                     .lineLimit(2)
                 if !pick.subtitle.isEmpty {
                     Text(pick.subtitle)
-                        .font(.caption2)
+                        .scaledFont(size: 13, relativeTo: .caption)
                         .foregroundStyle(.white.opacity(0.78))
                         .lineLimit(2)
                 }
             }
             .padding(12)
+            .padding(.top, 28)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                LinearGradient(
+                    colors: [.clear, .black.opacity(0.55), .black.opacity(0.8)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            )
 
             if isLoading {
                 ProgressView()
@@ -1179,13 +1180,9 @@ private struct TopPickCard: View {
             }
         }
         .frame(width: cardWidth, height: cardHeight)
-        .clipShape(.rect(cornerRadius: 12, style: .continuous))
-        .shadow(color: .black.opacity(0.15), radius: 5, y: 2)
-        .background {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(hovering ? Color.primary.opacity(0.06) : .clear)
-                .padding(-6)
-        }
+        .clipShape(.rect(cornerRadius: DS.Metrics.panelRadius, style: .continuous))
+        .shadow(color: .black.opacity(0.3), radius: 8, y: 4)
+        .animation(.easeOut(duration: 0.15), value: hovering)
         .contentShape(.rect)
         .onHover { hovering = $0 }
         .accessibilityElement(children: .combine)
@@ -1220,7 +1217,7 @@ private struct TopPickCard: View {
                 .frame(width: cardWidth, height: cardHeight)
         } else {
             Rectangle()
-                .fill(.quaternary)
+                .fill(DS.Palette.highlight)
                 .frame(width: cardWidth, height: cardHeight)
         }
     }
@@ -1260,7 +1257,7 @@ private struct TopPickCard: View {
             .frame(width: cardWidth, height: cardHeight)
         } else {
             Rectangle()
-                .fill(.quaternary)
+                .fill(DS.Palette.highlight)
                 .frame(width: cardWidth, height: cardHeight)
         }
     }
@@ -1304,7 +1301,7 @@ struct TopPicksSkeleton: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SkeletonBlock(height: 22, cornerRadius: 6)
+            HomeSkeletonBlock(height: 22, cornerRadius: 6)
                 .frame(width: 160)
             // Use the same cross-platform scroller and metrics as the loaded
             // row, so the placeholder occupies exactly the same geometry on
@@ -1312,7 +1309,7 @@ struct TopPicksSkeleton: View {
             ShelfScroller(inset: inset) {
                 LazyHStack(alignment: .top, spacing: TopPickMetrics.spacing) {
                     ForEach(0..<6, id: \.self) { _ in
-                        SkeletonBlock(height: cardHeight, cornerRadius: 12)
+                        HomeSkeletonBlock(height: cardHeight, cornerRadius: DS.Metrics.panelRadius)
                             .frame(width: cardWidth, height: cardHeight)
                             .fixedSize(horizontal: true, vertical: true)
                     }
