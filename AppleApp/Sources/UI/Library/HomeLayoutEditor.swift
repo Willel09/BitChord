@@ -56,6 +56,7 @@ struct HomeLayoutEditorSheet: View {
                             isEditing: isEditing,
                             onToggle: { toggle(section) }
                         )
+                        .listRowBackground(DS.Palette.surface)
                     }
                     .onMove { source, destination in
                         move(source: source, destination: destination)
@@ -73,6 +74,8 @@ struct HomeLayoutEditorSheet: View {
                 }
                 Section {
                     Toggle("Speed Dial", isOn: speedDialEnabled)
+                        .tint(DS.Palette.accent)
+                        .listRowBackground(DS.Palette.surface)
                 } footer: {
                     Text("Show YouTube's Listen again shelf as a grid on Home.")
         #if os(macOS)
@@ -81,6 +84,8 @@ struct HomeLayoutEditorSheet: View {
         #endif
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(DS.Palette.base)
             .navigationTitle("Customize Home")
         #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
@@ -101,6 +106,7 @@ struct HomeLayoutEditorSheet: View {
                 }
                 .disabled(prefs.layout.isDefault)
                 .buttonStyle(.bordered)
+                .tint(DS.Palette.textPrimary)
                 .padding()
             }
         }
@@ -139,10 +145,10 @@ private struct HomeLayoutEditorRow: View {
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: section.visible ? "checkmark.circle.fill" : "circle")
-                .foregroundStyle(section.visible ? Color.accentColor : .secondary)
+                .foregroundStyle(section.visible ? DS.Palette.accent : DS.Palette.textSubdued)
                 .font(.title3)
             Text(section.title)
-                .foregroundStyle(section.visible ? .primary : .secondary)
+                .foregroundStyle(section.visible ? DS.Palette.textPrimary : DS.Palette.textSubdued)
                 .lineLimit(1)
             Spacer()
             if !section.visible {
@@ -151,6 +157,7 @@ private struct HomeLayoutEditorRow: View {
                     .foregroundStyle(.secondary)
             }
         }
+        .frame(minHeight: 44)
         .contentShape(.rect)
         .onTapGesture {
             guard !isEditing else { return }

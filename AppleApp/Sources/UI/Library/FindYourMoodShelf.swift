@@ -239,17 +239,18 @@ struct FindYourMoodShelf: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .center) {
                 Text("Find Your Mood")
-                    .font(.headline)
+                    .scaledFont(size: 22, weight: .bold, relativeTo: .title2)
+                    .foregroundStyle(DS.Palette.textPrimary)
                     .lineLimit(2)
+                    .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 8)
                 PushLink(destination: MoodGridPage()) {
-                    HStack(spacing: 2) {
-                        Text("Show all")
-                        Image(systemName: "chevron.right")
-                            .font(.caption.weight(.semibold))
-                    }
-                    .font(.callout)
-                    .foregroundStyle(.tint)
+                    Text("Show all")
+                        .scaledFont(size: 13, weight: .bold)
+                        .foregroundStyle(DS.Palette.textSubdued)
+                        .padding(.horizontal, 4)
+                        .frame(minHeight: showAllHitHeight)
+                        .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Show all moods")
@@ -280,6 +281,14 @@ struct FindYourMoodShelf: View {
     /// window, matching `ShelfCarousel.cardSide`.
     private var tileSide: CGFloat {
         ShelfCarousel.cardSide(width: width, sizeClass: sizeClass)
+    }
+
+    private var showAllHitHeight: CGFloat {
+        #if os(iOS)
+        44
+        #else
+        32
+        #endif
     }
 
     private func playMood(_ mood: FindYourMood) async {
@@ -315,24 +324,24 @@ struct FindYourMoodTile: View {
                         .padding(.trailing, 8)
                 }
                 .frame(width: side, height: side)
-                .clipShape(.rect(cornerRadius: 12, style: .continuous))
-                .shadow(color: .black.opacity(0.15), radius: 5, y: 2)
+                .clipShape(.rect(cornerRadius: DS.Metrics.artRadius, style: .continuous))
+                .shadow(color: .black.opacity(0.3), radius: 8, y: 4)
                 Text(mood.displayName)
-                    .font(.callout.weight(.semibold))
-                    .foregroundStyle(.primary)
+                    .scaledFont(size: 15, weight: .semibold)
+                    .foregroundStyle(DS.Palette.textPrimary)
                     .lineLimit(1)
                     .frame(width: side, alignment: .leading)
             }
         }
         .buttonStyle(.plain)
         .background {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(hovering ? Color.primary.opacity(0.06) : .clear)
-                .padding(-6)
+            RoundedRectangle(cornerRadius: DS.Metrics.panelRadius, style: .continuous)
+                .fill(hovering ? DS.Palette.highlight : .clear)
+                .padding(-10)
         }
         .contentShape(.rect)
         .onHover { hovering = $0 }
-        .modifier(MacCardHoverLift())
+        .animation(.easeOut(duration: 0.15), value: hovering)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(mood.displayName)
         .accessibilityHint("Plays this mood")

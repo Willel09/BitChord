@@ -52,6 +52,7 @@ struct MadeForYouView: View {
             }
         }
         .navigationTitle(navigationTitle)
+        .dsPageBackground()
         #if os(iOS)
         .navigationBarTitleDisplayMode(.large)
         .toolbar {
@@ -94,8 +95,10 @@ struct MadeForYouView: View {
                         // from the large navigation title and must not draw it
                         // twice.
                         Text(navigationTitle)
-                            .font(.largeTitle.bold())
+                            .font(DS.Typeface.hero)
+                            .foregroundStyle(DS.Palette.textPrimary)
                             .padding(.horizontal, inset)
+                            .accessibilityAddTraits(.isHeader)
                         #endif
                         LazyVGrid(
                             columns: [GridItem(.adaptive(minimum: 165, maximum: 215), spacing: 18)],
@@ -109,6 +112,7 @@ struct MadeForYouView: View {
                     }
                     .padding(.vertical, 20)
                 }
+                .background(DS.Palette.base)
             }
         }
     }
@@ -194,49 +198,60 @@ struct MadeForYouGridCard: View {
 
     var body: some View {
         ShelfCardTap(card: card) {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 10) {
                 ArtworkView(url: card.thumbnailUrl, data: nil, side: 215, fill: true)
                     .aspectRatio(1, contentMode: .fit)
-                    .clipShape(.rect(cornerRadius: 10, style: .continuous))
-                    .shadow(color: .black.opacity(0.15), radius: 5, y: 2)
+                    .clipShape(artShape)
+                    .shadow(color: .black.opacity(0.3), radius: 8, y: 4)
                     .modifier(NowPlayingCardAccent(
                         isCurrent: isCurrentTrack,
                         isPlaying: controller.isPlaying
                     ))
-                    .overlay(alignment: .bottomTrailing) {
-                        if hovering {
-                            Image(systemName: "play.fill")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.white)
-                                .padding(10)
-                                .background(.black.opacity(0.45), in: Circle())
-                                .padding(8)
-                                .transition(.opacity)
-                        }
-                    }
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 4) {
                         Text(card.title)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(isCurrentTrack ? Theme.accent : .primary)
+                            .scaledFont(size: 15, weight: .semibold)
+                            .foregroundStyle(isCurrentTrack ? DS.Palette.accent : DS.Palette.textPrimary)
                             .lineLimit(1)
                         if card.isExplicit == true {
-                            ExplicitMark(color: .secondary, size: 11)
+                            ExplicitMark(color: DS.Palette.textSubdued, size: 11)
                         }
                     }
                     if let subtitle = card.subtitle, !subtitle.isEmpty {
                         Text(subtitle)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
+                            .scaledFont(size: 13)
+                            .foregroundStyle(DS.Palette.textSubdued)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .contentShape(.rect)
-            .onHover { hovering = $0 }
-            .modifier(MacCardHoverLift())
         }
+        // The play button is its own control over the art's bottom-right corner
+        // (hover and keyboard focus on the Mac), running the card's own tap
+        // action — only drawn for cards whose tap plays.
+        .overlay(alignment: .topTrailing) {
+            GeometryReader { proxy in
+                ShelfCardPlayButton(card: card, preferTrack: false, hovering: hovering)
+                    .padding(8)
+                    .frame(width: proxy.size.width, height: proxy.size.width, alignment: .bottomTrailing)
+            }
+        }
+        .padding(10)
+        .background {
+            RoundedRectangle(cornerRadius: DS.Metrics.panelRadius, style: .continuous)
+                .fill(hovering ? DS.Palette.highlight : DS.Palette.surface)
+        }
+        .onHover { hovering = $0 }
+        .animation(.easeOut(duration: 0.15), value: hovering)
         .shelfCardContextMenu(card)
+    }
+
+    private var artShape: AnyShape {
+        shelfCardIsArtist(card)
+            ? AnyShape(Circle())
+            : AnyShape(RoundedRectangle(cornerRadius: DS.Metrics.artRadius, style: .continuous))
     }
 }

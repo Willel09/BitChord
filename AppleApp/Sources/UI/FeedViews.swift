@@ -23,6 +23,88 @@ struct MacCardHoverLift: ViewModifier {
     }
 }
 
+// MARK: - Home design-system helpers
+
+/// A loading placeholder in the design system's surface colour, with the same
+/// opacity pulse as `SkeletonBlock` (and a still fill under Reduce Motion).
+struct HomeSkeletonBlock: View {
+    var height: CGFloat
+    var cornerRadius: CGFloat = DS.Metrics.artRadius
+    @State private var phase = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+            .fill(DS.Palette.highlight)
+            .frame(height: height)
+            .animation(
+                reduceMotion ? nil : .easeInOut(duration: 0.9).repeatForever(autoreverses: true)
+            ) { $0.opacity(reduceMotion ? 0.75 : (phase ? 0.5 : 0.95)) }
+            .onAppear { phase = true }
+            .accessibilityHidden(true)
+    }
+}
+
+/// Whether a shelf card is one whose tap starts playback right away (a track),
+/// rather than opening a detail page — the same rule `ShelfCardTap` applies.
+func shelfCardPlaysDirectly(_ card: ShelfCard, preferTrack: Bool) -> String? {
+    if preferTrack, let videoId = card.videoId, !videoId.isEmpty { return videoId }
+    if let browseId = card.browseId, !browseId.isEmpty { return nil }
+    if let videoId = card.videoId, !videoId.isEmpty { return videoId }
+    return nil
+}
+
+/// Whether a card's artwork is an artist's, drawn as a circle: an artist is the
+/// only card that opens a channel (`UC…`) page and carries no track.
+func shelfCardIsArtist(_ card: ShelfCard) -> Bool {
+    guard let browseId = card.browseId, browseId.hasPrefix("UC") else { return false }
+    return (card.videoId ?? "").isEmpty
+}
+
+/// The green play button that slides in on a card on the Mac, on pointer hover
+/// and on keyboard focus. It runs the same action the card's tap does and is
+/// only drawn for cards whose tap plays; elsewhere (and on iOS) it is empty.
+struct ShelfCardPlayButton: View {
+    let card: ShelfCard
+    var preferTrack: Bool = false
+    var playContext: String? = nil
+    var videoShelf: String? = nil
+    /// Whether the pointer is over the card this button belongs to.
+    let hovering: Bool
+    var size: CGFloat = 40
+
+    #if os(macOS)
+    @Environment(PlaybackController.self) private var controller
+    @Environment(AppModel.self) private var appModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        if let videoId = shelfCardPlaysDirectly(card, preferTrack: preferTrack) {
+            let visible = hovering || focused
+            DSPlayButton(size: size) {
+                let entry = QueueEntry.youtube(
+                    videoId: videoId, title: card.title, artist: card.subtitle ?? "",
+                    thumbnailUrl: card.thumbnailUrl, isExplicit: card.isExplicit
+                )
+                if let videoShelf {
+                    controller.playVideoShelfEntry(entry, context: videoShelf, appModel: appModel)
+                } else {
+                    controller.playRadio(entry, context: playContext)
+                }
+            }
+            .focused($focused)
+            .accessibilityLabel("Play \(card.title)")
+            .opacity(visible ? 1 : 0)
+            .offset(y: visible || reduceMotion ? 0 : 8)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: visible)
+        }
+    }
+    #else
+    var body: some View { EmptyView() }
+    #endif
+}
+
 /// Loads one Home/Explore feed off the shared bridge, including signed-in
 /// continuation paging (upstream `moreHome`).
 @MainActor @Observable
@@ -286,43 +368,46 @@ struct FeedSectionHeader: View {
     var body: some View {
         HStack(alignment: .center) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.headline)
-                    .lineLimit(2)
                 if let subtitle, !subtitle.isEmpty {
                     Text(subtitle)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .scaledFont(size: 13)
+                        .foregroundStyle(DS.Palette.textSubdued)
                         .lineLimit(1)
                 }
+                Text(title)
+                    .scaledFont(size: 22, weight: .bold, relativeTo: .title2)
+                    .foregroundStyle(DS.Palette.textPrimary)
+                    .lineLimit(2)
+                    .accessibilityAddTraits(.isHeader)
             }
             Spacer(minLength: 8)
             if let onShowAll {
-                Button(action: onShowAll) {
-                    HStack(spacing: 2) {
-                        Text("Show all")
-                        Image(systemName: "chevron.right")
-                            .font(.caption.weight(.semibold))
-                    }
-                    .font(.callout)
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(.tint)
-                .accessibilityLabel("Show all \(title)")
+                Button(action: onShowAll) { showAllLabel }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Show all \(title)")
             } else if let collection, collection.hasCollection {
-                PushLink(destination: ShelfCollectionView(shelf: collection)) {
-                    HStack(spacing: 2) {
-                        Text("Show all")
-                        Image(systemName: "chevron.right")
-                            .font(.caption.weight(.semibold))
-                    }
-                    .font(.callout)
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(.tint)
-                .accessibilityLabel("Show all \(title)")
+                PushLink(destination: ShelfCollectionView(shelf: collection)) { showAllLabel }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Show all \(title)")
             }
         }
+    }
+
+    private var showAllLabel: some View {
+        Text("Show all")
+            .scaledFont(size: 13, weight: .bold)
+            .foregroundStyle(DS.Palette.textSubdued)
+            .padding(.horizontal, 4)
+            .frame(minHeight: showAllHitHeight)
+            .contentShape(.rect)
+    }
+
+    private var showAllHitHeight: CGFloat {
+        #if os(iOS)
+        44
+        #else
+        32
+        #endif
     }
 }
 
@@ -494,16 +579,16 @@ struct SkeletonGrid: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if showsTitle {
-                SkeletonBlock(height: 22, cornerRadius: 6).frame(width: 140)
+                HomeSkeletonBlock(height: 22, cornerRadius: 6).frame(width: 140)
                     .padding(.horizontal, 24)
             }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 180), spacing: 16)], spacing: 20) {
                 ForEach(0..<count, id: \.self) { index in
                     VStack(alignment: .leading, spacing: 8) {
-                        SkeletonBlock(height: Theme.Metrics.shelfCard, cornerRadius: 12)
-                        SkeletonBlock(height: 14, cornerRadius: 4)
+                        HomeSkeletonBlock(height: Theme.Metrics.shelfCard, cornerRadius: 4)
+                        HomeSkeletonBlock(height: 14, cornerRadius: 4)
                             .frame(width: Theme.Metrics.shelfCard * [0.74, 0.62, 0.8, 0.56][index % 4])
-                        SkeletonBlock(height: 12, cornerRadius: 4)
+                        HomeSkeletonBlock(height: 12, cornerRadius: 4)
                             .frame(width: Theme.Metrics.shelfCard * [0.5, 0.42, 0.55, 0.38][index % 4])
                     }
                     .frame(width: Theme.Metrics.shelfCard, alignment: .leading)
@@ -544,14 +629,14 @@ struct SkeletonShelf: View {
             : Theme.Metrics.shelfCard
         let count = width > 0 ? Int((width / (side + 14)).rounded(.up)) + 1 : 2
         VStack(alignment: .leading, spacing: 10) {
-            SkeletonBlock(height: 22, cornerRadius: 6).frame(width: titleWidth)
+            HomeSkeletonBlock(height: 22, cornerRadius: 6).frame(width: titleWidth)
             HStack(alignment: .top, spacing: 14) {
                 ForEach(0..<count, id: \.self) { index in
                     VStack(alignment: .leading, spacing: 8) {
-                        SkeletonBlock(height: side, cornerRadius: 12)
-                        SkeletonBlock(height: 14, cornerRadius: 4)
+                        HomeSkeletonBlock(height: side, cornerRadius: 4)
+                        HomeSkeletonBlock(height: 14, cornerRadius: 4)
                             .frame(width: side * [0.74, 0.62, 0.8, 0.56][index % 4])
-                        SkeletonBlock(height: 12, cornerRadius: 4)
+                        HomeSkeletonBlock(height: 12, cornerRadius: 4)
                             .frame(width: side * [0.5, 0.42, 0.55, 0.38][index % 4])
                     }
                     .frame(width: side, alignment: .leading)
@@ -617,8 +702,9 @@ struct ShelfScroller<Content: View>: View {
                 Image(systemName: forward ? "chevron.right" : "chevron.left")
                     .font(.body.weight(.semibold))
                     .frame(width: 34, height: 34)
-                    .background(.regularMaterial, in: .circle)
-                    .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
+                    .foregroundStyle(DS.Palette.textPrimary)
+                    .background(DS.Palette.elevated, in: .circle)
+                    .shadow(color: .black.opacity(0.4), radius: 6, y: 2)
             }
             .buttonStyle(.plain)
             .padding(.horizontal, 8)
@@ -719,12 +805,6 @@ struct ShelfCardView: View {
     /// picture, and on the Mac that has to show before the click.
     @State private var hovering = false
 
-    var body: some View {
-        ShelfCardTap(card: card, preferTrack: preferTrack) {
-            cardContent
-        }
-    }
-
     /// Which end of a card carrying *both* a video id and a browse id wins.
     ///
     /// The two orders are not interchangeable, and upstream uses both. The
@@ -735,6 +815,26 @@ struct ShelfCardView: View {
     /// caller passes `preferTrack` and the videoId wins.
     var preferTrack: Bool = false
 
+    var body: some View {
+        ShelfCardTap(card: card, preferTrack: preferTrack) {
+            cardContent
+        }
+        // The play button sits over the art's bottom-right corner, outside the
+        // tap button so it is its own control (hover and keyboard focus).
+        .overlay(alignment: .topLeading) {
+            ShelfCardPlayButton(card: card, preferTrack: preferTrack, hovering: hovering)
+                .padding(.leading, artworkSide - 40 - 8)
+                .padding(.top, artworkSide - 40 - 8)
+        }
+        .background {
+            RoundedRectangle(cornerRadius: DS.Metrics.panelRadius, style: .continuous)
+                .fill(hovering ? DS.Palette.highlight : .clear)
+                .padding(-10)
+        }
+        .onHover { hovering = $0 }
+        .animation(.easeOut(duration: 0.15), value: hovering)
+    }
+
     /// Whether this card's collection is in `pinned_playlists`. Read live so a
     /// pin toggled from a detail page or menu shows without a feed reload.
     private var isPinned: Bool {
@@ -742,12 +842,18 @@ struct ShelfCardView: View {
         return PlaylistPinning.pinnedIds().contains(browseId)
     }
 
+    private var artShape: AnyShape {
+        shelfCardIsArtist(card)
+            ? AnyShape(Circle())
+            : AnyShape(RoundedRectangle(cornerRadius: DS.Metrics.artRadius, style: .continuous))
+    }
+
     private var cardContent: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
             ZStack(alignment: .topTrailing) {
                 ArtworkView(url: card.thumbnailUrl, data: nil, side: artworkSide)
-                    .clipShape(.rect(cornerRadius: 10, style: .continuous))
-                    .shadow(color: .black.opacity(0.15), radius: 5, y: 2)
+                    .clipShape(artShape)
+                    .shadow(color: .black.opacity(0.3), radius: 8, y: 4)
                     .modifier(NowPlayingCardAccent(
                         isCurrent: isCurrentTrack,
                         isPlaying: controller.isPlaying
@@ -755,40 +861,35 @@ struct ShelfCardView: View {
                 if isPinned {
                     Image(systemName: "pin.fill")
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(DS.Palette.textPrimary)
                         .padding(6)
-                        .background(.thinMaterial, in: Circle())
+                        .background(DS.Palette.canvas.opacity(0.7), in: Circle())
                         .padding(6)
                         .accessibilityLabel("Pinned")
                 }
             }
-            HStack(spacing: 4) {
-                Text(card.title)
-                    .font(.callout.weight(.semibold))
-                    .foregroundStyle(isCurrentTrack ? Theme.accent : .primary)
-                    .lineLimit(1)
-                if card.isExplicit == true {
-                    ExplicitMark(color: .secondary, size: 11)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 4) {
+                    Text(card.title)
+                        .scaledFont(size: 15, weight: .semibold)
+                        .foregroundStyle(isCurrentTrack ? DS.Palette.accent : DS.Palette.textPrimary)
+                        .lineLimit(1)
+                    if card.isExplicit == true {
+                        ExplicitMark(color: DS.Palette.textSubdued, size: 11)
+                    }
+                }
+                if let subtitle = card.subtitle, !subtitle.isEmpty {
+                    Text(subtitle)
+                        .scaledFont(size: 13)
+                        .foregroundStyle(DS.Palette.textSubdued)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
                 }
             }
-            if let subtitle = card.subtitle, !subtitle.isEmpty {
-                Text(subtitle)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(width: artworkSide, alignment: .leading)
-        // The highlight reaches past the card's own bounds so the sleeve and the
-        // two lines under it read as one target.
-        .background {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(hovering ? Color.primary.opacity(0.06) : .clear)
-                .padding(-6)
-        }
+        .frame(width: artworkSide, alignment: .topLeading)
         .contentShape(.rect)
-        .onHover { hovering = $0 }
-        .modifier(MacCardHoverLift())
         .shelfCardContextMenu(card)
     }
 
@@ -826,13 +927,15 @@ struct ShelfTrackRow: View {
         return controller.current?.id == videoId
     }
 
+    @State private var hovering = false
+
     var body: some View {
         HStack(spacing: 8) {
             ShelfCardTap(card: card, preferTrack: preferTrack, playContext: context) {
                 HStack(spacing: 12) {
                     ArtworkView(url: card.thumbnailUrl, data: nil, side: 48, fill: isVideo)
                         .frame(width: artWidth, height: 48)
-                        .clipShape(.rect(cornerRadius: 7, style: .continuous))
+                        .clipShape(.rect(cornerRadius: DS.Metrics.artRadius, style: .continuous))
                         .modifier(NowPlayingCardAccent(
                             isCurrent: isCurrentTrack,
                             isPlaying: controller.isPlaying
@@ -840,17 +943,17 @@ struct ShelfTrackRow: View {
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 4) {
                             Text(card.title)
-                                .font(.body.weight(.medium))
-                                .foregroundStyle(isCurrentTrack ? Theme.accent : .primary)
+                                .scaledFont(size: 16)
+                                .foregroundStyle(isCurrentTrack ? DS.Palette.accent : DS.Palette.textPrimary)
                                 .lineLimit(1)
                             if card.isExplicit == true {
-                                ExplicitMark(color: .secondary, size: 12)
+                                ExplicitMark(color: DS.Palette.textSubdued, size: 12)
                             }
                         }
                         if let subtitle = card.subtitle, !subtitle.isEmpty {
                             Text(subtitle)
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
+                                .scaledFont(size: 14)
+                                .foregroundStyle(DS.Palette.textSubdued)
                                 .lineLimit(1)
                         }
                     }
@@ -862,8 +965,8 @@ struct ShelfTrackRow: View {
             Menu { ShelfCardActionButtons(card: card) } label: {
                 Image(systemName: "ellipsis")
                     .font(.body.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 36, height: 36)
+                    .foregroundStyle(DS.Palette.textSubdued)
+                    .frame(width: trailingTarget, height: trailingTarget)
                     .contentShape(Circle())
             }
             #if os(macOS)
@@ -876,7 +979,22 @@ struct ShelfTrackRow: View {
             .accessibilityLabel("More actions for \(card.title)")
         }
         .padding(.vertical, 4)
+        .padding(.horizontal, 4)
+        .background(
+            RoundedRectangle(cornerRadius: DS.Metrics.artRadius + 2, style: .continuous)
+                .fill(hovering ? DS.Palette.highlight : .clear)
+        )
+        .onHover { hovering = $0 }
         .shelfCardContextMenu(card)
+    }
+
+    /// The overflow menu's hit target: 44pt on iOS, 36pt on the Mac.
+    private var trailingTarget: CGFloat {
+        #if os(iOS)
+        44
+        #else
+        36
+        #endif
     }
 }
 
@@ -907,43 +1025,52 @@ struct ShelfVideoCard: View {
 
     var body: some View {
         ShelfCardTap(card: card, preferTrack: preferTrack, videoShelf: videoShelf) {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 10) {
                 ArtworkView(url: card.thumbnailUrl, data: nil, side: width, fill: true)
                     .frame(width: width, height: artHeight)
-                    .clipShape(.rect(cornerRadius: 10, style: .continuous))
-                    .shadow(color: .black.opacity(0.15), radius: 5, y: 2)
+                    .clipShape(.rect(cornerRadius: DS.Metrics.artRadius, style: .continuous))
+                    .shadow(color: .black.opacity(0.3), radius: 8, y: 4)
                     .modifier(NowPlayingCardAccent(
                         isCurrent: isCurrentTrack,
                         isPlaying: controller.isPlaying
                     ))
-                HStack(spacing: 4) {
-                    Text(card.title)
-                        .font(.callout.weight(.semibold))
-                        .foregroundStyle(isCurrentTrack ? Theme.accent : .primary)
-                        .lineLimit(1)
-                    if card.isExplicit == true {
-                        ExplicitMark(color: .secondary, size: 11)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 4) {
+                        Text(card.title)
+                            .scaledFont(size: 15, weight: .semibold)
+                            .foregroundStyle(isCurrentTrack ? DS.Palette.accent : DS.Palette.textPrimary)
+                            .lineLimit(1)
+                        if card.isExplicit == true {
+                            ExplicitMark(color: DS.Palette.textSubdued, size: 11)
+                        }
+                    }
+                    if let subtitle = card.subtitle, !subtitle.isEmpty {
+                        Text(subtitle)
+                            .scaledFont(size: 13)
+                            .foregroundStyle(DS.Palette.textSubdued)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
                     }
                 }
-                if let subtitle = card.subtitle, !subtitle.isEmpty {
-                    Text(subtitle)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(width: width, alignment: .leading)
-            // The highlight reaches past the card's own bounds so the sleeve
-            // and the two lines under it read as one target, as on ShelfCardView.
-            .background {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(hovering ? Color.primary.opacity(0.06) : .clear)
-                    .padding(-6)
-            }
+            .frame(width: width, alignment: .topLeading)
             .contentShape(.rect)
-            .onHover { hovering = $0 }
-            .modifier(MacCardHoverLift())
         }
+        .overlay(alignment: .topLeading) {
+            ShelfCardPlayButton(
+                card: card, preferTrack: preferTrack, videoShelf: videoShelf, hovering: hovering
+            )
+            .padding(.leading, width - 40 - 8)
+            .padding(.top, artHeight - 40 - 8)
+        }
+        .background {
+            RoundedRectangle(cornerRadius: DS.Metrics.panelRadius, style: .continuous)
+                .fill(hovering ? DS.Palette.highlight : .clear)
+                .padding(-10)
+        }
+        .onHover { hovering = $0 }
+        .animation(.easeOut(duration: 0.15), value: hovering)
         .shelfCardContextMenu(card)
     }
 }
@@ -984,21 +1111,30 @@ struct SignInBanner: View {
         HStack(spacing: 14) {
             Image(systemName: "person.crop.circle")
                 .font(.title2)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(DS.Palette.textSubdued)
                 .decorative()
             VStack(alignment: .leading, spacing: 2) {
                 Text("Sign in to YouTube Music")
-                    .font(.headline)
+                    .scaledFont(size: 15, weight: .bold)
+                    .foregroundStyle(DS.Palette.textPrimary)
                 Text("Personalized recommendations and your library, on every device.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .scaledFont(size: 13)
+                    .foregroundStyle(DS.Palette.textSubdued)
             }
             Spacer(minLength: 12)
-            Button("Sign In", action: onSignIn)
-                .buttonStyle(.bordered)
+            Button(action: onSignIn) {
+                Text("Sign In")
+                    .scaledFont(size: 14, weight: .bold)
+                    .foregroundStyle(DS.Palette.onAccent)
+                    .padding(.horizontal, 18)
+                    .frame(minHeight: 44)
+                    .background(Capsule().fill(DS.Palette.accent))
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(DSPressScale())
         }
         .padding(16)
-        .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 14, style: .continuous))
+        .background(DS.Palette.surface, in: .rect(cornerRadius: DS.Metrics.panelRadius, style: .continuous))
     }
 }
 
@@ -1051,8 +1187,8 @@ struct HeroCard: View {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 4) {
                         Text(card.title)
-                            .font(.callout.weight(.semibold))
-                            .foregroundStyle(isCurrentTrack ? Theme.accent : .white)
+                            .scaledFont(size: 15, weight: .semibold)
+                            .foregroundStyle(isCurrentTrack ? DS.Palette.accent : .white)
                             .lineLimit(1)
                         if card.isExplicit == true {
                             ExplicitMark(color: .white.opacity(0.78), size: 11)
@@ -1060,7 +1196,7 @@ struct HeroCard: View {
                     }
                     if let subtitle = card.subtitle, !subtitle.isEmpty {
                         Text(subtitle)
-                            .font(.caption)
+                            .scaledFont(size: 13)
                             .foregroundStyle(.white.opacity(0.78))
                             .lineLimit(1)
                     }
@@ -1075,18 +1211,12 @@ struct HeroCard: View {
                 isCurrent: isCurrentTrack,
                 isPlaying: controller.isPlaying
             ))
-            .clipShape(.rect(cornerRadius: 18, style: .continuous))
-            .shadow(color: .black.opacity(0.15), radius: 5, y: 2)
-            // The highlight reaches past the tile so the whole card reads as
-            // one target, matching ShelfCardView's hover.
-            .background {
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(hovering ? Color.primary.opacity(0.06) : .clear)
-                    .padding(-6)
-            }
+            .clipShape(.rect(cornerRadius: DS.Metrics.panelRadius, style: .continuous))
+            .shadow(color: .black.opacity(0.3), radius: 8, y: 4)
+            .brightness(hovering ? 0.06 : 0)
             .contentShape(.rect)
             .onHover { hovering = $0 }
-            .modifier(MacCardHoverLift())
+            .animation(.easeOut(duration: 0.15), value: hovering)
             .shelfCardContextMenu(card)
         }
     }
@@ -1111,25 +1241,7 @@ struct HeroShelf: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .center) {
-                Text(shelf.title)
-                    .font(.title2.weight(.bold))
-                    .lineLimit(2)
-                Spacer(minLength: 8)
-                if shelf.hasCollection {
-                    PushLink(destination: ShelfCollectionView(shelf: shelf)) {
-                        HStack(spacing: 2) {
-                            Text("Show all")
-                            Image(systemName: "chevron.right")
-                                .font(.caption.weight(.semibold))
-                        }
-                        .font(.callout)
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.tint)
-                    .accessibilityLabel("Show all \(shelf.title)")
-                }
-            }
+            FeedSectionHeader(title: shelf.title, collection: shelf)
             ShelfScroller(inset: inset) {
                 LazyHStack(spacing: 16) {
                     ForEach(shelf.items) { card in
