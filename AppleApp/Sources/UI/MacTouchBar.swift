@@ -364,7 +364,7 @@ final class MacTouchBarController: NSObject, NSTouchBarDelegate {
 
     private var isSeekable: Bool {
         guard let c = controller, let cur = c.current else { return false }
-        let live = c.dolbyRenderer != nil && c.nerd?.codec == "Live HLS"
+        let live = c.dolbyRenderer != nil && c.streamFormat?.codec == "Live HLS"
         return c.duration > 0 && c.engineLoadedId == cur.id && !live
     }
 
