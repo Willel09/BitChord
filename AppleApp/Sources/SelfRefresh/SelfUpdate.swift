@@ -182,6 +182,15 @@ enum SelfUpdateStore {
         static let offer = "selfsign.update.offer"
         static let auto = "selfsign.update.auto"
         static let pending = "selfsign.update.pending_version"
+        static let rejected = "selfsign.update.rejected"
+    }
+
+    /// An offer the signing core refused as "not newer" (it compares
+    /// CFBundleVersion). Not offered again, so the app does not download the
+    /// same IPA in a loop.
+    static var rejectedOfferID: String? {
+        get { UserDefaults.standard.string(forKey: Key.rejected) }
+        set { UserDefaults.standard.set(newValue, forKey: Key.rejected) }
     }
 
     static var offer: SelfUpdateOffer? {

@@ -1012,7 +1012,7 @@ struct BrowseActionButtons: View {
             Task { await playCollection(browseId) }
         }
         Toggle("Shuffle", systemImage: "shuffle", isOn: Binding(
-            get: { controller.shuffleEnabled }, set: { controller.setShuffle(enabled: $0) }
+            get: { controller.shuffleEnabled }, set: { controller.setShuffle(enabled: $0, smart: controller.smartShuffleEnabled) }
         ))
         SmartShuffleToggle(controller: controller)
         // Pinning is a local list of ids, not an account write — upstream

@@ -124,8 +124,8 @@ extension PlaybackController {
             isExplicit: entry.isExplicit
         )
         widgetPublisher.publish(entry: entry, isPlaying: mixing,
-                                canNext: index + 1 < queue.count,
-                                canPrevious: index > 0)
+                                canNext: playingIndex + 1 < queue.count,
+                                canPrevious: playingIndex > 0)
         persistSession()
         // Start read-ahead after this selection has loaded (syncEngineQueueNext).
         // Rapid Next taps must not start four speculative resolver walks ahead

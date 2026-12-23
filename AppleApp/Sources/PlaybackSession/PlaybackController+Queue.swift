@@ -123,7 +123,9 @@ extension PlaybackController {
         queue = materialized
         playbackContext = context
         playbackContextID = contextID
-        shuffleEnabled = useShuffle
+        // A DJ set plays in its own order; keep the user's Shuffle setting
+        // for the next playlist instead of switching it off.
+        if !DJSet.ownsContext(contextID) { shuffleEnabled = useShuffle }
         smartShuffleTask?.cancel()
         smartShuffleTask = nil
         suggestedIDs.removeAll()

@@ -470,18 +470,32 @@ extension PlaybackController {
         setShuffle(enabled: shuffleEnabled, smart: !smartShuffleEnabled)
     }
 
-    func setShuffle(enabled: Bool, smart: Bool = false) {
+    func setShuffle(enabled: Bool, smart: Bool) {
         guard shuffleEnabled != enabled || smartShuffleEnabled != smart else { return }
+        let orderChanged = shuffleEnabled != enabled
         smartShuffleTask?.cancel()
         smartShuffleTask = nil
         smartShuffleEnabled = smart
+        var removedSuggestions = false
         if !smartShuffleEnabled && !suggestedIDs.isEmpty {
             queue = PlaybackQueuePolicy.withoutSuggestions(queue, after: playingIndex)
             suggestedIDs.removeAll()
             queueUndoManager.invalidate()
+            removedSuggestions = true
         }
         shuffleEnabled = enabled
-        applyListOrder()
+        if orderChanged {
+            applyListOrder()
+            return
+        }
+        // Smart Shuffle alone never reorders the list (that would reshuffle
+        // or undo drag reorders); it only adds or removes suggestions.
+        if removedSuggestions {
+            queueEditRevision &+= 1
+            syncEngineQueueNext()
+        }
+        fillSmartShuffle()
+        persistSession()
     }
 
     /// Reorders only list slots. Played tracks, manual additions and the separate

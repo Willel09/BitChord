@@ -11,6 +11,11 @@ struct SelfRefreshHost: ViewModifier {
     @Environment(\.scenePhase) private var scenePhase
     @State private var manager = SelfRefreshManager.shared
 
+    private struct OverlayNeed: Equatable { var alert: Bool; var progress: Bool }
+    private var overlayNeeded: OverlayNeed {
+        OverlayNeed(alert: manager.prompt != nil, progress: manager.phase.isRunning)
+    }
+
     func body(content: Content) -> some View {
         if manager.isSelfSigned {
             content
@@ -19,10 +24,12 @@ struct SelfRefreshHost: ViewModifier {
                     if phase == .active { manager.sceneBecameActive() }
                     else { manager.suspendTunnelPolling() }
                 }
-                .modifier(SelfRefreshAlerts(enabled: !manager.showOnboarding))
+                .background(SelfRefreshOverlayInstaller())
+                .onChange(of: overlayNeeded, initial: true) { _, needed in
+                    SelfRefreshOverlay.shared.setNeeded(alert: needed.alert, progress: needed.progress)
+                }
                 .sheet(isPresented: $manager.showOnboarding) {
                     NavigationStack { SelfSignOnboardingView() }
-                        .modifier(SelfRefreshAlerts(enabled: true))
                         .interactiveDismissDisabled()
                 }
         } else {
@@ -31,7 +38,142 @@ struct SelfRefreshHost: ViewModifier {
     }
 }
 
-/// The refresh's alerts, presented from whichever surface is on top.
+// MARK: - Overlay window
+
+/// The self-refresh alerts and progress live in their own window above the
+/// app's, so a prompt can never be stuck behind the full-screen player, a
+/// sheet or another alert (it used to be presented from the root view and
+/// silently failed whenever anything covered it). The window is shown only
+/// while a prompt is up or a refresh/update runs, and lets touches through
+/// everywhere except the alert itself.
+@MainActor
+final class SelfRefreshOverlay {
+    static let shared = SelfRefreshOverlay()
+    @Observable final class State { var ready = false }
+    let state = State()
+    private var window: PassthroughWindow?
+    private weak var previousKey: UIWindow?
+    private var needed = false
+
+    func attach(to scene: UIWindowScene) {
+        guard window?.windowScene !== scene else { return }
+        let window = PassthroughWindow(windowScene: scene)
+        window.windowLevel = .normal + 1
+        window.backgroundColor = .clear
+        let host = OverlayHostingController(rootView: SelfRefreshOverlayView(state: state))
+        host.underlying = { [weak self, weak scene] in self?.previousKey?.rootViewController ?? scene?.windows.first { $0 !== self?.window }?.rootViewController }
+        host.view.backgroundColor = .clear
+        window.rootViewController = host
+        window.isHidden = true
+        self.window = window
+        if needed { reveal(makeKey: false) }
+    }
+
+    /// `alert`: a prompt is up (the window must be key for its text
+    /// fields). `progress`: only the banner, so the app keeps the keyboard.
+    func setNeeded(alert: Bool, progress: Bool) {
+        needed = alert || progress
+        if needed { reveal(makeKey: alert) } else { conceal() }
+    }
+
+    private func reveal(makeKey: Bool) {
+        guard let window else { return }
+        if window.isHidden {
+            previousKey = window.windowScene?.keyWindow
+            window.isHidden = false
+        }
+        if makeKey, !window.isKeyWindow { window.makeKey() }
+        // Present only once the window is on screen.
+        Task { @MainActor [weak self] in
+            await Task.yield()
+            guard let self, self.needed else { return }
+            self.state.ready = true
+        }
+    }
+
+    private func conceal() {
+        guard let window, !window.isHidden else { return }
+        state.ready = false
+        // Let the alert finish dismissing before the window goes away.
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(450))
+            guard let self, !self.needed, let window = self.window, !window.isHidden else { return }
+            window.isHidden = true
+            if window.isKeyWindow || self.previousKey?.isKeyWindow == false { self.previousKey?.makeKey() }
+        }
+    }
+}
+
+/// Leaves status bar style and rotation to the app's own window.
+private final class OverlayHostingController<Content: View>: UIHostingController<Content> {
+    var underlying: () -> UIViewController? = { nil }
+    override var childForStatusBarStyle: UIViewController? { underlying() }
+    override var childForStatusBarHidden: UIViewController? { underlying() }
+    override var supportedInterfaceOrientations: UIInterfaceOrientationMask {
+        underlying()?.supportedInterfaceOrientations ?? super.supportedInterfaceOrientations
+    }
+}
+
+final class PassthroughWindow: UIWindow {
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        let hit = super.hitTest(point, with: event)
+        return hit === rootViewController?.view ? nil : hit
+    }
+}
+
+/// Finds the scene of the view it sits in and attaches the overlay to it.
+private struct SelfRefreshOverlayInstaller: UIViewRepresentable {
+    func makeUIView(context: Context) -> SceneProbe { SceneProbe() }
+    func updateUIView(_ uiView: SceneProbe, context: Context) {}
+
+    final class SceneProbe: UIView {
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            isUserInteractionEnabled = false
+            if let scene = window?.windowScene { SelfRefreshOverlay.shared.attach(to: scene) }
+        }
+    }
+}
+
+private struct SelfRefreshOverlayView: View {
+    let state: SelfRefreshOverlay.State
+    @State private var manager = SelfRefreshManager.shared
+
+    var body: some View {
+        Color.clear
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
+            .overlay(alignment: .top) {
+                if state.ready, case .refreshing(let fraction, let message) = manager.phase {
+                    progressBanner(fraction: fraction, message: message)
+                } else if state.ready, manager.phase == .checkingTunnel {
+                    progressBanner(fraction: nil, message: String(localized: "Checking the tunnel…"))
+                }
+            }
+            .modifier(SelfRefreshAlerts(enabled: state.ready))
+    }
+
+    private func progressBanner(fraction: Double?, message: String) -> some View {
+        HStack(spacing: 10) {
+            if let fraction {
+                ProgressView(value: fraction).frame(width: 60)
+            } else {
+                ProgressView()
+            }
+            Text(message)
+                .font(.footnote.weight(.semibold))
+                .lineLimit(2)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(.regularMaterial, in: Capsule())
+        .padding(.top, 6)
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// The refresh's alerts, presented from the overlay window.
 struct SelfRefreshAlerts: ViewModifier {
     var enabled: Bool
     @State private var manager = SelfRefreshManager.shared
@@ -41,11 +183,9 @@ struct SelfRefreshAlerts: ViewModifier {
     private var isPresented: Binding<Bool> {
         Binding(
             get: { enabled && manager.prompt != nil },
-            set: { shown in
-                if !shown, manager.prompt != nil {
-                    if manager.prompt == .twoFactor { manager.cancelTwoFactor() } else { manager.prompt = nil }
-                }
-            }
+            // Every button clears or replaces the prompt itself. Clearing
+            // here as well could wipe a prompt a button had just set.
+            set: { _ in }
         )
     }
 
@@ -110,13 +250,13 @@ struct SelfRefreshAlerts: ViewModifier {
                 manager.prompt = nil
                 if due { manager.refreshDue() } else { manager.refreshNow(confirmed: true) }
             }
-            Button(String(localized: "Later"), role: .cancel) { manager.prompt = nil }
+            Button(String(localized: "Later"), role: .cancel) { manager.dismissPrompt() }
         case .confirmUpdate(let offer):
             Button(String(localized: "Update")) {
                 manager.prompt = nil
                 manager.updateNow(offer, confirmed: true)
             }
-            Button(String(localized: "Later"), role: .cancel) { manager.prompt = nil }
+            Button(String(localized: "Later"), role: .cancel) { manager.dismissPrompt() }
         case .twoFactor:
             TextField(String(localized: "Code"), text: $manager.twoFactorCode)
                 .keyboardType(.numberPad)
@@ -134,15 +274,15 @@ struct SelfRefreshAlerts: ViewModifier {
             Button(String(localized: "Save")) {
                 manager.saveCredentials(appleID: appleIDField, password: passwordField, retry: reason == .wrongPassword)
             }
-            Button(String(localized: "Cancel"), role: .cancel) { manager.prompt = nil }
+            Button(String(localized: "Cancel"), role: .cancel) { manager.dismissPrompt() }
         case .failure(let failure):
             if failure.isTunnel {
                 Button(String(localized: "Try again")) {
                     manager.prompt = nil
-                    manager.refreshNow(confirmed: true)
+                    manager.retryPending()
                 }
             }
-            Button(String(localized: "OK"), role: .cancel) { manager.prompt = nil }
+            Button(String(localized: "OK"), role: .cancel) { manager.dismissPrompt() }
         case .signedUntil, .updated:
             Button(String(localized: "OK"), role: .cancel) { manager.prompt = nil }
         }
@@ -253,7 +393,6 @@ struct SelfSignSettingsView: View {
         .onDisappear { manager.stopTunnelPolling() }
         .sheet(isPresented: $showSetup) {
             NavigationStack { SelfSignOnboardingView(isRevisit: true) }
-                .modifier(SelfRefreshAlerts(enabled: true))
         }
     }
 
@@ -408,6 +547,11 @@ struct SelfUpdateButton: View {
             .buttonStyle(DSPressScale())
             .disabled(manager.phase.isRunning || !manager.isAvailable)
             .accessibilityHint(Text("Downloads the update and installs it. BitChord closes once."))
+            if !manager.isAvailable {
+                Text("This copy can’t update itself. Install the update with BitChord iPhone Setup on your Mac.")
+                    .scaledFont(size: 13, relativeTo: .footnote)
+                    .foregroundStyle(DS.Palette.textSubdued)
+            }
             if case let .refreshing(fraction, message) = manager.phase {
                 ProgressView(value: fraction) {
                     Text(message).scaledFont(size: 13, relativeTo: .footnote)

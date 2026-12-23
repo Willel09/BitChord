@@ -95,8 +95,43 @@ final class SelfRefreshManager {
         }
     }
 
-    var prompt: Prompt?
+    var prompt: Prompt? {
+        didSet { if prompt == nil, oldValue != nil { promptClearedAt = Date() } }
+    }
+    @ObservationIgnored private var promptClearedAt = Date.distantPast
+    @ObservationIgnored private var promptGeneration = 0
     var showOnboarding = false
+
+    /// What "Try again" / saving the Apple ID resumes: a plain refresh or an
+    /// update. Without it a retry after a tunnel or password problem only
+    /// re-signed the old build and the update was lost.
+    enum PendingAction: Equatable {
+        case refresh
+        case update(SelfUpdateOffer)
+    }
+    @ObservationIgnored private(set) var pendingAction: PendingAction?
+
+    /// Shows `next`, replacing whatever is up. Going through nil first makes
+    /// SwiftUI present the new alert even when another one was still set
+    /// (assigning one prompt over another left the alert hidden).
+    func show(_ next: Prompt) {
+        SelfSignLog.log("prompt \(next.id)")
+        promptGeneration += 1
+        let generation = promptGeneration
+        // An alert that is still on screen or animating away cannot be
+        // replaced in place: clear it, wait for the dismissal, then present.
+        let settling = prompt != nil || Date().timeIntervalSince(promptClearedAt) < 0.5
+        guard settling else {
+            prompt = next
+            return
+        }
+        prompt = nil
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(500))
+            guard let self, self.promptGeneration == generation else { return }
+            self.prompt = next
+        }
+    }
     var twoFactorCode = ""
 
     /// Why the last tunnel check failed (nil when reachable / not checked).
@@ -141,14 +176,21 @@ final class SelfRefreshManager {
             SelfUpdateDownloader.clear()
             record(.init(date: .now, succeeded: true, message: String(localized: "Updated to \(updatedTo)"), expires: expiry))
             if let expiry { phase = .succeeded(expiry) }
-            prompt = .updated(version: updatedTo, until: expiry)
+            show(.updated(version: updatedTo, until: expiry))
         } else if let previous = SelfSignStore.pendingInstallPreviousExpiry {
             // Back from the reinstall: the app was closed by the install.
             SelfSignStore.pendingInstallPreviousExpiry = nil
             if let expiry, expiry > previous.addingTimeInterval(60) {
                 record(.init(date: .now, succeeded: true, message: nil, expires: expiry))
                 phase = .succeeded(expiry)
-                prompt = .signedUntil(expiry)
+                show(.signedUntil(expiry))
+            } else if let updatedTo {
+                // The install was started but this is still the old build.
+                let failure = SelfSignFailure.other(String(localized: "The update to \(updatedTo) didn’t finish installing. Try again with BitChord open until it closes by itself."))
+                SelfSignLog.log("update to \(updatedTo) did not install (running \(UpdateChecker.shared.currentIdentity.version))")
+                record(.init(date: .now, succeeded: false, message: failure.message, expires: expiry))
+                phase = .failed(failure)
+                show(.failure(failure))
             }
         }
         if let issue = SelfSignStore.launchIssue {
@@ -182,9 +224,11 @@ final class SelfRefreshManager {
         resumeTunnelPolling()
         guard isAvailable, needsRefresh, !phase.isRunning, prompt == nil, !showOnboarding,
               !promptedExpiringThisLaunch else { return }
+        // The update alert already offers to install (which re-signs too).
+        if updateOffer != nil, UpdateChecker.shared.available != nil { return }
         if isPlaybackActive, (timeRemaining ?? 0) > Self.urgentWindow { return }
         promptedExpiringThisLaunch = true
-        prompt = .expiringSoon
+        show(.expiringSoon)
     }
 
     private var isPlaybackActive: Bool { AppServices.shared.controller.isPlaying }
@@ -315,12 +359,12 @@ final class SelfRefreshManager {
         guard !id.isEmpty, !password.isEmpty else { return }
         let status = SelfSignStore.saveCredentials(.init(appleID: id, password: password))
         guard status == errSecSuccess else {
-            prompt = .failure(.keychain(status))
+            show(.failure(.keychain(status)))
             return
         }
         self.appleID = id
         prompt = nil
-        if retry { refreshNow(confirmed: true) }
+        if retry || pendingAction != nil { retryPending() }
     }
 
     /// Signed out only once both the Keychain item and any pending
@@ -328,35 +372,40 @@ final class SelfRefreshManager {
     func signOut() {
         let status = SelfSignStore.deleteCredentials()
         guard status == errSecSuccess else {
-            prompt = .failure(.keychain(status))
+            show(.failure(.keychain(status)))
             return
         }
         if let problem = SelfSignStore.removeCredentialsFile() {
-            prompt = .failure(.credentialsFile(problem))
+            show(.failure(.credentialsFile(problem)))
             return
         }
         appleID = nil
     }
 
     func changeAppleID() {
-        prompt = .password(reason: nil)
+        pendingAction = nil
+        show(.password(reason: nil))
     }
 
     // MARK: Refresh
 
     /// "Refresh now". Unconfirmed → asks first, since the app will close.
     func refreshNow(confirmed: Bool = false) {
-        guard !phase.isRunning else { return }
+        guard !phase.isRunning else {
+            SelfSignLog.log("refresh tapped while \(phase) is running")
+            return
+        }
+        pendingAction = .refresh
         guard isAvailable else {
             fail(isSelfSigned ? .unavailable : .other(String(localized: "This copy of BitChord wasn’t installed by BitChord iPhone Setup.")), interactive: true)
             return
         }
         guard SelfSignStore.loadCredentials() != nil else {
-            prompt = .password(reason: .noCredentials)
+            show(.password(reason: .noCredentials))
             return
         }
         guard confirmed else {
-            prompt = .confirmInstall
+            show(.confirmInstall)
             return
         }
         Task { await performRefresh(interactive: true, update: nil) }
@@ -374,20 +423,44 @@ final class SelfRefreshManager {
 
     /// "Update to X.Y.Z": download, verify, sign and install it.
     func updateNow(_ offer: SelfUpdateOffer? = nil, confirmed: Bool = false) {
-        guard let offer = offer ?? updateOffer, !phase.isRunning else { return }
+        guard let offer = offer ?? updateOffer else {
+            SelfSignLog.log("update tapped without an offer")
+            show(.failure(.other(String(localized: "No update is ready to install. Check for updates again."))))
+            return
+        }
+        guard !phase.isRunning else {
+            SelfSignLog.log("update tapped while \(phase) is running")
+            return
+        }
+        pendingAction = .update(offer)
         guard isAvailable else {
             fail(isSelfSigned ? .unavailable : .other(String(localized: "This copy of BitChord wasn’t installed by BitChord iPhone Setup.")), interactive: true)
             return
         }
         guard SelfSignStore.loadCredentials() != nil else {
-            prompt = .password(reason: .noCredentials)
+            show(.password(reason: .noCredentials))
             return
         }
         guard confirmed else {
-            prompt = .confirmUpdate(offer)
+            show(.confirmUpdate(offer))
             return
         }
         Task { await performRefresh(interactive: true, update: offer) }
+    }
+
+    /// Later / Cancel / OK: close the alert and forget what it would resume.
+    func dismissPrompt() {
+        prompt = nil
+        pendingAction = nil
+    }
+
+    /// "Try again" and the Apple ID prompt's Save: resume what was asked
+    /// for, the update included.
+    func retryPending() {
+        switch pendingAction {
+        case .update(let offer): updateNow(offer, confirmed: true)
+        case .refresh, nil: refreshNow(confirmed: true)
+        }
     }
 
     // MARK: Updates
@@ -410,7 +483,8 @@ final class SelfRefreshManager {
     }
 
     private func isNewer(_ offer: SelfUpdateOffer) -> Bool {
-        offer.identity.compared(to: UpdateChecker.shared.currentIdentity) == .newer
+        offer.id != SelfUpdateStore.rejectedOfferID
+            && offer.identity.compared(to: UpdateChecker.shared.currentIdentity) == .newer
     }
 
     private func loadUpdateOffer() {
@@ -452,6 +526,17 @@ final class SelfRefreshManager {
             return false
         }
         defer { stopIfIdle() }
+        // Keep running (download, sign, install) if the user switches apps;
+        // when iOS runs out of time, stop the core cleanly instead of being
+        // killed mid-install.
+        let engineForExpiry = engine
+        let background = BackgroundAssertion()
+        background.id = UIApplication.shared.beginBackgroundTask(withName: "BitChord refresh") {
+            SelfSignLog.log("background time ran out; cancelling")
+            engineForExpiry.cancelRefresh()
+            MainActor.assumeIsolated { background.end() }
+        }
+        defer { background.end() }
         phase = .checkingTunnel
         SelfSignLog.log("refresh start (\(interactive ? "interactive" : "background"), tunnel=\(tunnel.rawValue)\(update.map { ", update to \($0.version)" } ?? ""))")
         guard await checkTunnel(verbose: true) else {
@@ -465,8 +550,6 @@ final class SelfRefreshManager {
         if let update {
             let message = String(localized: "Downloading BitChord \(update.label)…")
             phase = .refreshing(fraction: 0, message: message)
-            let background = UIApplication.shared.beginBackgroundTask(withName: "BitChord update download")
-            defer { if background != .invalid { UIApplication.shared.endBackgroundTask(background) } }
             do {
                 let file = try await SelfUpdateDownloader.download(update) { [weak self] fraction in
                     Task { @MainActor in
@@ -511,7 +594,7 @@ final class SelfRefreshManager {
             return bridge.ask {
                 Task { @MainActor in
                     self?.twoFactorCode = ""
-                    self?.prompt = .twoFactor
+                    self?.show(.twoFactor)
                 }
             }
         }
@@ -526,7 +609,8 @@ final class SelfRefreshManager {
             expiry = newExpiry
             record(.init(date: .now, succeeded: true, message: nil, expires: newExpiry))
             phase = .succeeded(newExpiry)
-            if interactive { prompt = .signedUntil(newExpiry) }
+            pendingAction = nil
+            if interactive { show(.signedUntil(newExpiry)) }
             return true
         } catch {
             SelfSignStore.pendingInstallPreviousExpiry = nil
@@ -534,7 +618,9 @@ final class SelfRefreshManager {
             var failure = (error as? SelfSignFailure) ?? .other(error.localizedDescription)
             if update != nil, case .other(let text) = failure {
                 if text.hasPrefix("not newer") {
-                    // The core's no-downgrade check: drop the offer quietly.
+                    // The core's no-downgrade check: drop the offer and do
+                    // not offer this IPA again.
+                    if let update { SelfUpdateStore.rejectedOfferID = update.id }
                     noteRelease(nil)
                     failure = .other(String(localized: "This BitChord is already up to date."))
                 } else if text.localizedCaseInsensitiveContains("SHA-256") || text.contains("isn't the BitChord app") {
@@ -563,8 +649,8 @@ final class SelfRefreshManager {
         record(.init(date: .now, succeeded: false, message: failure.message, expires: expiry))
         guard interactive else { return }
         switch failure {
-        case .wrongPassword, .noCredentials: prompt = .password(reason: failure)
-        default: prompt = .failure(failure)
+        case .wrongPassword, .noCredentials: show(.password(reason: failure))
+        default: show(.failure(failure))
         }
     }
 
@@ -659,6 +745,16 @@ private final class TwoFactorBridge: @unchecked Sendable {
         let wait = semaphore
         lock.unlock()
         wait?.signal()
+    }
+}
+/// One UIKit background-task assertion, ended exactly once.
+@MainActor
+private final class BackgroundAssertion {
+    var id = UIBackgroundTaskIdentifier.invalid
+    func end() {
+        guard id != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(id)
+        id = .invalid
     }
 }
 #endif

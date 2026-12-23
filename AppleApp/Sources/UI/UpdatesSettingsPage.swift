@@ -15,6 +15,10 @@ struct UpdatesSettingsPage: View {
                 Picker("Update channel", selection: $channel) {
                     ForEach(UpdateChannel.allCases) { Text($0.label).tag($0) }
                 }
+                .onChange(of: channel) { _, selected in
+                    guard selected != UpdateChannel.current else { return }
+                    Task { await checker.switchChannel(selected) }
+                }
                 Text(channel.detail).font(.callout).foregroundStyle(DS.Palette.textSubdued)
             } header: {
                 Text("Update Channel")

@@ -226,10 +226,6 @@ struct UpdateSheet: View {
             .navigationTitle("Release Details")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
-        #if os(iOS)
-        // The self-update's alerts (failure, 2FA) must show above this sheet.
-        .modifier(SelfRefreshAlerts(enabled: SelfRefreshManager.shared.isSelfSigned))
-        #endif
         #if os(macOS)
         .frame(minWidth: 480, minHeight: 520)
         #endif
@@ -269,6 +265,10 @@ struct ReleaseInstallationView: View {
                 Link("Release notes and all files", destination: release.releaseUrl)
             }
         }
+        // Several buttons and links share one Form row: borderless keeps each
+        // tap on its own control (otherwise a tap on the row could fire the
+        // download link instead of the in-app update).
+        .buttonStyle(.borderless)
     }
 }
 

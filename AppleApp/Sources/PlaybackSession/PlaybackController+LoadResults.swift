@@ -47,7 +47,19 @@ extension PlaybackController {
         }
         NSLog("[BitChord] loaded track at %.2fs (duration %.2fs)", startAt, info.durationSeconds)
         loadingGeneration = nil
-        playingIndex = index
+        // The rolling context window may have trimmed played rows while this
+        // load ran (setting playingIndex trims), so `index` can be stale.
+        // Find the loaded row by identity; re-assigning a stale index would
+        // mark the wrong row and skip the next song.
+        let resolvedIndex: Int
+        if queue.indices.contains(playingIndex), queue[playingIndex].id == entry.id {
+            resolvedIndex = playingIndex
+        } else if queue.indices.contains(index), queue[index].id == entry.id {
+            resolvedIndex = index
+        } else {
+            resolvedIndex = queue.firstIndex { $0.id == entry.id } ?? index
+        }
+        if playingIndex != resolvedIndex { playingIndex = resolvedIndex }
         current = entry
         historyVideoID = youtubeVideoID(for: entry)
         let restoredStream = recoveringEntryID == entry.id
@@ -100,7 +112,7 @@ extension PlaybackController {
         nowPlaying.playbackDidStart()
         widgetPublisher.publish(entry: entry, isPlaying: true,
                                 canNext: playingIndex + 1 < queue.count,
-                                canPrevious: index > 0)
+                                canPrevious: playingIndex > 0)
         if dolbyRenderer == nil { lookForBetterCopy(entry, codec: info.codec, kbps: info.kbps) }
         let output = engine.outputDevice()
         let sourceKind: String
