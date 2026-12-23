@@ -125,7 +125,7 @@ class QueueShuffleTest {
         val recent = src.take(5).map { it.videoId }.toSet()
         repeat(30) { seed ->
             val out = QueueShuffle.smartOrder(src, recentIds = recent, random = Random(seed))
-            assertTrue(out.take(10).none { it.videoId in recent }, "seed $seed")
+            assertTrue(out.take(8).none { it.videoId in recent }, "seed $seed")
         }
     }
 
@@ -167,5 +167,14 @@ class QueueShuffleTest {
         val src = (0 until 10).map { song("a$it", "A") } + (0 until 3).map { song("b$it", "B") }
         val out = QueueShuffle.smartOrder(src, random = Random(2))
         assertEquals(ids(src).toSet(), ids(out).toSet())
+    }
+
+    @Test fun smallQueuesKeepManyOrders() {
+        for (n in 3..5) {
+            val src = (0 until n).map { song("s$it", "Artist $it", "Album $it") }
+            val orders = (0 until 600).map { ids(QueueShuffle.smartOrder(src, random = Random(it))) }.toSet()
+            val factorial = (1..n).fold(1) { a, b -> a * b }
+            assertTrue(orders.size >= factorial * 3 / 4, "n=$n only ${orders.size} of $factorial orders")
+        }
     }
 }

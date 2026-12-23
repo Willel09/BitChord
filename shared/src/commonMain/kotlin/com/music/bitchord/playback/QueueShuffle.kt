@@ -24,6 +24,7 @@ object QueueShuffle {
 
     /** Candidates examined per slot; bounds the cost on very long queues. */
     private const val SCAN_CAP = 48
+    private val EMPTY = IntArray(0)
 
     private fun remember(ids: List<String>) {
         // Re-shuffling an already shuffled queue must not lose the real order.
@@ -71,10 +72,31 @@ object QueueShuffle {
         val album = IntArray(n + m)
         val artistSets = arrayOfNulls<IntArray>(n + m)
         for (i in all.indices) {
-            val k = Keys.of(all[i])
-            primary[i] = if (k.primary.isEmpty()) -1 else artistIntern.getOrPut(k.primary) { artistIntern.size }
-            album[i] = if (k.album.isEmpty()) -1 else albumIntern.getOrPut(k.album) { albumIntern.size }
-            artistSets[i] = k.artists.map { artistIntern.getOrPut(it) { artistIntern.size } }.toIntArray()
+            val song = all[i]
+            val lower = song.artist.lowercase().trim()
+            val id = song.artistId?.takeIf { it.isNotBlank() }
+            val simple = lower.none { it == ',' || it == '&' || it == ';' || it == '/' } &&
+                !lower.contains("feat") && !lower.contains("ft")
+            if (simple) {
+                // Fast path (the common case): one credited artist, no regex.
+                val nameKey = if (lower.isEmpty()) -1 else artistIntern.getOrPut(lower) { artistIntern.size }
+                val idKey = if (id == null) -1 else artistIntern.getOrPut(id) { artistIntern.size }
+                primary[i] = if (idKey >= 0) idKey else nameKey
+                artistSets[i] = when {
+                    nameKey >= 0 && idKey >= 0 && nameKey != idKey -> intArrayOf(nameKey, idKey)
+                    nameKey >= 0 -> intArrayOf(nameKey)
+                    idKey >= 0 -> intArrayOf(idKey)
+                    else -> EMPTY
+                }
+                val albumKey = song.albumId?.takeIf { it.isNotBlank() }
+                    ?: song.albumName?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+                album[i] = if (albumKey == null) -1 else albumIntern.getOrPut(albumKey) { albumIntern.size }
+            } else {
+                val k = Keys.of(song)
+                primary[i] = if (k.primary.isEmpty()) -1 else artistIntern.getOrPut(k.primary) { artistIntern.size }
+                album[i] = if (k.album.isEmpty()) -1 else albumIntern.getOrPut(k.album) { albumIntern.size }
+                artistSets[i] = k.artists.map { artistIntern.getOrPut(it) { artistIntern.size } }.toIntArray()
+            }
         }
         fun shares(x: Int, y: Int): Boolean {
             if (primary[x] < 0 || primary[y] < 0) return false
@@ -92,9 +114,16 @@ object QueueShuffle {
         }
         var size = n
         val isRecent = BooleanArray(n) { songs[it].videoId in recentIds }
-        val distinctArtists = (0 until n + m).map { primary[it] }.toSet().size
-        val artistWindow = minOf(3, distinctArtists - 1)
-        val recentWindow = minOf(MAX_RECENT_WINDOW, maxOf(1, n / 2))
+        val seenPrimary = BooleanArray(artistIntern.size + 1)
+        var distinctArtists = 0
+        for (i in 0 until n + m) {
+            val p = primary[i]
+            val slot = if (p < 0) artistIntern.size else p
+            if (!seenPrimary[slot]) { seenPrimary[slot] = true; distinctArtists++ }
+        }
+        // Windows shrink with the pool so small queues keep many valid orders.
+        val artistWindow = minOf(3, distinctArtists - 1, maxOf(1, n / 3))
+        val recentWindow = minOf(MAX_RECENT_WINDOW, n / 3)
 
         val artistGroups = Groups(artistIntern.size, (0 until n).map { primary[it] })
         val albumGroups = Groups(albumIntern.size, (0 until n).map { album[it] })
@@ -146,7 +175,8 @@ object QueueShuffle {
             }
             if (bestIdx < 0) bestIdx = 0
             val pick = pool[bestIdx]
-            pool.copyInto(pool, bestIdx, bestIdx + 1, size)
+            // Swap-remove: O(1); the moved element is itself a random pick.
+            pool[bestIdx] = pool[size - 1]
             size--
             artistGroups.remove(primary[pick])
             albumGroups.remove(album[pick])
