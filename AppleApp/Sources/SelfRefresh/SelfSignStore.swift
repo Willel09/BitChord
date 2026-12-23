@@ -54,23 +54,75 @@ enum SelfSignStore {
 
     // MARK: First launch
 
-    /// Moves credentials.json into the Keychain and deletes the file; keeps
-    /// the SelfSign folder out of backups (it holds a pairing record and a
-    /// signing identity). Safe to call on every launch.
-    static func migrateIfNeeded() {
+    /// What went wrong with the on-device secrets at launch; surfaced by the
+    /// manager. The work is retried on every launch until it succeeds.
+    enum LaunchIssue: Equatable, Sendable {
+        /// Documents/SelfSign could not be excluded from backups.
+        case backupExclusion(String)
+        /// credentials.json could not be moved into the Keychain (it stays).
+        case keychainSave(OSStatus)
+        /// The Keychain has the Apple ID but credentials.json would not delete.
+        case fileDelete(String)
+        /// credentials.json was unreadable; deleted, the Apple ID must be re-entered.
+        case unreadable
+    }
+
+    /// Set by `prepareAtLaunch()`.
+    nonisolated(unsafe) private(set) static var launchIssue: LaunchIssue?
+
+    /// The very first thing at launch, before any UI: keep Documents/SelfSign
+    /// (pairing record, signing identity, maybe a password) out of backups —
+    /// verified by reading the flag back — then move credentials.json into the
+    /// Keychain. Never leaves the file behind silently.
+    static func prepareAtLaunch() {
         guard isSelfSigned else { return }
-        var dir = directory
-        if FileManager.default.fileExists(atPath: dir.path) {
-            var values = URLResourceValues()
-            values.isExcludedFromBackup = true
-            try? dir.setResourceValues(values)
+        launchIssue = nil
+        if FileManager.default.fileExists(atPath: directory.path) {
+            if let problem = excludeFromBackup(directory) { launchIssue = .backupExclusion(problem) }
         }
-        guard let data = try? Data(contentsOf: credentialsFile) else { return }
-        if let credentials = try? JSONDecoder().decode(Credentials.self, from: data),
+        if let issue = migrateCredentialsFile() { launchIssue = issue }
+    }
+
+    /// nil on success (flag set and read back as set).
+    private static func excludeFromBackup(_ url: URL) -> String? {
+        var target = url
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        do {
+            try target.setResourceValues(values)
+            target.removeAllCachedResourceValues()
+            let check = try target.resourceValues(forKeys: [.isExcludedFromBackupKey])
+            return check.isExcludedFromBackup == true ? nil : "flag did not stick"
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    private static func migrateCredentialsFile() -> LaunchIssue? {
+        guard FileManager.default.fileExists(atPath: credentialsFile.path) else { return nil }
+        var issue: LaunchIssue?
+        if let data = try? Data(contentsOf: credentialsFile),
+           let credentials = try? JSONDecoder().decode(Credentials.self, from: data),
            !credentials.appleID.isEmpty {
-            guard saveCredentials(credentials) else { return } // keep the file if the Keychain refused
+            let status = saveCredentials(credentials)
+            // Keep the file when the Keychain refused: retried next launch.
+            guard status == errSecSuccess else { return .keychainSave(status) }
+        } else {
+            issue = .unreadable
         }
-        try? FileManager.default.removeItem(at: credentialsFile)
+        if let problem = removeCredentialsFile() { return .fileDelete(problem) }
+        return issue
+    }
+
+    /// Deletes a pending credentials.json; nil on success or when absent.
+    static func removeCredentialsFile() -> String? {
+        guard FileManager.default.fileExists(atPath: credentialsFile.path) else { return nil }
+        do {
+            try FileManager.default.removeItem(at: credentialsFile)
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
     }
 
     // MARK: Keychain
@@ -96,23 +148,24 @@ enum SelfSignStore {
         return try? JSONDecoder().decode(Credentials.self, from: data)
     }
 
-    @discardableResult
-    static func saveCredentials(_ credentials: Credentials) -> Bool {
-        guard let data = try? JSONEncoder().encode(credentials) else { return false }
+    /// errSecSuccess when stored.
+    static func saveCredentials(_ credentials: Credentials) -> OSStatus {
+        guard let data = try? JSONEncoder().encode(credentials) else { return errSecParam }
         let attributes: [String: Any] = [
             kSecValueData as String: data,
             kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
         ]
         let status = SecItemUpdate(baseQuery as CFDictionary, attributes as CFDictionary)
-        if status == errSecSuccess { return true }
-        guard status == errSecItemNotFound else { return false }
+        guard status == errSecItemNotFound else { return status }
         var add = baseQuery
         add.merge(attributes) { $1 }
-        return SecItemAdd(add as CFDictionary, nil) == errSecSuccess
+        return SecItemAdd(add as CFDictionary, nil)
     }
 
-    static func deleteCredentials() {
-        SecItemDelete(baseQuery as CFDictionary)
+    /// errSecSuccess when gone (a missing item counts as gone).
+    static func deleteCredentials() -> OSStatus {
+        let status = SecItemDelete(baseQuery as CFDictionary)
+        return status == errSecItemNotFound ? errSecSuccess : status
     }
 
     // MARK: Profile expiry

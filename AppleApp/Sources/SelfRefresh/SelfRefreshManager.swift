@@ -2,6 +2,7 @@
 import BackgroundTasks
 import Foundation
 import Observation
+import Security
 import UIKit
 
 /// Keeps a self-signed BitChord signed, kernl-style: when fewer than three
@@ -105,7 +106,8 @@ final class SelfRefreshManager {
     func bootstrap() {
         guard isSelfSigned, !bootstrapped else { return }
         bootstrapped = true
-        SelfSignStore.migrateIfNeeded()
+        // Backup exclusion + Keychain migration already ran in
+        // `prepareAtLaunch()` (App init, before any UI); show what failed.
         appleID = SelfSignStore.loadCredentials()?.appleID
         expiry = SelfSignStore.profileExpiry
         lastRecord = SelfSignStore.lastRecord
@@ -117,6 +119,19 @@ final class SelfRefreshManager {
                 record(.init(date: .now, succeeded: true, message: nil, expires: expiry))
                 phase = .succeeded(expiry)
                 prompt = .signedUntil(expiry)
+            }
+        }
+        if let issue = SelfSignStore.launchIssue {
+            let failure: SelfSignFailure
+            switch issue {
+            case .keychainSave(let status): failure = .keychain(status)
+            case .fileDelete(let reason): failure = .credentialsFile(reason)
+            case .backupExclusion(let reason): failure = .backupExclusion(reason)
+            case .unreadable: failure = .noCredentials
+            }
+            phase = .failed(failure)
+            if prompt == nil {
+                prompt = failure == .noCredentials ? .password(reason: failure) : .failure(failure)
             }
         }
         if !SelfSignStore.onboardingDone { showOnboarding = true }
@@ -206,14 +221,28 @@ final class SelfRefreshManager {
     func saveCredentials(appleID: String, password: String, retry: Bool) {
         let id = appleID.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !id.isEmpty, !password.isEmpty else { return }
-        SelfSignStore.saveCredentials(.init(appleID: id, password: password))
+        let status = SelfSignStore.saveCredentials(.init(appleID: id, password: password))
+        guard status == errSecSuccess else {
+            prompt = .failure(.keychain(status))
+            return
+        }
         self.appleID = id
         prompt = nil
         if retry { refreshNow(confirmed: true) }
     }
 
+    /// Signed out only once both the Keychain item and any pending
+    /// credentials.json are gone.
     func signOut() {
-        SelfSignStore.deleteCredentials()
+        let status = SelfSignStore.deleteCredentials()
+        guard status == errSecSuccess else {
+            prompt = .failure(.keychain(status))
+            return
+        }
+        if let problem = SelfSignStore.removeCredentialsFile() {
+            prompt = .failure(.credentialsFile(problem))
+            return
+        }
         appleID = nil
     }
 
@@ -344,19 +373,30 @@ final class SelfRefreshManager {
 
     // MARK: Background task
 
-    /// From the App's init, before launch finishes (BGTaskScheduler requires it).
-    nonisolated static func registerBackgroundTask() {
+    /// From the App's init, before any UI: protect and migrate the on-device
+    /// secrets, then register the BGTaskScheduler handler (which must happen
+    /// before launch finishes).
+    nonisolated static func prepareAtLaunch() {
+        SelfSignStore.prepareAtLaunch()
+        registerBackgroundTask()
+    }
+
+    nonisolated private static func registerBackgroundTask() {
+        let identifier = "app.bitchord.self-refresh"
         let permitted = Bundle.main.object(forInfoDictionaryKey: "BGTaskSchedulerPermittedIdentifiers") as? [String] ?? []
-        guard SelfSignStore.isSelfSigned, permitted.contains(taskIdentifier) else { return }
-        BGTaskScheduler.shared.register(forTaskWithIdentifier: taskIdentifier, using: nil) { task in
+        guard SelfSignStore.isSelfSigned, permitted.contains(identifier) else { return }
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: identifier, using: nil) { task in
+            let completion = TaskCompletion(task)
             let work = Task { @MainActor in
                 let ok = await SelfRefreshManager.shared.backgroundRefreshIfNeeded()
                 SelfRefreshManager.scheduleBackgroundRefresh()
-                task.setTaskCompleted(success: ok)
+                completion.finish(success: ok)
             }
             task.expirationHandler = {
+                // Stop the Rust work too, not just the Swift task awaiting it.
+                SelfSignEngines.current.cancelRefresh()
                 work.cancel()
-                task.setTaskCompleted(success: false)
+                completion.finish(success: false)
             }
         }
     }
@@ -373,6 +413,22 @@ final class SelfRefreshManager {
         let untilWindow = remaining - refreshWindow
         request.earliestBeginDate = Date(timeIntervalSinceNow: min(max(untilWindow, 15 * 60), 86_400))
         try? BGTaskScheduler.shared.submit(request)
+    }
+}
+
+/// `setTaskCompleted` exactly once, whichever of finish/expiry comes first.
+private final class TaskCompletion: @unchecked Sendable {
+    private let lock = NSLock()
+    private var task: BGTask?
+
+    init(_ task: BGTask) { self.task = task }
+
+    func finish(success: Bool) {
+        lock.lock()
+        let pending = task
+        task = nil
+        lock.unlock()
+        pending?.setTaskCompleted(success: success)
     }
 }
 
