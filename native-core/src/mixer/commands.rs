@@ -57,6 +57,7 @@ pub(super) fn handle_command(state: &mut MixerState, cmd: Command, ring: &mut Pr
                     let (_, gain_db) = loudness_gain(voice.loudness_db, state.loudness_enabled, dynamic);
                     if let Ok(mut nerd) = state.nerd.lock() {
                         let sing_level = nerd.sing_level;
+                        let last_skip_mode = std::mem::take(&mut nerd.last_skip_mode);
                         *nerd = NerdSnapshot {
                             codec: info.codec.clone(),
                             sample_rate: info.sample_rate,
@@ -67,6 +68,7 @@ pub(super) fn handle_command(state: &mut MixerState, cmd: Command, ring: &mut Pr
                             // A new track clears the previous swap's figure.
                             swap_correlation: None,
                             sing_level,
+                            last_skip_mode,
                             ..NerdSnapshot::default()
                         };
                     }
@@ -191,6 +193,54 @@ pub(super) fn handle_command(state: &mut MixerState, cmd: Command, ring: &mut Pr
                 });
             let _ = reply.send(queued);
         }
+        Command::LoadMixed {
+            request,
+            skip_mix_enabled,
+            reply,
+        } => {
+            state.reject_pending_swap();
+            let mixed = if skip_mix_enabled {
+                // An armed successor that is not this track was never heard;
+                // it is dropped so the mix goes to what was asked for.
+                let armed_other = state.transition.as_ref().is_some_and(|t| {
+                    t.phase == Phase::Arming && !t.swap
+                }) && state
+                    .incoming
+                    .as_ref()
+                    .is_some_and(|voice| voice.info.source != request.source);
+                if armed_other {
+                    state.pending_skip = None;
+                    state.transition = None;
+                    state.incoming = None;
+                }
+                let armed_same = state
+                    .incoming
+                    .as_ref()
+                    .is_some_and(|voice| voice.info.source == request.source)
+                    && state
+                        .transition
+                        .as_ref()
+                        .is_some_and(|t| t.phase == Phase::Arming && !t.swap);
+                let previous = state.pending_next.take();
+                if !armed_same {
+                    state.pending_next = Some(request.clone());
+                }
+                let mixed = state.skip_with_mix();
+                if mixed.is_none() {
+                    state.pending_next = previous;
+                }
+                mixed
+            } else {
+                state.record_skip_mode("cut (automix on skip off)".into());
+                None
+            };
+            match mixed {
+                Some(info) => {
+                    let _ = reply.send(Ok(info));
+                }
+                None => handle_command(state, Command::Load { request, reply }, ring),
+            }
+        }
         Command::SkipToPending {
             skip_mix_enabled,
             reply,
@@ -203,6 +253,7 @@ pub(super) fn handle_command(state: &mut MixerState, cmd: Command, ring: &mut Pr
             let mixed = if skip_mix_enabled {
                 state.skip_with_mix()
             } else {
+                state.record_skip_mode("cut (automix on skip off)".into());
                 None
             };
             if let Some(info) = mixed {
@@ -255,6 +306,7 @@ pub(super) fn handle_command(state: &mut MixerState, cmd: Command, ring: &mut Pr
                         let (_, gain_db) = loudness_gain(voice.loudness_db, state.loudness_enabled, dynamic);
                         if let Ok(mut nerd) = state.nerd.lock() {
                             let sing_level = nerd.sing_level;
+                        let last_skip_mode = std::mem::take(&mut nerd.last_skip_mode);
                             *nerd = NerdSnapshot {
                                 codec: info.codec.clone(),
                                 sample_rate: info.sample_rate,
@@ -264,6 +316,7 @@ pub(super) fn handle_command(state: &mut MixerState, cmd: Command, ring: &mut Pr
                                 loudness_gain_db: gain_db,
                                 swap_correlation: None,
                                 sing_level,
+                                last_skip_mode,
                                 ..NerdSnapshot::default()
                             };
                         }

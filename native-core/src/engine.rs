@@ -621,6 +621,35 @@ impl PlayerEngine {
         }
     }
 
+    /// A listener's Next to a track that was not armed: with skip-mix on and
+    /// something playing, the current track keeps playing and a short mix
+    /// runs from the playhead into `request` (cut after 1.5 s when its audio
+    /// is not ready); otherwise the same as `load_track`. Never mutes the
+    /// transport first.
+    pub fn load_track_mixed(&self, request: LoadRequest) -> Result<TrackInfoRec, EngineError> {
+        let (reply_tx, reply_rx) = crossbeam_channel::bounded::<Result<TrackInfo, String>>(1);
+        self.send(Command::LoadMixed {
+            request: to_track_source(request),
+            skip_mix_enabled: self.skip_mix_enabled.load(Ordering::Acquire),
+            reply: reply_tx,
+        })?;
+        match reply_rx.recv_timeout(std::time::Duration::from_secs(30)) {
+            Ok(Ok(info)) => Ok(info_to_rec(info)),
+            Ok(Err(e)) => Err(EngineError::LoadFailed(e)),
+            Err(_) => Err(EngineError::LoadFailed("load timed out".into())),
+        }
+    }
+
+    /// How the last manual skip was made, for the diagnostics log:
+    /// `beatmatched 4.2s (both grids, 2 bars)`, `filter-fade 2.0s (no
+    /// analysis)`, `crossfade 2.0s (…)`, `cut (next track not armed)`.
+    pub fn last_skip_mode(&self) -> String {
+        self.nerd
+            .lock()
+            .map(|nerd| nerd.last_skip_mode.clone())
+            .unwrap_or_default()
+    }
+
     /// Skip to the armed successor now, using a short AutoMix mix when enabled
     /// and a trusted beat grid is available. Returns the target's info so the
     /// app can flip its queue index without waiting for the handoff event.

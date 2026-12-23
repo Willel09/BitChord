@@ -190,6 +190,9 @@ impl SwapProbe {
 
 #[derive(Debug, Clone, Default)]
 pub struct NerdSnapshot {
+    /// How the last manual skip was made: `beatmatched 4.2s (both grids, 2 bars)`,
+    /// `filter-fade 2.0s (no analysis)`, `cut (next track not armed)`.
+    pub last_skip_mode: String,
     pub codec: String,
     pub sample_rate: u32,
     pub bit_depth: u32,
@@ -247,6 +250,7 @@ impl MixerState {
             let swap_target = nerd.swap_target.clone();
             let swap_accepted = nerd.swap_accepted;
             let sing_level = nerd.sing_level;
+                        let last_skip_mode = std::mem::take(&mut nerd.last_skip_mode);
             *nerd = NerdSnapshot {
                 codec: info.codec.clone(),
                 sample_rate: info.sample_rate,
@@ -259,6 +263,7 @@ impl MixerState {
                 swap_target,
                 swap_accepted,
                 sing_level,
+                last_skip_mode,
                 ..NerdSnapshot::default()
             };
         }
@@ -322,6 +327,7 @@ impl MixerState {
                 if let Ok(mut nerd) = self.nerd.lock() {
                     let correlation = nerd.swap_correlation;
                     let sing_level = nerd.sing_level;
+                        let last_skip_mode = std::mem::take(&mut nerd.last_skip_mode);
                     *nerd = NerdSnapshot {
                         codec: info.codec.clone(),
                         sample_rate: info.sample_rate,
@@ -331,6 +337,7 @@ impl MixerState {
                         loudness_gain_db: gain_db,
                         swap_correlation: correlation,
                         sing_level,
+                        last_skip_mode,
                         ..NerdSnapshot::default()
                     };
                 }

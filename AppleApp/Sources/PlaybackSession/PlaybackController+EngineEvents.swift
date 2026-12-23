@@ -155,6 +155,9 @@ extension PlaybackController {
             return
         }
         guard reason == .natural else { return }
+        // The track a skip-mix was leaving ran out while the next one is still
+        // resolving: that load starts it; advancing here would skip past it.
+        if mixedSkipGeneration == playGeneration { return }
         // A natural end for a voice the transport already left (manual skip,
         // or a blend that already handed off) must not move or stop the new
         // selection. Empty source keeps backward compatibility with callers

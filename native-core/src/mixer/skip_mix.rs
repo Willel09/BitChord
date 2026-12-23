@@ -36,10 +36,10 @@ pub(super) const SKIP_MAX_SECONDS: f64 = 6.0;
 /// Fast equal-power filter fade for grids the stretch cannot hold.
 pub(super) const SKIP_FILTER_SECONDS: f64 = 2.0;
 /// Albums and podcasts: a plain short crossfade, never a DJ move.
-pub(super) const SKIP_CROSSFADE_SECONDS: f64 = 1.5;
+pub(super) const SKIP_CROSSFADE_SECONDS: f64 = 2.0;
 /// A skip while a skip-mix is still sounding: a quick fade to the newest
 /// target, never a second blend stacked on the first.
-pub(super) const SKIP_RAPID_SECONDS: f64 = 0.8;
+pub(super) const SKIP_RAPID_SECONDS: f64 = 1.5;
 /// Grids under this confidence are not beatmatched (planner's
 /// `MIN_BEATMATCH_CONFIDENCE`), and the start is not quantized.
 pub(super) const SKIP_MIN_CONFIDENCE: f64 = 0.55;
@@ -191,17 +191,35 @@ fn plain(kind: SkipKind, ctx: &SkipContext, seconds: f64) -> SkipPlan {
     }
 }
 
+/// The pair's own plan asks for no DJ move: an album played in order or a
+/// podcast/live recording.
+pub(super) fn natural_is_plain(plan: &TransitionPlan) -> bool {
+    plan.style == TransitionStyle::Gapless
+        || (plan.style == TransitionStyle::EqualPower
+            && plan.reason.starts_with(crate::analyzer::SPOKEN_REASON))
+}
+
+/// The one-word mode a skip took, for the diagnostics log.
+pub(super) fn kind_label(kind: SkipKind) -> &'static str {
+    match kind {
+        SkipKind::Beatmatched => "beatmatched",
+        SkipKind::Filter => "filter-fade",
+        SkipKind::Crossfade => "crossfade",
+        SkipKind::Rapid => "rapid-fade",
+    }
+}
+
 /// Plans the skip from `ctx`.
 pub(super) fn plan_skip(ctx: &SkipContext) -> SkipPlan {
     if ctx.rapid {
         return plain(SkipKind::Rapid, ctx, SKIP_RAPID_SECONDS);
     }
-    // An album played through or a podcast: its planned transition is a
-    // plain fade or gapless, and a skip stays as plain.
-    if matches!(
-        ctx.natural.style,
-        TransitionStyle::Gapless | TransitionStyle::EqualPower
-    ) {
+    // An album played through (gapless) or spoken material (the planner's
+    // `spoken:` fade): a plain crossfade, never a DJ move — but still an
+    // audible one. Any other equal-power plan is the early safety overlap or
+    // a no-grid fallback, i.e. analysis that has not landed: those are music,
+    // and get the filter fade (or a beatmatch, when the cache has grids).
+    if natural_is_plain(&ctx.natural) {
         return plain(SkipKind::Crossfade, ctx, SKIP_CROSSFADE_SECONDS);
     }
     let filter = plain(SkipKind::Filter, ctx, SKIP_FILTER_SECONDS);
@@ -372,13 +390,40 @@ fn has_audio(voice: &Voice) -> bool {
 }
 
 impl MixerState {
+    /// Records the mode a skip took where the app's diagnostics read it.
+    pub(super) fn record_skip_mode(&self, mode: String) {
+        log::info!("automix: skip mode {mode}");
+        if let Ok(mut nerd) = self.nerd.lock() {
+            nerd.last_skip_mode = mode;
+        }
+    }
+
     /// Mixes from the playhead into the next track. Returns the incoming
     /// track's info once the skip is under way (sounding, or waiting for its
     /// audio), `None` when there is nothing to mix into and the caller should
-    /// take its existing skip path.
+    /// take its existing skip path. Records the mode either way.
     pub(super) fn skip_with_mix(&mut self) -> Option<TrackInfo> {
-        if self.bit_perfect || !self.playing || self.current.is_none() || self.hold_end {
-            return None;
+        match self.try_skip_with_mix() {
+            Ok(info) => Some(info),
+            Err(reason) => {
+                self.record_skip_mode(format!("cut ({reason})"));
+                None
+            }
+        }
+    }
+
+    fn try_skip_with_mix(&mut self) -> Result<TrackInfo, &'static str> {
+        if self.bit_perfect {
+            return Err("bit-perfect output");
+        }
+        if !self.playing {
+            return Err("paused");
+        }
+        if self.current.is_none() {
+            return Err("nothing playing");
+        }
+        if self.hold_end {
+            return Err("held at end");
         }
         let sounding = self
             .transition
@@ -386,7 +431,7 @@ impl MixerState {
             .is_some_and(|t| !accepts_analyzed_plan(t.phase, t.swap));
         let swap = self.transition.as_ref().is_some_and(|t| t.swap);
         if swap {
-            return None;
+            return Err("source swap in flight");
         }
         let mut rapid = false;
         if sounding {
@@ -394,7 +439,9 @@ impl MixerState {
             // it — the outgoing ramps away, its incoming becomes the record
             // the new skip leaves from — and fade quickly to the newest
             // target. Without one, the caller completes the blend.
-            self.pending_next.as_ref()?;
+            if self.pending_next.is_none() {
+                return Err("blend sounding, nothing newer queued");
+            }
             self.pending_skip = None;
             self.bail();
             rapid = true;
@@ -407,9 +454,9 @@ impl MixerState {
         {
             let plan = self.transition.take().map(|t| t.plan).unwrap_or_default();
             let cue = plan.cue_seconds.max(0.0);
-            (self.incoming.take()?, plan, cue)
+            (self.incoming.take().ok_or("no incoming")?, plan, cue)
         } else {
-            let request = self.pending_next.take()?;
+            let request = self.pending_next.take().ok_or("next track not armed")?;
             match Voice::open(
                 &request,
                 self.spatial_enabled && self.sound_mode == SoundMode::Enhanced,
@@ -427,11 +474,11 @@ impl MixerState {
                 Err(e) => {
                     log::warn!("skip-mix could not open {}: {e}", request.title);
                     self.pending_next = Some(request);
-                    return None;
+                    return Err("incoming could not be opened");
                 }
             }
         };
-        let current = self.current.as_ref()?;
+        let current = self.current.as_ref().ok_or("nothing playing")?;
         let ctx = SkipContext {
             now: current.emitted_position_seconds(),
             out_remaining: current.audible_remaining_seconds(),
@@ -489,6 +536,19 @@ impl MixerState {
             effect_start_frame: 0,
             effect_input_gain: None,
         });
+        let grids = match (ctx.out_grid.is_some(), ctx.in_grid.is_some()) {
+            (true, true) => "both grids",
+            (true, false) => "no incoming grid",
+            (false, true) => "no outgoing grid",
+            (false, false) => "no analysis",
+        };
+        self.record_skip_mode(format!(
+            "{} {:.1}s ({grids}{}{})",
+            kind_label(skip.kind),
+            skip.fade_seconds,
+            if skip.bars > 0 { format!(", {} bars", skip.bars) } else { String::new() },
+            if ready { "" } else { ", waiting for audio" },
+        ));
         if ready {
             self.start_fade();
         } else {
@@ -496,7 +556,7 @@ impl MixerState {
                 deadline: Instant::now() + SKIP_READY_WAIT,
             });
         }
-        Some(info)
+        Ok(info)
     }
 
     /// Drives a skip that is waiting for its incoming's first audio: starts a
@@ -557,11 +617,16 @@ impl MixerState {
                     t.fade_frames = (skip.fade_seconds * device_rate.max(1) as f64).round() as u64;
                     t.plan = plan;
                 }
+                self.record_skip_mode(format!(
+                    "filter-fade {:.1}s (incoming audio arrived late)",
+                    skip.fade_seconds
+                ));
                 self.start_fade();
                 false
             }
             SkipWait::Cut => {
                 self.pending_skip = None;
+                self.record_skip_mode("cut (incoming not ready after 1.5 s)".into());
                 log::info!("automix: skip-mix incoming not ready after 1.5 s; cutting");
                 self.cut_to_incoming();
                 false

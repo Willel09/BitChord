@@ -353,6 +353,14 @@ pub enum Command {
     /// ramp a Load uses. Replies Err when nothing is armed, and the caller
     /// falls back to a full load. Upstream's skip-to-next-item, minus the
     /// playlist (the app owns the queue and flips its own index on reply).
+    /// A listener's Next to a track that was not armed: mix into `request`
+    /// from the playhead (skip-mix) when that can be done, else load it the
+    /// way `Load` does.
+    LoadMixed {
+        request: TrackSource,
+        skip_mix_enabled: bool,
+        reply: Sender<Result<TrackInfo, String>>,
+    },
     SkipToPending {
         skip_mix_enabled: bool,
         reply: Sender<Result<TrackInfo, String>>,

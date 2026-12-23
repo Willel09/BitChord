@@ -155,6 +155,14 @@ extension PlaybackController {
     }
 
     func loadDidFail(entry: QueueEntry, error: Error) {
+        // A skip-mix kept the previous track playing while this one resolved;
+        // it must not play on under the failure.
+        if mixedSkipGeneration == playGeneration {
+            mixedSkipGeneration = nil
+            try? engine.pause()
+            loadSubmissionGate.submit(generation: playGeneration) { [engine] in try? engine.stop() }
+            PlaybackDebugLog.shared.record("skip: next mixed load failed; stopped the previous track", about: entry.id)
+        }
         if let pending = pendingPlaybackLatency, pending.entryID == entry.id {
             let resolved = pending.resolvedAt.map { String(format: "%.0fms", ($0 - pending.startedAt) * 1_000) } ?? "unresolved"
             PlaybackDebugLog.shared.record(
@@ -228,10 +236,15 @@ extension PlaybackController {
     private nonisolated static func waitForOpeningToSettle(
         engine: PlayerEngine,
         outgoingDuration: Double,
-        transitionSeconds: Double
+        transitionSeconds: Double,
+        skipMix: Bool
     ) async throws {
-        let settledAt = 15.0
-        let deadline = Date().addingTimeInterval(20)
+        // With Automix on skip, Next has to find this track armed: listeners
+        // skip in a song's first seconds far more than anywhere else, and the
+        // old 15 s settle meant every such skip was a cut. Two seconds still
+        // keeps the resolve off the start of the ramp into this track.
+        let settledAt = skipMix ? 2.0 : 15.0
+        let deadline = Date().addingTimeInterval(skipMix ? 4 : 20)
         while Date() < deadline {
             let position = engine.positionSeconds()
             if position >= settledAt { return }
@@ -340,6 +353,7 @@ extension PlaybackController {
         // out of the twelve-second preparation window.
         let fadeSeconds = automix ? max(pendingAutomixPlan?.fadeSeconds ?? 8, 8)
             : Double(PlatformSettings.shared.getInt(key: "crossfade_seconds", default: 0))
+        let skipMix = automix && skipMixWanted
         let preparationBudget = PlaybackPreparationPolicy.lookupBudget(
             remainingSeconds: outgoingDuration - position, transitionSeconds: fadeSeconds
         )
@@ -353,7 +367,7 @@ extension PlaybackController {
                 // short track or a late queue change skips the wait.
                 try await Self.waitForOpeningToSettle(
                     engine: engine, outgoingDuration: outgoingDuration,
-                    transitionSeconds: fadeSeconds
+                    transitionSeconds: fadeSeconds, skipMix: skipMix
                 )
                 let selection: ResolveOutcome
                 if let repeatedSource {

@@ -277,7 +277,14 @@ extension PlaybackController {
         // (syncEngineQueueNext), so a skip promotes it instantly instead of
         // re-resolving it over the network. Falls through to a full load
         // when nothing is armed.
+        let entryID = queue[target].id
         if trySkipToArmed(target) {
+            if userInitiated {
+                let mode = engine.lastSkipMode()
+                PlaybackDebugLog.shared.record(
+                    "skip: next path=armed mode=\(mode.isEmpty ? "cut" : mode)", about: entryID
+                )
+            }
             if userInitiated {
                 maybeAutoplay(force: true)
             } else {
@@ -285,7 +292,43 @@ extension PlaybackController {
             }
             return
         }
-        loadCurrent(target, refreshAutoplay: userInitiated)
+        // Not armed (the following track was still being prepared, or the
+        // listener skipped again before it was): resolve it and, with Automix
+        // on and something playing, mix into it from the playhead instead of
+        // stopping the current track first.
+        let mix = userInitiated && canMixUnarmedSkip
+        if userInitiated {
+            let why = mix ? "mixing on load" : (skipMixOffReason ?? unarmedMixBlocker)
+            PlaybackDebugLog.shared.record(
+                "skip: next path=load armed=false mix=\(mix) (\(why))", about: entryID
+            )
+        }
+        loadCurrent(target, refreshAutoplay: userInitiated, mixFromPlaying: mix)
+    }
+
+    /// A Next to a track that is not armed can still mix: skip-mix is wanted
+    /// and the current track is audibly playing in the native engine.
+    var canMixUnarmedSkip: Bool {
+        guard skipMixWanted, dolbyRenderer == nil, !wasInterrupted, !holdAfterLoad else { return false }
+        let playingLoaded = state == .playing && engineLoadedId != nil && engineLoadedId == current?.id
+        // A Next while the previous Next's mix is still resolving: the
+        // track before it is still audible, so this one mixes too.
+        let earlierMixPending = mixedSkipGeneration == playGeneration
+            && loadingGeneration == playGeneration
+        guard playingLoaded || earlierMixPending else { return false }
+        #if os(iOS)
+        guard AudioSessionManager.isActive else { return false }
+        #endif
+        return true
+    }
+
+    private var unarmedMixBlocker: String {
+        if state != .playing { return "not playing (\(state))" }
+        if dolbyRenderer != nil { return "Dolby/HLS renderer" }
+        if wasInterrupted { return "interrupted" }
+        if holdAfterLoad { return "held load" }
+        if engineLoadedId == nil || engineLoadedId != current?.id { return "current track still loading" }
+        return "audio session inactive"
     }
 
     /// Promotes the engine's armed successor when it is the requested queue
@@ -310,7 +353,15 @@ extension PlaybackController {
         let entry = queue[target]
         guard let queued = engine.pendingTrack(),
               queued.title == entry.title, queued.artist == entry.artist
-        else { return false }
+        else {
+            let armed = engine.pendingTrack()
+            PlaybackDebugLog.shared.record(
+                armed == nil ? "skip: nothing armed in the engine"
+                    : "skip: engine has a different track armed",
+                about: entry.id
+            )
+            return false
+        }
         if pausedSkip { engine.setSkipMixEnabled(enabled: false) }
         else { syncSkipMixEnabled() }
         defer { if pausedSkip { syncSkipMixEnabled() } }

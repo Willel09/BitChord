@@ -12,7 +12,12 @@ import AppKit
 
 // Loading a queue entry into the engine, including Dolby Atmos.
 extension PlaybackController {
-    func loadCurrent(_ index: Int, startAt: Double? = nil, refreshAutoplay: Bool = true, freshResolution: Bool = false, reuseCurrentSource: Bool = false, preservePlaybackIntent: Bool = false) {
+    /// - Parameter mixFromPlaying: a listener's Next with skip-mix on: the
+    ///   current track keeps playing while this one resolves, and the engine
+    ///   mixes into it from the playhead (`loadTrackMixed`). If the source is
+    ///   not in hand within ``mixedSkipResolveCap`` the current track stops
+    ///   then, as a plain load would have at once.
+    func loadCurrent(_ index: Int, startAt: Double? = nil, refreshAutoplay: Bool = true, freshResolution: Bool = false, reuseCurrentSource: Bool = false, preservePlaybackIntent: Bool = false, mixFromPlaying: Bool = false) {
         guard queue.indices.contains(index) else { return }
         let shouldResumePlayback = state == .playing || (state == .buffering && !holdAfterLoad)
         startEngineIfNeeded()
@@ -63,11 +68,20 @@ extension PlaybackController {
         // the expedited path below: resolve, probe and open, but no Automix
         // analysis — planning a DJ blend for a tap would hold the cut for
         // seconds, and a tap means now.
-        dolbyRenderer?.stop()
-        dolbyRenderer = nil
-        try? engine.pause()
-        let stoppingEngine = engine
-        loadSubmissionGate.advance(to: generation) { try? stoppingEngine.stop() }
+        // A skip-mix instead keeps it playing until the mix starts.
+        let mixing = mixFromPlaying && dolbyRenderer == nil && startAt == nil
+        let mixedCutoff = MixedSkipCutoff()
+        mixedSkipGeneration = mixing ? generation : nil
+        if mixing {
+            loadSubmissionGate.invalidate(to: generation)
+            scheduleMixedSkipCutoff(generation: generation, entryID: entry.id, cutoff: mixedCutoff)
+        } else {
+            dolbyRenderer?.stop()
+            dolbyRenderer = nil
+            try? engine.pause()
+            let stoppingEngine = engine
+            loadSubmissionGate.advance(to: generation) { try? stoppingEngine.stop() }
+        }
         upgradeFor = nil
         racingLossless = false
         smartMixInProgress = false
@@ -106,10 +120,10 @@ extension PlaybackController {
         nowPlaying.update(
             id: entry.id, title: entry.title, artist: entry.artist,
             duration: 0, artworkData: entry.artworkData,
-            thumbnailUrl: entry.thumbnailUrl, isPlaying: false, position: position,
+            thumbnailUrl: entry.thumbnailUrl, isPlaying: mixing, position: position,
             isExplicit: entry.isExplicit
         )
-        widgetPublisher.publish(entry: entry, isPlaying: false,
+        widgetPublisher.publish(entry: entry, isPlaying: mixing,
                                 canNext: index + 1 < queue.count,
                                 canPrevious: index > 0)
         persistSession()
@@ -169,12 +183,14 @@ extension PlaybackController {
                         headers: resolved.headers,
                         prefs: prefs
                     ) {
+                        if mixing { Self.stopForRenderer(gate: loadSubmissionGate, engine: engine, generation: generation, cutoff: mixedCutoff) }
                         _ = try await AudioSessionManager.activate(preferredSampleRate: nil)
                         try await self.loadDash(dash, entry: entry, index: index, start: resume, generation: generation)
                         return
                     }
                 }
                 if resolved.isLiveHLS || PlaybackCodecCapabilities.shared.canRenderDolby(codec: resolved.codec, headers: resolved.headers) {
+                    if mixing { Self.stopForRenderer(gate: loadSubmissionGate, engine: engine, generation: generation, cutoff: mixedCutoff) }
                     _ = try await AudioSessionManager.activate(preferredSampleRate: nil)
                     try await self.loadDolby(resolved, entry: entry, index: index, start: resolved.isLiveHLS ? 0 : resume, generation: generation)
                     return
@@ -191,7 +207,9 @@ extension PlaybackController {
                 // eligible macOS routes, open an exact integer stream before
                 // the first decoded samples reach the mixer. Probe failures do
                 // not prevent ordinary playback.
-                let sourceFormat = try? engine.probeAudioSource(
+                // A skip-mix plays into the output that is already running:
+                // re-clocking it would glitch the track being mixed out of.
+                let sourceFormat = mixing ? nil : try? engine.probeAudioSource(
                     source: resolved.source,
                     headers: resolved.headers
                 )
@@ -204,7 +222,7 @@ extension PlaybackController {
                 let matchRate = PlatformSettings.shared.getBoolean(
                     key: "match_source_sample_rate", default: true
                 )
-                let sessionFormat = try await AudioSessionManager.activate(
+                let sessionFormat = mixing ? nil : try await AudioSessionManager.activate(
                     preferredSampleRate: matchRate
                         ? sourceFormat.map { Double($0.sampleRate) }
                         : nil
@@ -233,7 +251,18 @@ extension PlaybackController {
                 // lane. If another selection arrives after this request passes
                 // the gate, its load is submitted after this one; if it arrives
                 // first, this older generation is discarded here.
-                guard let info = try loadSubmissionGate.performIfCurrent(generation: generation, {
+                guard let info = try loadSubmissionGate.performIfCurrent(generation: generation, { () throws -> TrackInfoRec? in
+                    if mixing {
+                        // On the lane: a cutoff that already fired stopped the
+                        // outgoing, and the engine then loads plainly.
+                        mixedCutoff.submitted = true
+                        let info = try engine.loadTrackMixed(request: loadRequest)
+                        let mode = engine.lastSkipMode()
+                        PlaybackDebugLog.shared.record(
+                            "skip: next mixed load mode=\(mode.isEmpty ? "cut" : mode)", about: entry.id
+                        )
+                        return info
+                    }
                     do {
                         try engine.prepareTrackOutput(
                             sourceRate: sourceFormat?.sampleRate ?? 0,
@@ -253,6 +282,7 @@ extension PlaybackController {
                 }), let info else { return }
                 await MainActor.run { [weak self] in
                     guard let self, self.playGeneration == generation else { return }
+                    self.mixedSkipGeneration = nil
                     do {
                         self.prepareNowPlayingForPlayback(entry: entry, duration: info.durationSeconds, position: resume)
                         let hold = self.holdAfterLoad
@@ -314,6 +344,52 @@ extension PlaybackController {
             renderer.stop()
             if dolbyRenderer === renderer { dolbyRenderer = nil }
             throw error
+        }
+    }
+}
+
+/// Whether a mixed skip's load reached the engine, read and written only on
+/// the load submission lane.
+final class MixedSkipCutoff: @unchecked Sendable {
+    var submitted = false
+    var fired = false
+}
+
+extension PlaybackController {
+    /// How long a skip-mix keeps the outgoing playing while the next source
+    /// resolves. Past it the skip falls back to a cut (silence, then the
+    /// track when it arrives), as a plain load would.
+    static let mixedSkipResolveCap: Double = 1.5
+
+    /// A mixed skip whose source needs the AVPlayer renderer: the engine's
+    /// track stops before that one starts, as a plain load does.
+    nonisolated static func stopForRenderer(gate: PlaybackLoadSubmissionGate, engine: PlayerEngine,
+                                            generation: UInt64, cutoff: MixedSkipCutoff) {
+        _ = gate.performIfCurrent(generation: generation) {
+            cutoff.submitted = true
+            try? engine.pause()
+            try? engine.stop()
+        }
+    }
+
+    func scheduleMixedSkipCutoff(generation: UInt64, entryID: String, cutoff: MixedSkipCutoff) {
+        let engine = self.engine
+        let gate = loadSubmissionGate
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(Self.mixedSkipResolveCap * 1_000_000_000))
+            guard let self, self.playGeneration == generation else { return }
+            gate.submit(generation: generation) {
+                guard !cutoff.submitted, !cutoff.fired else { return }
+                cutoff.fired = true
+                try? engine.pause()
+                try? engine.stop()
+                Task { @MainActor [weak self] in
+                    if self?.mixedSkipGeneration == generation { self?.mixedSkipGeneration = nil }
+                }
+                PlaybackDebugLog.shared.record(
+                    "skip: next source not ready in 1.5 s; cut", about: entryID
+                )
+            }
         }
     }
 }

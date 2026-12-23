@@ -31,6 +31,10 @@ pub struct SkipGrid {
     pub downbeats: Vec<f64>,
 }
 
+/// The reason prefix of a plan for spoken or live material (podcasts,
+/// recorded sets): a plain fade, never a DJ move — also on a skip.
+pub const SPOKEN_REASON: &str = "spoken:";
+
 /// The cached grid for `source`, if its analysis is in memory. Never analyses.
 pub(crate) fn cached_grid(source: &str) -> Option<SkipGrid> {
     plan::cached_grid(source)
