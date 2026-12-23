@@ -159,10 +159,11 @@ struct PlaybackCommands: Commands {
                 Divider()
 
                 if auth.signedIn, let videoId = entry.videoId {
-                    Button(SongRatingActions.likeTitle(videoId)) {
+                    let rating = LibraryActions.cachedLike(videoId)
+                    Button(SongRatingActions.likeTitle(status: rating)) {
                         Task { await SongRatingActions.toggleLike(videoId: videoId, controller: controller, toast: toast) }
                     }
-                    Button(SongRatingActions.dislikeTitle(videoId)) {
+                    Button(SongRatingActions.dislikeTitle(status: rating)) {
                         Task { await SongRatingActions.toggleDislike(videoId: videoId, controller: controller, toast: toast) }
                     }
                     Button("Add to Playlist…") {

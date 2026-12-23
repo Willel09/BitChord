@@ -28,6 +28,11 @@ struct ArtworkView: View {
     /// upstream's list of `rememberRemoteArtworkUrl` callers as well.
     var remoteId: String?
     @State private var embedded: Data?
+    private struct Cover: Equatable {
+        let data: Data
+        let pixels: Int
+    }
+    @State private var resolved: (cover: Cover, image: PlatformImage?)?
 
     init(entry: QueueEntry?, side: CGFloat? = nil) {
         self.init(
@@ -88,9 +93,25 @@ struct ArtworkView: View {
     private var artwork: some View {
         // Bytes already in hand win: a downloaded track's own artwork, and a remote
         // track's extracted cover once it has arrived.
-        if let bytes = data ?? embedded, let image = Self.image(from: bytes, side: side) {
-            scaled(image)
-        } else if let url, let cached = ArtworkCache.shared.get(url) {
+        if let bytes = data ?? embedded {
+            let pixels = min(2048, max(64, Int(((side ?? 300) * PlatformScale.current).rounded())))
+            let cover = Cover(data: bytes, pixels: pixels)
+            if let resolved, resolved.cover == cover {
+                if let image = resolved.image { scaled(image) } else { remoteArtwork }
+            } else if let hit = Self.decoded.object(forKey: bytes as NSData)?.bySize[pixels] {
+                scaled(hit)
+            } else {
+                placeholder.task(id: cover) {
+                    let image = await Self.thumbnail(bytes, pixels: pixels)
+                    guard !Task.isCancelled else { return }
+                    resolved = (cover, image)
+                }
+            }
+        } else { remoteArtwork }
+    }
+
+    @ViewBuilder private var remoteArtwork: some View {
+        if let url, let cached = ArtworkCache.shared.get(url) {
             scaled(cached)
         } else if let url {
             RemoteArtwork(url: url, fallbackInitials: fallbackInitials)
@@ -118,13 +139,7 @@ struct ArtworkView: View {
         #endif
     }
 
-    /// Embedded artwork bytes, decoded once per size.
-    ///
-    /// This runs from `body`. `UIImage(data:)` made a fresh image on every
-    /// evaluation, and each one was decoded again at full size when drawn — a
-    /// downloads list or the mini player re-decoded a 1000+ px sleeve per
-    /// row, per update, on the main thread. Now the bytes are shrunk while
-    /// decoding to the pixels the view draws and the bitmap is kept.
+    /// Cache access stays on MainActor; only ImageIO runs on the worker.
     private final class Decoded: NSObject { var bySize: [Int: PlatformImage] = [:] }
     nonisolated(unsafe) private static let decoded: NSCache<NSData, Decoded> = {
         let cache = NSCache<NSData, Decoded>()
@@ -132,15 +147,23 @@ struct ArtworkView: View {
         return cache
     }()
 
-    private static func image(from data: Data, side: CGFloat?) -> PlatformImage? {
-        let pixels = min(2048, max(64, Int(((side ?? 300) * PlatformScale.current).rounded())))
+    static func thumbnail(_ data: Data, pixels: Int) async -> PlatformImage? {
         let key = data as NSData
-        let entry = decoded.object(forKey: key) ?? {
-            let fresh = Decoded()
-            decoded.setObject(fresh, forKey: key)
-            return fresh
-        }()
-        if let hit = entry.bySize[pixels] { return hit }
+        if let hit = decoded.object(forKey: key)?.bySize[pixels] { return hit }
+        guard let cg = await downsample(data, pixels: pixels), !Task.isCancelled else { return nil }
+        let entry = decoded.object(forKey: key) ?? Decoded()
+        decoded.setObject(entry, forKey: key)
+        #if os(iOS)
+        let image = UIImage(cgImage: cg)
+        #else
+        let image = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+        #endif
+        entry.bySize[pixels] = image
+        return image
+    }
+
+    nonisolated private static func downsample(_ data: Data, pixels: Int) async -> CGImage? {
+        guard !Task.isCancelled else { return nil }
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                   kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -149,13 +172,7 @@ struct ArtworkView: View {
                   kCGImageSourceShouldCacheImmediately: true,
               ] as CFDictionary)
         else { return nil }
-        #if os(iOS)
-        let image = UIImage(cgImage: cg)
-        #else
-        let image = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
-        #endif
-        entry.bySize[pixels] = image
-        return image
+        return cg
     }
 
     private var placeholder: some View {

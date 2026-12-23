@@ -193,6 +193,7 @@ extension PlaybackController {
     }
 
     func pausePlayback(releaseAudioSession: Bool = false) {
+        pendingPlayOrder?.cancel()
         deferredNetworkRecovery = nil
         resumeGeneration &+= 1
         wasInterrupted = false
@@ -262,12 +263,16 @@ extension PlaybackController {
     func advanceToNext(userInitiated: Bool) {
         if userInitiated { noteLocalIntent() }
         guard !queue.isEmpty else { return }
+        // A second Next counts from the requested song while the mixer opens it.
+        let pending = pendingSkip?.generation == playGeneration ? pendingSkip?.target : nil
+        if pending != nil && !userInitiated { return }
+        let from = pending ?? playingIndex
         let target: Int
-        if let next = nextPlayableIndex(after: playingIndex) {
+        if let next = nextPlayableIndex(after: from) {
             target = next
-        } else if userInitiated, playingIndex + 1 < queue.count {
+        } else if userInitiated, from + 1 < queue.count {
             // Asked for by name: a stepped-over track still gets its ask.
-            target = playingIndex + 1
+            target = from + 1
         } else if repeatMode == .all {
             target = 0
         } else {
@@ -277,21 +282,12 @@ extension PlaybackController {
         // (syncEngineQueueNext), so a skip promotes it instantly instead of
         // re-resolving it over the network. Falls through to a full load
         // when nothing is armed.
+        if pending == nil, trySkipToArmed(target, userInitiated: userInitiated) { return }
+        loadUnarmedNext(target, userInitiated: userInitiated)
+    }
+
+    private func loadUnarmedNext(_ target: Int, userInitiated: Bool) {
         let entryID = queue[target].id
-        if trySkipToArmed(target) {
-            if userInitiated {
-                let mode = engine.lastSkipMode()
-                PlaybackDebugLog.shared.record(
-                    "skip: next path=armed mode=\(mode.isEmpty ? "cut" : mode)", about: entryID
-                )
-            }
-            if userInitiated {
-                maybeAutoplay(force: true)
-            } else {
-                maybeAutoplay(lowWaterRefill: true)
-            }
-            return
-        }
         // Not armed (the following track was still being prepared, or the
         // listener skipped again before it was): resolve it and, with Automix
         // on and something playing, mix into it from the playhead instead of
@@ -331,14 +327,13 @@ extension PlaybackController {
         return "audio session inactive"
     }
 
-    /// Promotes the engine's armed successor when it is the requested queue
-    /// entry, and adopts it like a completed load. Returns false when nothing
-    /// suitable is armed — the caller loads normally.
+    /// Returns true if the background probe owns promotion or fallback.
+    /// Both Rust calls wait for mixer replies (up to 5 and 30 seconds).
     ///
     /// The peek comes first because promoting has the side effect of moving
     /// the engine: only the picked track may be promoted, never whatever
     /// happens to be armed (repeat-one arms the current track itself).
-    func trySkipToArmed(_ target: Int) -> Bool {
+    private func trySkipToArmed(_ target: Int, userInitiated: Bool) -> Bool {
         // Ordinary pause retains the session and the prepared successor.
         // Never promote while an interruption, a held load or a route change
         // still needs a fresh activation.
@@ -351,31 +346,60 @@ extension PlaybackController {
         guard AudioSessionManager.isActive else { return false }
         #endif
         let entry = queue[target]
-        guard let queued = engine.pendingTrack(),
-              queued.title == entry.title, queued.artist == entry.artist
-        else {
-            let armed = engine.pendingTrack()
-            PlaybackDebugLog.shared.record(
-                armed == nil ? "skip: nothing armed in the engine"
-                    : "skip: engine has a different track armed",
-                about: entry.id
-            )
-            return false
-        }
+        let generation = playGeneration
+        let revision = queueNextRevision
+        let resume = resumeGeneration
+        let origin = playingIndex
+        let gate = loadSubmissionGate
+        pendingSkip = (generation, target, nil)
         if pausedSkip { engine.setSkipMixEnabled(enabled: false) }
         else { syncSkipMixEnabled() }
-        defer { if pausedSkip { syncSkipMixEnabled() } }
-        guard let info = try? engine.skipToPending() else {
-            // Armed a moment ago but already consumed (a natural handoff may
-            // have landed it meanwhile): if the queue is already there, the
-            // work is done; otherwise load it properly.
-            return current?.id == entry.id && engineLoadedId == entry.id
+        Task { [weak self, engine] in
+            let reply = await Task.detached(priority: .userInitiated) { () -> TrackInfoRec? in
+                gate.performIfCurrent(generation: generation, revision: revision) {
+                    guard let queued = engine.pendingTrack(), queued.title == entry.title,
+                          queued.artist == entry.artist, gate.isCurrent(generation, revision: revision)
+                    else { return nil }
+                    return try? engine.skipToPending()
+                } ?? nil
+            }.value
+            guard let self else { return }
+            if pausedSkip { self.syncSkipMixEnabled() }
+            guard self.pendingSkip?.generation == generation else { return }
+            let info = reply ?? self.pendingSkip?.handoff
+            self.pendingSkip = nil
+            guard self.playGeneration == generation, self.playingIndex == origin else { return }
+            guard self.queue.indices.contains(target), self.queue[target].id == entry.id else {
+                if let info { self.handleHandoff(info) }
+                return
+            }
+            // A pause/interruption while the mixer opened the successor must win.
+            if self.resumeGeneration != resume && self.state == .paused {
+                if info != nil { self.loadCurrent(target, preservePlaybackIntent: true) }
+                return
+            }
+            guard let info else {
+                self.loadUnarmedNext(target, userInitiated: userInitiated)
+                return
+            }
+            self.adoptSkip(info, entry: self.queue[target], target: target)
+            if userInitiated {
+                let mode = engine.lastSkipMode()
+                self.debugLog.record("skip: next path=armed mode=\(mode.isEmpty ? "cut" : mode)", about: entry.id)
+                self.maybeAutoplay(force: true)
+            } else {
+                self.maybeAutoplay(lowWaterRefill: true)
+            }
         }
+        return true
+    }
+
+    private func adoptSkip(_ info: TrackInfoRec, entry: QueueEntry, target: Int) {
         // The engine moved under a concurrent edit; converge on the target
         // with a full load rather than playing the wrong track.
         guard info.title == entry.title, info.artist == entry.artist else {
             loadCurrent(target, refreshAutoplay: false)
-            return true
+            return
         }
         // Promoting an armed successor is a new selection too. Invalidate
         // outgoing loads/upgrades just as the full load path does.
@@ -386,13 +410,12 @@ extension PlaybackController {
         // already playing session.
         do { try engine.play() } catch {
             loadCurrent(target, refreshAutoplay: false)
-            return true
+            return
         }
         let headers = sourceHeadersByPath.removeValue(forKey: info.source) ?? [:]
         PlaybackTrackerBridge.shared.onTrackChanged(positionSeconds: Int64(position))
         loadDidSucceed(entry: entry, index: target, info: info, startAt: 0, headers: headers)
         VideoPlayback.shared.transportClockChanged()
-        return true
     }
 
     func previous() {
@@ -437,47 +460,45 @@ extension PlaybackController {
     }
 
     func toggleShuffle() {
+        LoadingMonitor.shared.noteAction(#function)
         shuffleEnabled.toggle()
         applyListOrder()
     }
 
     /// Reorders only list slots. Played tracks, manual additions and the separate
     /// recommendation tail keep their places when playback mode changes.
-    /// Queues longer than this are shuffled off the main actor.
-    static var offMainShuffleThreshold: Int { 1000 }
-
     func applyListOrder() {
-        if shuffleEnabled { SmartShuffleBridge.refreshHistory() }
-        // A very long queue is shuffled off the main actor on a snapshot, and
-        // applied only if nothing edited the queue or changed mode meanwhile.
-        if shuffleEnabled, !automixSequencingEnabled, queue.count > Self.offMainShuffleThreshold {
-            let snapshot = queue
-            let index = playingIndex
-            let revision = queueEditRevision
-            Task.detached(priority: .userInitiated) { [weak self] in
-                let ordered = PlaybackQueuePolicy.orderList(
-                    snapshot, after: index, automix: false, shuffle: true, scores: []
-                )
-                await MainActor.run {
-                    guard let self, self.queueEditRevision == revision, self.shuffleEnabled,
-                          !self.automixSequencingEnabled, self.playingIndex == index else { return }
-                    self.queue = ordered
-                    self.queueEditRevision &+= 1
-                    self.persistSession()
-                    self.syncEngineQueueNext()
-                    self.scheduleSequencing()
-                }
-            }
+        pendingPlayOrder?.cancel()
+        let snapshot = queue
+        let index = playingIndex
+        let automix = automixSequencingEnabled
+        let shuffle = shuffleEnabled
+        queueEditRevision &+= 1
+        let revision = queueEditRevision
+        let install = { [weak self] (ordered: [QueueEntry]) in
+            guard let self, self.queueEditRevision == revision, self.playingIndex == index,
+                  self.shuffleEnabled == shuffle, self.automixSequencingEnabled == automix,
+                  self.queue == snapshot else { return }
+            self.queue = ordered
+            self.persistSession()
+            self.syncEngineQueueNext()
+            self.scheduleSequencing()
+        }
+        guard automix || shuffle else {
+            install(PlaybackQueuePolicy.orderList(snapshot, after: index, automix: false, shuffle: false, scores: []))
             return
         }
-        queue = PlaybackQueuePolicy.orderList(
-            queue, after: playingIndex, automix: automixSequencingEnabled,
-            shuffle: shuffleEnabled, scores: tasteScores(queue)
-        )
-        queueEditRevision &+= 1
-        persistSession()
-        syncEngineQueueNext()
-        scheduleSequencing()
+        guard PlaybackQueuePolicy.listIndices(snapshot, after: index).count > 1 else {
+            install(snapshot)
+            return
+        }
+        let history = ListeningStore.shared.rankingHistory()
+        Task {
+            let ordered = await Task.detached(priority: .userInitiated) {
+                Self.orderedList(snapshot, after: index, automix: automix, shuffle: shuffle, history: history)
+            }.value
+            install(ordered)
+        }
     }
 
     func smartSequencingPreferenceChanged() {

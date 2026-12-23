@@ -29,10 +29,11 @@ struct SongActionButtons: View {
         Button("Start Radio", systemImage: "dot.radiowaves.left.and.right") { controller.playRadio(entry) }
         if auth.signedIn, let vid = entry.videoId {
             Divider()
-            Button(SongRatingActions.likeTitle(vid), systemImage: LibraryActions.cachedLike(vid) == "LIKE" ? "star.fill" : "star") {
+            let rating = LibraryActions.cachedLike(vid)
+            Button(SongRatingActions.likeTitle(status: rating), systemImage: rating == "LIKE" ? "star.fill" : "star") {
                 Task { await SongRatingActions.toggleLike(videoId: vid, controller: controller, toast: toast) }
             }
-            Button(SongRatingActions.dislikeTitle(vid), systemImage: LibraryActions.cachedLike(vid) == "DISLIKE" ? "hand.thumbsdown.fill" : "hand.thumbsdown") {
+            Button(SongRatingActions.dislikeTitle(status: rating), systemImage: rating == "DISLIKE" ? "hand.thumbsdown.fill" : "hand.thumbsdown") {
                 Task { await SongRatingActions.toggleDislike(videoId: vid, controller: controller, toast: toast) }
             }
             Button("Add to Playlist…", systemImage: "music.note.list") {
@@ -213,8 +214,9 @@ struct NowPlayingMorePopover: View {
     var body: some View {
         let _ = LikeStore.shared.epoch
         let vid = entry.videoId
-        let liked = vid.map { LibraryActions.cachedLike($0) == "LIKE" } ?? false
-        let disliked = vid.map { LibraryActions.cachedLike($0) == "DISLIKE" } ?? false
+        let rating = vid.map { LibraryActions.cachedLike($0) }
+        let liked = rating == "LIKE"
+        let disliked = rating == "DISLIKE"
 
         ScrollView {
             VStack(alignment: .leading, spacing: 2) {
@@ -573,8 +575,9 @@ struct NowPlayingMoreMenuContent: View {
     var body: some View {
         let _ = LikeStore.shared.epoch
         let vid = entry.videoId
-        let liked = vid.map { LibraryActions.cachedLike($0) == "LIKE" } ?? false
-        let disliked = vid.map { LibraryActions.cachedLike($0) == "DISLIKE" } ?? false
+        let rating = vid.map { LibraryActions.cachedLike($0) }
+        let liked = rating == "LIKE"
+        let disliked = rating == "DISLIKE"
 
         // Top row: Like / Dislike / Share as a horizontal icon strip. Inside a
         // Menu, ControlGroup renders as the native 3-column top bar and keeps
@@ -769,12 +772,12 @@ struct NowPlayingMoreMenuContent: View {
 @MainActor
 enum SongRatingActions {
     /// The label, which is upstream's: the second tap is an undo and says so.
-    static func likeTitle(_ videoId: String) -> String {
-        LibraryActions.cachedLike(videoId) == "LIKE" ? "Remove Like" : "Like"
+    static func likeTitle(status: String) -> String {
+        status == "LIKE" ? "Remove Like" : "Like"
     }
 
-    static func dislikeTitle(_ videoId: String) -> String {
-        LibraryActions.cachedLike(videoId) == "DISLIKE" ? "Undo Dislike" : "Dislike"
+    static func dislikeTitle(status: String) -> String {
+        status == "DISLIKE" ? "Undo Dislike" : "Dislike"
     }
 
     static func toggleLike(videoId: String, controller: PlaybackController, toast: ToastCenter) async {

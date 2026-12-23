@@ -320,6 +320,8 @@ final class PlaybackController {
     @ObservationIgnored let queueSelection = QueueSelectionState()
     /// Latest-only undo for queue removals.
     @ObservationIgnored let queueUndoManager = QueueUndoManager()
+    @ObservationIgnored var pendingSkip: (generation: UInt64, target: Int, handoff: TrackInfoRec?)?
+    @ObservationIgnored var pendingPlayOrder: Task<Void, Never>?
     @ObservationIgnored var sequencingTask: Task<Void, Never>?
     @ObservationIgnored var sequencingGeneration: UInt64 = 0
     #if DEBUG
@@ -591,6 +593,7 @@ final class PlaybackController {
     /// skipped to. A resume position belongs to a track, so it is stored with
     /// one.
     var restoredStart: (entryId: String, position: Double)?
+    let sessionWriter = LastPlayed.Writer()
     private var lastPersistAt = Date.distantPast
 
     private var positionTimer: Timer?

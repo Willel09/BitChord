@@ -47,6 +47,14 @@ extension PlaybackController {
     }
 
     func handleHandoff(_ info: TrackInfoRec) {
+        // Rust can publish the handoff before replying to SkipToPending.
+        // Let the outstanding skip adopt it once, including unmuting paused skips.
+        if let skip = pendingSkip, skip.generation == playGeneration,
+           queue.indices.contains(skip.target), queue[skip.target].title == info.title,
+           queue[skip.target].artist == info.artist {
+            pendingSkip?.handoff = info
+            return
+        }
         // Performance interval around the Swift-side transition execution
         // (queue flip, now-playing update). The engine-side blend itself runs
         // inside the mixer over the preceding seconds; the handoff callback is

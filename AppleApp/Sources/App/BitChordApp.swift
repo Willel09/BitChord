@@ -257,8 +257,9 @@ struct BitChordApp: App {
                             flushTask = .invalid
                         }
                         flushTask = UIApplication.shared.beginBackgroundTask(withName: "Listening history", expirationHandler: endFlush)
-                        ListeningStore.shared.flushNow(completion: endFlush)
+                        controller.sessionWriter.flush { ListeningStore.shared.flushNow(completion: endFlush) }
                         #else
+                        controller.sessionWriter.flush()
                         ListeningStore.shared.flushNow()
                         #endif
                         // Keep the offer current as the app goes away. The

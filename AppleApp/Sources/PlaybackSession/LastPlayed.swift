@@ -3,6 +3,38 @@ import Foundation
 /// Queue snapshot so a cold start opens on the track that was current —
 /// upstream `LastPlayed`. Restored idle: no stream resolve until Play.
 enum LastPlayed {
+    /// Only the latest pending snapshot is retained. Serialization, validation
+    /// and both defaults writes share one queue so a slow save cannot win late.
+    @MainActor final class Writer {
+        private let queue = DispatchQueue(label: "app.bitchord.BitChord.session", qos: .utility)
+        private var pending: (@Sendable () -> Void)?
+        private var timer: Task<Void, Never>?
+        private var next = ContinuousClock.now
+
+        func schedule(_ save: @escaping @Sendable () -> Void) {
+            pending = save
+            guard timer == nil else { return }
+            if next <= .now { flush(); return }
+            timer = Task { [weak self, next] in
+                do { try await Task.sleep(until: next, clock: .continuous) } catch { return }
+                guard !Task.isCancelled else { return }
+                self?.flush()
+            }
+        }
+
+        func flush(wait: Bool = false, completion: (() -> Void)? = nil) {
+            timer?.cancel()
+            timer = nil
+            if let pending {
+                self.pending = nil
+                next = .now + .seconds(2)
+                queue.async(execute: pending)
+            }
+            if let completion { queue.async { DispatchQueue.main.async(execute: completion) } }
+            if wait { queue.sync {} }
+        }
+    }
+
     struct Snapshot {
         var tracks: [QueueEntry]
         var index: Int
@@ -40,14 +72,16 @@ enum LastPlayed {
         contextContinuation: String? = nil,
         contextCursor: Int = 0,
         contextBaseIndex: Int = 0,
+        duration: Double = 0,
         defaults: UserDefaults = .standard
     ) {
         guard !tracks.isEmpty, tracks.indices.contains(index) else { return }
         let start = max(0, min(index - keepBehind, max(0, tracks.count - maxTracks)))
         let end = min(tracks.count, start + maxTracks)
-        let window = Array(tracks[start..<end])
+        var window = Array(tracks[start..<end])
+        if duration > 0 { window[index - start].durationText = QueueEntry.formatDuration(duration) }
         let safeSeconds = position.isFinite ? min(max(0, position), Double(Int64.max / 4) / 1000) : 0
-        let droppedContextRows = tracks.prefix(start).filter { $0.contextOrder != nil }.count
+        let droppedContextRows = tracks.prefix(start).lazy.filter { $0.contextOrder != nil }.count
         let stored = Stored(
             tracks: window.map(StoredTrack.init),
             index: (index - start).clamped(to: 0...max(0, window.count - 1)),
@@ -63,7 +97,9 @@ enum LastPlayed {
             contextCursor: contextCursor,
             contextBaseIndex: max(0, contextBaseIndex) + droppedContextRows
         )
-        if let data = try? JSONEncoder().encode(stored) {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        if let data = try? encoder.encode(stored) {
             // Saved every few seconds while playing. Unchanged bytes are not
             // written again; and a previous snapshot this process wrote is
             // known good (`tracks` is never empty here), so only one written

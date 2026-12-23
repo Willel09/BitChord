@@ -46,12 +46,11 @@ extension PlaybackController {
                     PlaybackDebugLog.shared.record("autoplay: recommendations fetch returned nothing", about: videoId)
                     return
                 }
-                if let rawData = json.data(using: .utf8),
-                   let rawSongs = try? JSONDecoder().decode([SongDTO].self, from: rawData),
-                   let currentMeta = rawSongs.first(where: { $0.videoId == videoId }),
-                   let explicit = currentMeta.isExplicit {
-                    self.enrichExplicitMetadata(videoId: videoId, isExplicit: explicit)
-                }
+                let explicit = await Task.detached(priority: .utility) {
+                    (try? JSONDecoder().decode([SongDTO].self, from: Data(json.utf8)))?
+                        .first { $0.videoId == videoId }?.isExplicit
+                }.value
+                if let explicit { self.enrichExplicitMetadata(videoId: videoId, isExplicit: explicit) }
                 guard let currentContext = self.recommendationContext,
                       self.autoplayRefresh.accepts(request, current: currentContext) else {
                     let now = self.recommendationContext
@@ -79,33 +78,41 @@ extension PlaybackController {
                 // Its filtering snapshot ends with the current song; actual queue
                 // positions and manual/list priority are unchanged.
                 let filteringEntries = kept.enumerated().filter { $0.offset != self.playingIndex }.map(\.element) + [kept[self.playingIndex]]
-                let existing = (try? JSONEncoder().encode(filteringEntries.map { $0.asSongJSON(videoIDOverride: self.youtubeVideoID(for: $0)) }))
-                    .flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
-                let extraJson = QueueBuilderBridge.shared.extendJson(
-                    existingJson: existing, candidatesJson: json,
-                    limit: Int32(max(room, PlaybackQueuePolicy.autoplayRefillThreshold))
-                )
-                guard let data = extraJson.data(using: .utf8),
-                      let songs = try? JSONDecoder().decode([SongDTO].self, from: data) else {
-                    PlaybackDebugLog.shared.record("autoplay: queue builder returned unreadable JSON", about: videoId)
-                    return
-                }
-                var known = Set(kept.map(\.id))
-                let extras = songs.filter { known.insert($0.videoId).inserted }.map {
-                    QueueEntry.youtube(
-                        videoId: $0.videoId, title: $0.title, artist: $0.artist,
-                        thumbnailUrl: $0.thumbnailUrl, durationText: $0.durationText,
-                        albumName: $0.albumName, artistId: $0.artistId, albumId: $0.albumId,
-                        fromAutoplay: true, isExplicit: $0.isExplicit
+                let existingSongs = filteringEntries.map { $0.asSongJSON(videoIDOverride: self.youtubeVideoID(for: $0)) }
+                let history = ListeningStore.shared.rankingHistory()
+                let ordered = await Task.detached(priority: .utility) { () -> [QueueEntry] in
+                    let existing = (try? JSONEncoder().encode(existingSongs))
+                        .flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
+                    let extraJson = QueueBuilderBridge.shared.extendJson(
+                        existingJson: existing, candidatesJson: json,
+                        limit: Int32(max(room, PlaybackQueuePolicy.autoplayRefillThreshold))
                     )
-                }
-                // Ordered by taste once, as a batch, before anyone has seen it.
-                let scores = self.tasteScores(extras)
-                let ordered = PlaybackQueuePolicy.ranked(Array(extras.indices), scores: scores).map { extras[$0] }
-                PlaybackDebugLog.shared.record("autoplay: \(songs.count) candidates, \(ordered.count) appended (room=\(room))", about: videoId)
+                    guard let data = extraJson.data(using: .utf8),
+                          let songs = try? JSONDecoder().decode([SongDTO].self, from: data) else {
+                        PlaybackDebugLog.shared.record("autoplay: queue builder returned unreadable JSON", about: videoId)
+                        return []
+                    }
+                    var known = Set(kept.map(\.id))
+                    let extras = songs.filter { known.insert($0.videoId).inserted }.map {
+                        QueueEntry.youtube(
+                            videoId: $0.videoId, title: $0.title, artist: $0.artist,
+                            thumbnailUrl: $0.thumbnailUrl, durationText: $0.durationText,
+                            albumName: $0.albumName, artistId: $0.artistId, albumId: $0.albumId,
+                            fromAutoplay: true, isExplicit: $0.isExplicit
+                        )
+                    }
+                    // Ordered by taste once, as a batch, before anyone has seen it.
+                    guard !extras.isEmpty else { return [] }
+                    let scores = Self.tasteScores(extras, history: history())
+                    return PlaybackQueuePolicy.ranked(Array(extras.indices), scores: scores).map { extras[$0] }
+                }.value
+                guard let latest = self.recommendationContext,
+                      self.autoplayRefresh.accepts(request, current: latest),
+                      self.queue.elementsEqual(kept, by: { $0.id == $1.id }) else { return }
+                PlaybackDebugLog.shared.record("autoplay: \(ordered.count) appended (room=\(room))", about: videoId)
                 guard !ordered.isEmpty else { return }
                 self.autoplayRefresh.noteFilled()
-                self.queue = PlaybackQueuePolicy.appendingFill(kept, extras: ordered)
+                self.queue = PlaybackQueuePolicy.appendingFill(self.queue, extras: ordered)
                 self.persistSession()
                 self.syncEngineQueueNext()
                 self.scheduleSequencing()
@@ -120,9 +127,9 @@ extension PlaybackController {
         AutoPlayBridge.shared.related(videoId: videoId, callback: AutoPlayAdapter(response))
     }
 
-    func tasteScores(_ entries: [QueueEntry], transitionFits: [Int: Double] = [:]) -> [Double] {
-        let taste = ListeningStore.shared.summary(includeGenres: true)
-        let lastPlayed = ListeningStore.shared.lastPlayedByTrack()
+    nonisolated static func tasteScores(_ entries: [QueueEntry], history: ListeningStore.RankingHistory, transitionFits: [Int: Double] = [:]) -> [Double] {
+        let taste = history.summary()
+        let lastPlayed = history.lastPlayedByTrack()
         let now = Date().timeIntervalSince1970 * 1000
         return entries.enumerated().map { index, entry in
             let primaryArtist = ListeningStore.primaryArtist(entry.artist) ?? entry.artist
@@ -130,7 +137,7 @@ extension PlaybackController {
                 $0.name.caseInsensitiveCompare(primaryArtist) == .orderedSame
             }
             let artistAffinity = artistRank.map { max(0, 1.0 - Double($0) / 10.0) } ?? 0
-            let artistGenres = ListeningStore.shared.knownGenres[primaryArtist] ?? []
+            let artistGenres = history.genres[primaryArtist] ?? []
             let genreRank = taste.genres.firstIndex { genre in
                 artistGenres.contains { $0.caseInsensitiveCompare(genre.name) == .orderedSame }
             }
@@ -162,7 +169,7 @@ extension PlaybackController {
         guard listPositions.count > 1 || autoplayPositions.count > 1 else { return }
         // Taste/freshness is the fallback and stable tie-break. Sequencing never
         // resolves a stream: it analyzes only local or completed cached files.
-        let fallback = tasteScores(snapshot)
+        let history = ListeningStore.shared.rankingHistory()
         sequencingTask = Task(priority: .utility) { [weak self] in
             // Settle first: a burst of skips or queue edits reschedules this
             // every second, and each run used to start fresh beat analyses
@@ -170,6 +177,10 @@ extension PlaybackController {
             // cancelled mid-file).
             try? await Task.sleep(for: .seconds(2))
             if Task.isCancelled { PowerDiagnostics.shared.note(.sequencerDeferred); return }
+            let fallback = await Task.detached(priority: .utility) {
+                Self.tasteScores(snapshot, history: history())
+            }.value
+            guard !Task.isCancelled else { return }
             PowerDiagnostics.shared.note(.sequencerRun)
             // Ranking by transition fit is optional work beyond the two
             // committed rows (which the engine analyses on its own). It runs
@@ -283,12 +294,14 @@ extension PlaybackController {
                     "AutoMix list window rows=\(listPositions.count) analyzedTracks=\(analyzedTracks) candidateBytes=\(analyzedBytes) networkBytes=0 budgetSkipped=\(skippedForBudget) cap=\(candidateCap)"
                 )
             }
+            let scores = transitionFits.isEmpty || autoplayPositions.isEmpty ? fallback : await Task.detached(priority: .utility) { [transitionFits] in
+                Self.tasteScores(snapshot, history: history(), transitionFits: transitionFits)
+            }.value
             guard let self, !Task.isCancelled, self.sequencingGeneration == generation,
                   self.automixSequencingEnabled, self.queue == snapshot, self.playingIndex == index,
                   self.playGeneration == playbackGeneration, self.current?.id == current.id,
                   PageSession.generation() == sessionGeneration else { return }
             self.settledAutoplayIds.formUnion(autoplayPositions.map { snapshot[$0].id })
-            let scores = transitionFits.isEmpty ? fallback : self.tasteScores(snapshot, transitionFits: transitionFits)
             var ordered = snapshot
             let analyzedPositions = analyzedChain.sorted()
             ordered = PlaybackQueuePolicy.replacing(

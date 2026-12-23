@@ -244,6 +244,7 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate {
     /// Quitting skips any listening-history write still waiting on its
     /// interval; land the newest state before the process goes.
     func applicationWillTerminate(_ notification: Notification) {
+        Self.controller?.sessionWriter.flush(wait: true)
         ListeningStore.shared.flushNow(waitUntilWritten: true)
     }
 

@@ -22,7 +22,8 @@ extension PlaybackController {
         shuffleRequested: Bool? = nil,
         shuffleStart: Bool = false,
         boundedContext: Bool = false,
-        continuationToken: String? = nil
+        continuationToken: String? = nil,
+        installSynchronously: Bool = false
     ) {
         noteLocalIntent()
         guard entries.indices.contains(index) else { return }
@@ -54,11 +55,45 @@ extension PlaybackController {
             entries = PlaybackQueuePolicy.startingWith(entries, seed: Int.random(in: entries.indices))
             index = 0
         }
-        if useShuffle { SmartShuffleBridge.refreshHistory() }
-        let ordered = PlaybackQueuePolicy.orderList(
-            entries, after: index, automix: automixSequencingEnabled,
-            shuffle: useShuffle, scores: tasteScores(entries)
+        let automix = automixSequencingEnabled
+        let install = { [weak self, index] (ordered: [QueueEntry]) in
+            self?.installQueue(ordered, canonicalEntries: canonicalEntries, index: index, context: context,
+                               contextID: contextID, useShuffle: useShuffle, boundedContext: boundedContext,
+                               continuationToken: continuationToken)
+        }
+        // Canonical entries are already in source order. A singleton suffix
+        // cannot change order either, even with smart sequencing enabled.
+        guard (automix || useShuffle), entries.count - index > 2 else { install(entries); return }
+        let history = ListeningStore.shared.rankingHistory()
+        let order: @Sendable () -> [QueueEntry] = { [entries, index] in
+            Self.orderedList(entries, after: index, automix: automix, shuffle: useShuffle, history: history)
+        }
+        // Connect reads playingIndex immediately to seek to the handed-off position.
+        if installSynchronously { install(order()); return }
+        let session = PageSession.generation()
+        let revision = queueEditRevision
+        pendingPlayOrder = Task { [weak self] in
+            guard !Task.isCancelled else { return }
+            let ordered = await Task.detached(priority: .userInitiated, operation: order).value
+            guard !Task.isCancelled, let self, self.queueEditRevision == revision,
+                  session == PageSession.generation() else { return }
+            self.pendingPlayOrder = nil
+            install(ordered)
+        }
+    }
+
+    nonisolated static func orderedList(_ entries: [QueueEntry], after index: Int, automix: Bool, shuffle: Bool,
+                                        history: () -> ListeningStore.RankingHistory) -> [QueueEntry] {
+        PlaybackQueuePolicy.orderList(
+            entries, after: index, automix: automix, shuffle: shuffle,
+            scores: automix ? tasteScores(entries, history: history()) : [],
+            history: shuffle && !automix ? SmartShuffleBridge.recentPlays(history) : [:]
         )
+    }
+
+    private func installQueue(_ ordered: [QueueEntry], canonicalEntries: [QueueEntry], index: Int,
+                              context: String?, contextID: String?, useShuffle: Bool,
+                              boundedContext: Bool, continuationToken: String?) {
         contextContinuationTask?.cancel()
         contextContinuationTask = nil
         contextWindowGeneration &+= 1
@@ -374,25 +409,22 @@ extension PlaybackController {
 
     func persistSession() {
         guard !queue.isEmpty, queue.indices.contains(playingIndex) else { return }
-        PlatformSettings.shared.putString(key: "last_playback_context", value: playbackContext ?? "")
-        var tracks = queue
-        if duration > 0, tracks.indices.contains(playingIndex) {
-            tracks[playingIndex].durationText = QueueEntry.formatDuration(duration)
+        sessionWriter.schedule { [queue, playingIndex, position, repeatMode, shuffleEnabled, volume,
+                                  playbackContextID, playbackContext, playbackContextEntries, contextWindowEntries,
+                                  playbackContextContinuation, contextWindowCursor, contextWindowBaseIndex, duration] in
+            let settings = PlatformSettings.shared
+            if settings.getString(key: "last_playback_context", default: "") != (playbackContext ?? "") {
+                settings.putString(key: "last_playback_context", value: playbackContext ?? "")
+            }
+            LastPlayed.save(
+                tracks: queue, index: playingIndex, position: position, repeatMode: repeatMode,
+                shuffleEnabled: shuffleEnabled, volume: volume,
+                contextID: playbackContextID, contextTitle: playbackContext,
+                contextEntries: playbackContextEntries, orderedContextEntries: contextWindowEntries,
+                contextContinuation: playbackContextContinuation, contextCursor: contextWindowCursor,
+                contextBaseIndex: contextWindowBaseIndex, duration: duration
+            )
         }
-        LastPlayed.save(
-            tracks: tracks,
-            index: playingIndex,
-            position: position,
-            repeatMode: repeatMode,
-            shuffleEnabled: shuffleEnabled,
-            volume: volume,
-            contextID: playbackContextID, contextTitle: playbackContext,
-            contextEntries: playbackContextEntries,
-            orderedContextEntries: contextWindowEntries,
-            contextContinuation: playbackContextContinuation,
-            contextCursor: contextWindowCursor,
-            contextBaseIndex: contextWindowBaseIndex
-        )
     }
 
     /// Remember where the track at `playingIndex` was left, so the resume can
@@ -616,8 +648,11 @@ extension PlaybackController {
         return body()
     }
 
-    func noteLocalIntent() {
+    func noteLocalIntent(_ action: StaticString = #function) {
+        pendingPlayOrder?.cancel()
+        pendingPlayOrder = nil
         guard intentSuppression == 0 else { return }
+        LoadingMonitor.shared.noteAction(action)
         onLocalIntent?()
     }
 
