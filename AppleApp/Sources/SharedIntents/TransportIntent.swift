@@ -32,3 +32,27 @@ struct WidgetTransportIntent: AudioPlaybackIntent {
         return .result()
     }
 }
+
+/// Control Center / Lock Screen play-pause toggle. `value` is the requested
+/// playing state; it maps onto the idempotent "play" / "pause" commands so a
+/// stale control can never invert the real state.
+struct PlayPauseToggleIntent: SetValueIntent, AudioPlaybackIntent {
+    static var title: LocalizedStringResource = "Play or Pause BitChord"
+    static var isDiscoverable = false
+
+    @Parameter(title: "Playing")
+    var value: Bool
+
+    init() { value = false }
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        let command = value ? "play" : "pause"
+        #if WIDGET_EXTENSION
+        BitChordAppGroup.defaults?.set(command, forKey: "widget.command")
+        #else
+        await AppServices.shared.runTransport(command)
+        #endif
+        return .result()
+    }
+}

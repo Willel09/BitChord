@@ -1014,6 +1014,11 @@ final class WidgetStatePublisher {
     private var lastPublishedKey: String?
     private var committedRevision = 0   // bumped on every state change
     private var reloadedRevision = 0
+    private var lastTintKey: Int?
+    private var lastTint: Int?
+    /// Position/duration/up-next for the widget's progress line and "Up next"
+    /// row, read at publish time (set by PlaybackController).
+    var progressSource: (() -> (position: Double, duration: Double, upNext: QueueEntry?))?
 
     func publish(entry: QueueEntry?, isPlaying: Bool, canNext: Bool, canPrevious: Bool) {
         guard let entry else { return }
@@ -1028,22 +1033,41 @@ final class WidgetStatePublisher {
         let artwork = entry.artworkData
         let isExplicit = entry.isExplicit ?? false
         let artworkURL = Self.artworkFileURL()
-        let key = "\(entry.id)|\(title)|\(artist)|\(isPlaying)|\(canNext)|\(canPrevious)|\(Self.digest(artwork))"
+        let progress = progressSource?()
+        let upNext = progress?.upNext
+        let entryDuration = entry.durationSeconds
+        let duration = entryDuration > 0 ? entryDuration : (progress?.duration ?? 0)
+        let rawPosition = progress?.position ?? 0
+        let position = duration > 0 && rawPosition.isFinite ? min(max(rawPosition, 0), duration) : 0
+        let artworkDigest = Self.digest(artwork)
+        let cachedTint: Int?? = lastTintKey == artworkDigest ? .some(lastTint) : .none
+        let key = "\(entry.id)|\(title)|\(artist)|\(isPlaying)|\(canNext)|\(canPrevious)|\(artworkDigest)|\(upNext?.id ?? "")"
         if key != lastPublishedKey { lastPublishedKey = key; committedRevision += 1 }
         let revision = committedRevision
         writeQueue.async { [weak self] in
             guard let defaults = UserDefaults(suiteName: group) else { return }
-            defaults.set(title, forKey: "widget.title")
-            defaults.set(artist, forKey: "widget.artist")
-            defaults.set(isPlaying, forKey: "widget.playing")
-            defaults.set(canNext, forKey: "widget.canNext")
-            defaults.set(canPrevious, forKey: "widget.canPrevious")
-            defaults.set(isExplicit, forKey: "widget.explicit")
+            defaults.set(title, forKey: WidgetKeys.title)
+            defaults.set(artist, forKey: WidgetKeys.artist)
+            defaults.set(isPlaying, forKey: WidgetKeys.playing)
+            defaults.set(canNext, forKey: WidgetKeys.canNext)
+            defaults.set(canPrevious, forKey: WidgetKeys.canPrevious)
+            defaults.set(isExplicit, forKey: WidgetKeys.explicit)
+            defaults.set(position, forKey: WidgetKeys.position)
+            defaults.set(Date().timeIntervalSince1970, forKey: WidgetKeys.positionAt)
+            defaults.set(duration, forKey: WidgetKeys.duration)
+            defaults.set(upNext?.title, forKey: WidgetKeys.upNextTitle)
+            defaults.set(upNext?.artist, forKey: WidgetKeys.upNextArtist)
+            var tint: Int?
             if let artwork, let url = artworkURL, let jpeg = Self.downsampledJPEG(artwork, maxEdge: 600) {
                 try? jpeg.write(to: url, options: .atomic)
-                defaults.set(url.path, forKey: "widget.artworkPath")
+                defaults.set(url.path, forKey: WidgetKeys.artworkPath)
+                tint = cachedTint ?? WidgetArtworkTint.rgb(fromImageData: jpeg)
             } else {
-                defaults.removeObject(forKey: "widget.artworkPath")
+                defaults.removeObject(forKey: WidgetKeys.artworkPath)
+            }
+            defaults.set(tint, forKey: WidgetKeys.tintRGB)
+            if cachedTint == nil {
+                DispatchQueue.main.async { MainActor.assumeIsolated { self?.lastTintKey = artworkDigest; self?.lastTint = tint } }
             }
             // DispatchQueue.main is FIFO, so hops keep the write order.
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.scheduleReload(revision: revision) } }
@@ -1063,6 +1087,9 @@ final class WidgetStatePublisher {
             self.lastReloadAt = Date()
             self.pendingReload = nil
             WidgetCenter.shared.reloadTimelines(ofKind: "BitChordMediaWidget")
+            #if os(iOS)
+            ControlCenter.shared.reloadControls(ofKind: "BitChordPlayPauseControl")
+            #endif
         }
         pendingReload = work
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
