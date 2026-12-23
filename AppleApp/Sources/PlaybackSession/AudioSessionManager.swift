@@ -49,8 +49,25 @@ enum AudioSessionManager {
     /// `prominence failed: internalFailure`).
     static let mixWithOtherAudioDefault = false
     static var mixWithOtherAudio: Bool {
-        PlatformSettings.shared.getBoolean(key: "mix_with_other_audio", default: mixWithOtherAudioDefault)
+        migrateMixingPreferenceOnce()
+        return PlatformSettings.shared.getBoolean(key: "mix_with_other_audio", default: mixWithOtherAudioDefault)
     }
+
+    /// Earlier builds defaulted to mixing, and the debug resume check could
+    /// save `true`, so many installs carry `mix_with_other_audio = true`. A
+    /// mixable session is never the system Now Playing app: no Lock Screen or
+    /// Control Center card, and AirPods ear detection / stem presses don't
+    /// reach the app. Reset it once to the new default; the toggle still works
+    /// afterwards.
+    private static let migrateMixingPreferenceOnce: () -> Void = {
+        let settings = PlatformSettings.shared
+        let flag = "mix_with_other_audio_reset_v2"
+        return {
+            guard !settings.getBoolean(key: flag, default: false) else { return }
+            settings.putBoolean(key: "mix_with_other_audio", value: mixWithOtherAudioDefault)
+            settings.putBoolean(key: flag, value: true)
+        }
+    }()
 
     private static func record(_ event: String) {
         #if os(iOS)
