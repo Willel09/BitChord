@@ -53,6 +53,9 @@ extension SettingsView {
                 isOn: $fullBleed
             )
         }
+        rows.row("Cover Art Motion", "motion", "animation", "cover art", "artwork", "swipe", "spring", "backdrop") {
+            CoverArtMotionToggle()
+        }
         rows.row("Legacy Mesh Gradient", "mesh", "gradient", "backdrop", "wash", "background") {
             SettingsToggleLine(
                 glyph: .mesh,
@@ -240,4 +243,20 @@ extension SettingsView {
     }
 
     // MARK: - Local music
+}
+
+/// Settings ▸ Appearance ▸ Cover Art Motion: the player's art spring, slide
+/// and moving backdrop. Stored straight in PlatformSettings' defaults so the
+/// player, which observes the same key, follows it live.
+private struct CoverArtMotionToggle: View {
+    @AppStorage(PlayerArtMotion.enabledKey) private var enabled = true
+
+    var body: some View {
+        SettingsToggleLine(
+            glyph: .canvas,
+            title: "Cover Art Motion",
+            subtitle: "Springs, slides and a moving backdrop in the player",
+            isOn: $enabled
+        )
+    }
 }

@@ -48,7 +48,6 @@ struct SleeveArt: View {
     var isPlaying: Bool
     var canvasActive = true
     var side: CGFloat
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// The square header shows the square motion cover when the provider
     /// supplied one; otherwise it falls back to the fullscreen canvas.
@@ -74,29 +73,39 @@ struct SleeveArt: View {
         }
         .frame(width: side, height: side)
         .clipShape(.rect(cornerRadius: PlayerArtStyle.radius(for: side), style: .continuous))
-        // The shadow settles with the sleeve: deep and lifted while playing,
-        // closer and softer once it has shrunk back on pause.
-        .shadow(
-            color: .black.opacity(side < 120 ? 0.3 : (isPlaying ? 0.5 : 0.32)),
-            radius: side < 120 ? 6 : (isPlaying ? 24 : 12),
-            y: side < 120 ? 3 : (isPlaying ? 12 : 6)
-        )
-        // Ambient drift only on the big still sleeve: never under a motion
-        // canvas or a music video, never in the small lyrics/queue header.
-        .ambientArtBreathing(isPlaying && canvasActive && effectiveCanvasURL == nil && side >= 120)
-        .scaleEffect(isPlaying ? 1 : PlayerArtMotion.pausedScale)
-        .animation(
-            PlayerArtMotion.reduced(reduceMotion) ? nil : PlayerArtMotion.pauseSpring,
-            value: isPlaying
-        )
+        .modifier(SleeveMotion(isPlaying: isPlaying, large: side >= 120))
         .frame(width: side, height: side)
     }
 }
 
-/// The player's artwork card: 8pt corners on the big sleeve, the row radius
-/// on the small header thumbnails.
+/// Apple Music's card on play/pause: full size with a big soft shadow while
+/// playing; shrunk with a tighter shadow when paused. One interruptible
+/// spring. Small header thumbnails keep a fixed small shadow and no shrink.
+/// Reduce Motion / Cover Art Motion off: no scale, the shadow just fades.
+struct SleeveMotion: ViewModifier {
+    var isPlaying: Bool
+    var large: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage(PlayerArtMotion.enabledKey) private var motionOn = true
+
+    func body(content: Content) -> some View {
+        let reduced = PlayerArtMotion.reduced(reduceMotion, enabled: motionOn)
+        let shadow = isPlaying ? PlayerArtMotion.playingShadow : PlayerArtMotion.pausedShadow
+        content
+            .shadow(
+                color: .black.opacity(large ? shadow.opacity : 0.3),
+                radius: large ? shadow.radius : 6,
+                y: large ? shadow.y : 3
+            )
+            .scaleEffect(large && !isPlaying && !reduced ? PlayerArtMotion.sleevePausedScale : 1)
+            .animation(reduced ? PlayerArtMotion.reducedFade : PlayerArtMotion.pauseSpring, value: isPlaying)
+    }
+}
+
+/// The player's artwork card: Apple Music's continuous corners on the big
+/// card, the row radius on the small header thumbnails.
 enum PlayerArtStyle {
-    static let radius: CGFloat = 8
+    static let radius: CGFloat = PlayerArtMotion.cardRadius
     static func radius(for side: CGFloat) -> CGFloat {
         side < 120 ? DS.Metrics.artRadius : radius
     }
@@ -163,6 +172,11 @@ struct HeroArtwork: View {
                 )
                 .frame(width: geo.size.width, height: geo.size.height)
                 .allowsHitTesting(false)
+                // Paused edge darkening, inside the dissolve mask so the
+                // fade into the backdrop stays seamless.
+                Color.black
+                    .opacity(isPlaying ? 0 : PlayerArtMotion.heroPausedDim)
+                    .allowsHitTesting(false)
             }
             .compositingGroup()
             .mask {
@@ -190,6 +204,12 @@ struct HeroArtwork: View {
                     .allowsHitTesting(false)
                 }
             }
+            // Apple Music's "shrink to sleeve": the banner pulls in from the
+            // edges with its corners rounding, the backdrop showing round it.
+            .artPauseShrink(
+                isPlaying, scale: PlayerArtMotion.heroPausedScale,
+                restRadius: 0, pausedRadius: PlayerArtMotion.heroPausedRadius
+            )
         }
         .aspectRatio(1, contentMode: .fit)
     }

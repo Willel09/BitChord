@@ -195,6 +195,7 @@ extension NowPlayingView {
                     .frame(width: skipFrame, height: skipFrame)
                     .contentShape(Rectangle())
                     .playerGlyph()
+                    .macHoverHighlight()
             }
             .buttonStyle(DSPressScale(scale: 0.9))
             .disabled(!controller.canPlayPrevious)
@@ -211,6 +212,14 @@ extension NowPlayingView {
                     Circle()
                         .fill(Color.white)
                         .shadow(color: .black.opacity(0.3), radius: 8, y: 3)
+                        // A soft glow in the cover's accent colour.
+                        .background {
+                            Circle()
+                                .fill(PlayerAccent.shared.glow.opacity(controller.isPlaying ? 0.55 : 0.3))
+                                .blur(radius: 14)
+                                .scaleEffect(1.15)
+                                .allowsHitTesting(false)
+                        }
                     if controller.isBuffering {
                         ProgressView()
                             .controlSize(.regular)
@@ -243,6 +252,7 @@ extension NowPlayingView {
                     .frame(width: skipFrame, height: skipFrame)
                     .contentShape(Rectangle())
                     .playerGlyph()
+                    .macHoverHighlight()
             }
             .buttonStyle(DSPressScale(scale: 0.9))
             .disabled(!controller.canPlayNext)

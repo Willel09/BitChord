@@ -31,6 +31,8 @@ extension NowPlayingView {
                         side: PlayerLayout.sleeveCollapsedSide
                     )
                 }
+                // The big card morphs into this header (and back).
+                .playerArtMatch(playerArtNamespace)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Back to player")
@@ -103,8 +105,20 @@ extension NowPlayingView {
     var currentLyricStrip: some View {
         // Settings › Lyrics on Player. Hidden, nothing holds its place, so the
         // controls close up under the credits.
+        // The Mac never shows a dead "Lyrics off" line: a track without
+        // lyrics just closes the gap.
+        #if os(macOS)
+        if showsLyricLine && macHasLyrics { lyricStripButton }
+        #else
         if showsLyricLine { lyricStripButton }
+        #endif
     }
+
+    #if os(macOS)
+    var macHasLyrics: Bool {
+        controller.lyricsLoading || !controller.displayedLyrics.isEmpty
+    }
+    #endif
 
     private var lyricStripButton: some View {
         // Its own view: the strip's label and direction follow the line at

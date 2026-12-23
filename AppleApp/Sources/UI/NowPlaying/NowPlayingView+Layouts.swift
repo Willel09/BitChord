@@ -50,12 +50,8 @@ extension NowPlayingView {
                 let topBar = showsPlayerTopBar(size: geo.size)
                 let heroMain = topBar && heroShowing(size: geo.size)
                 ZStack {
-                    MeshBackdrop(
-                        seed: controller.current?.id.hashValue ?? 0,
-                        artwork: controller.current?.artworkData,
-                        style: .player
-                    )
-                    .ignoresSafeArea()
+                    PlayerBackdrop(entry: controller.current, isPlaying: controller.isPlaying)
+                        .ignoresSafeArea()
                     if !isIPad && pane == .main && !PlayerLayout.takesLandscapeShape(width: geo.size.width, height: geo.size.height) && fullBleedOn && !videoShowing {
                         ArtworkContinuation(entry: controller.current, seam: geo.size.width)
                             .ignoresSafeArea(edges: .bottom)
@@ -85,9 +81,14 @@ extension NowPlayingView {
                                     .transition(.opacity)
                             }
                         } else {
-                            FullArtworkBlurBackdrop(entry: controller.current)
-                                .ignoresSafeArea()
-                                .transition(.opacity)
+                            // The fluid backdrop already carries the cover's
+                            // colours; the static blurred cover stays for a
+                            // music video (contrast) and the legacy wash.
+                            if !fluidBackdropOn || videoShowing {
+                                FullArtworkBlurBackdrop(entry: controller.current)
+                                    .ignoresSafeArea()
+                                    .transition(.opacity)
+                            }
                             // The queue is a dark list, as in the streaming
                             // apps; the cover only tints it faintly.
                             if pane == .queue && topBar {
@@ -402,8 +403,8 @@ extension NowPlayingView {
     private func wideTwoColumnPlayer(size: CGSize, gutter: CGFloat) -> some View {
 #if os(macOS)
         let maximumWidth = PlayerLayout.macLandscapeMaxWidth
-        let artworkMaximum: CGFloat = 460
-        let artworkHeightFraction: CGFloat = 0.46
+        let artworkMaximum: CGFloat = 540
+        let artworkHeightFraction: CGFloat = 0.52
         let leftColumnMaximum: CGFloat = 480
 #else
         let maximumWidth = PlayerLayout.ipadLandscapeMaxWidth
@@ -411,6 +412,9 @@ extension NowPlayingView {
         let artworkHeightFraction: CGFloat = 0.58
         let leftColumnMaximum: CGFloat = 600
 #endif
+        // What the right column shows: the open pane, or on a wide Mac
+        // window lyrics (queue when the track has none) even in the main pane.
+        let column = wideColumnPane(width: size.width)
         return HStack(spacing: 36) {
             // Left column: Large Album Artwork + Full Transport Deck
             VStack(spacing: 16) {
@@ -429,7 +433,7 @@ extension NowPlayingView {
                     // The line being sung, as the phone shows it, while the
                     // lyrics column is closed. With the column open it would
                     // print the same line twice, side by side.
-                    if pane != .lyrics {
+                    if column != .lyrics {
                         currentLyricStrip
                             .padding(.horizontal, 12)
                     }
@@ -465,14 +469,14 @@ extension NowPlayingView {
             .frame(maxWidth: leftColumnMaximum)
             // No leading inset when the player stands alone: it centers in
             // the full width rather than sitting gutter-shifted.
-            .padding(.leading, pane == .main ? 0 : gutter)
+            .padding(.leading, column == nil ? 0 : gutter)
 
             // Right column: Lyrics or Queue — and nothing in the main pane.
             // With neither panel selected the player takes the full width,
             // centered; an empty panel column would just leave dead space.
-            if pane != .main {
+            if let column {
                 Group {
-                    if pane == .queue {
+                    if column == .queue {
                         UpNextPane(
                             onOpenLyrics: { pane = .lyrics }
                         )
@@ -507,7 +511,7 @@ extension NowPlayingView {
         .frame(maxWidth: maximumWidth)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .overlay(alignment: .topTrailing) {
-            if pane == .lyrics {
+            if column == .lyrics {
                 lyricsToolsButton
                     .padding(.trailing, gutter)
                     .padding(.top, 18)
@@ -519,6 +523,20 @@ extension NowPlayingView {
                 .padding(.bottom, 12)
         }
         .animation(.easeInOut(duration: 0.2), value: pane)
+        .animation(.easeInOut(duration: 0.25), value: column)
+    }
+
+    /// The wide two-column player's right column. An open pane always shows;
+    /// on a wide Mac window the column is never left empty: synced lyrics
+    /// when the track has them (or they are loading), Up Next otherwise.
+    func wideColumnPane(width: CGFloat) -> PlayerPane? {
+        if pane != .main { return pane }
+        #if os(macOS)
+        guard width >= PlayerArtMotion.macAutoColumnMinWidth, controller.current != nil else { return nil }
+        return macHasLyrics ? .lyrics : .queue
+        #else
+        return nil
+        #endif
     }
 
     private var landscapePaneSwitcher: some View {
