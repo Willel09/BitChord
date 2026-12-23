@@ -258,7 +258,8 @@ struct HomeView: View {
                             topPicks: TopPicksStore.shared.picks,
                             topPicksLoading: TopPicksStore.shared.isLoading,
                             listenerName: listenerName,
-                            recap: feed.recap
+                            recap: feed.recap,
+                            excludedRecentIDs: HomePinnedGrid.shownRecentIDs(recents: recentCards)
                         )
                         // Re-arm at each new page boundary, including after a refresh.
                         if let token = feed.continuation, !token.isEmpty, feed.paginationError == nil {

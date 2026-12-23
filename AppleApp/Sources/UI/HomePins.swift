@@ -257,7 +257,10 @@ struct HomePinnedGrid: View {
     var recents: [ShelfCard] = []
     @State private var width: CGFloat = 0
 
-    private var shortcuts: [HomeShortcut] {
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    /// The shortcuts for the current pins and the given recents.
+    private static func shortcuts(recents: [ShelfCard]) -> [HomeShortcut] {
         var out: [HomeShortcut] = HomePins.shared.pins.map {
             HomeShortcut(id: $0.id, source: .pin($0), title: $0.title,
                          artworkUrl: $0.artworkUrl, isArtist: $0.kind == .artist, isPinned: true)
@@ -274,6 +277,17 @@ struct HomePinnedGrid: View {
         }
         return Array(out.prefix(HomePins.maxPins))
     }
+
+    /// Ids of the recents the grid draws, so the Recents shelf below can skip
+    /// them and nothing appears twice.
+    static func shownRecentIDs(recents: [ShelfCard]) -> Set<String> {
+        Set(shortcuts(recents: recents).compactMap { item -> String? in
+            if case .recent = item.source { return item.id }
+            return nil
+        })
+    }
+
+    private var shortcuts: [HomeShortcut] { Self.shortcuts(recents: recents) }
 
     var body: some View {
         let items = shortcuts
@@ -294,7 +308,9 @@ struct HomePinnedGrid: View {
     }
 
     private var columns: [GridItem] {
-        let count = width >= 720 ? 4 : 2
+        // Accessibility text sizes get one full-width column: two would
+        // squeeze titles to a word per line.
+        let count = typeSize.isAccessibilitySize ? 1 : (width >= 720 ? 4 : 2)
         return Array(repeating: GridItem(.flexible(), spacing: 8), count: count)
     }
 }
@@ -307,7 +323,7 @@ private struct HomeShortcutTile: View {
     @State private var dropTargeted = false
     #endif
 
-    private let art: CGFloat = 56
+    @ScaledMetric(relativeTo: .subheadline) private var art: CGFloat = 56
     private var radius: CGFloat { DS.Metrics.artRadius + 2 }
 
     private var isCurrent: Bool {
@@ -373,9 +389,10 @@ private struct HomeShortcutTile: View {
             Text(item.title)
                 .scaledFont(size: 13, weight: .bold, relativeTo: .subheadline)
                 .foregroundStyle(isCurrent ? DS.Palette.accent : DS.Palette.textPrimary)
-                .lineLimit(2)
+                .lineLimit(3)
                 .multilineTextAlignment(.leading)
                 .padding(.horizontal, 10)
+                .padding(.vertical, 4)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if item.isPinned {
                 Image(systemName: "pin.fill")
