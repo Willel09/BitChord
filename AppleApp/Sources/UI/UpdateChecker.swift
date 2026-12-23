@@ -253,7 +253,8 @@ struct ReleaseInstallationView: View {
                 }
                 #endif
                 if let download = release.download, let url = download.url {
-                    Link(destination: url) { Text(download.name.lowercased().hasSuffix(".ipa") ? "Download iOS IPA" : "Download Mac DMG") }
+                    Link(destination: url) { Text(download.name.lowercased().hasSuffix(".ipa") ? "Download iOS IPA"
+                        : download.name.lowercased().hasSuffix(".zip") ? "Download Mac app (zip)" : "Download Mac DMG") }
                     Text(download.name).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
                 } else {
                     Text("No unambiguous installer for this platform is attached. Check the release page.").font(.footnote)
@@ -290,21 +291,9 @@ enum IOSUpdateLink {
 
 struct IOSSourceInstaller: View {
     let ipa: URL?
-    private static let source = "https://bagumamartin.github.io/BitChord/source.json"
     @AppStorage("bitchord.signer") private var signer = "ESign Reborn"
-    @State private var copied = false
     @Environment(\.openURL) private var openURL
     @State private var failed = false
-
-    private var prefix: String? {
-        switch signer {
-        case "ESign": "esign://addsource?url="
-        case "AltStore Classic": "altstore://source?url="
-        case "SideStore": "sidestore://source?url="
-        case "Feather": "feather://source/"
-        default: nil
-        }
-    }
 
     var body: some View {
         Picker("Signing app", selection: $signer) {
@@ -321,30 +310,15 @@ struct IOSSourceInstaller: View {
             Text("Confirm the GitHub download, then sign and install with the same team and bundle ID. Keep your existing app installed.")
                 .font(.footnote)
         }
-        DisclosureGroup("Subscribe for updates") {
-            Text("Already subscribed? Refresh your sources and install BitChord over this copy with the same signing team and bundle ID. Deleting the app removes local data.")
-                .font(.footnote)
-            if let prefix, let url = URL(string: prefix + Self.source) {
-                Button("Add source to " + signer) {
-                    openURL(url) { accepted in failed = !accepted }
-                }
-                .buttonStyle(.borderedProminent)
-            }
-
-            Button(copied ? "Source URL copied" : "Copy source URL") {
-                UIPasteboard.general.string = Self.source
-                copied = true
-            }
-            .buttonStyle(.bordered)
-            if signer == "ESign Reborn" {
-                Text("In Reborn, open AppStore and paste the URL when adding a source. You only need to add it once.")
-                    .font(.footnote).foregroundStyle(.secondary)
-            }
-        }
+        // This fork publishes no signer-app source feed (the old one was the
+        // upstream project's, whose builds would replace this copy). The
+        // Mac's BitChord iPhone Setup installs and updates over USB instead.
+        Text("No signer source is published for this build. Install updates with BitChord iPhone Setup on a Mac, or open the IPA above.")
+            .font(.footnote)
         if failed {
-            Text("Couldn’t open the signer. Add the source manually or download the IPA below.").font(.footnote)
+            Text("Couldn’t open the signer. Download the IPA below instead.").font(.footnote)
         }
-        Link("Installation guide", destination: URL(string: "https://bagumamartin.github.io/BitChord/")!)
+        Link("All releases", destination: URL(string: "https://github.com/Willel09/BitChord/releases")!)
     }
 }
 #endif

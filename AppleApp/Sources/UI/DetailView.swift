@@ -52,7 +52,8 @@ struct DetailView: View {
     @State private var subscribing = false
     @State private var renameTitle = ""
     @State private var renamePresented = false
-    @State private var privacy = "PRIVATE"
+    /// Set after a privacy change this session; otherwise read from the page.
+    @State private var privacyOverride: String?
     @State private var privacyPresented = false
     @State private var canvasURL: URL?
     @State private var canvasFallbackURL: URL?
@@ -903,7 +904,7 @@ struct DetailView: View {
                     renamePresented = true
                 }
                 PlaylistCoverMenuItems(playlistId: browseId, title: page.title)
-                Button("Privacy: \(privacy.capitalized)") {
+                Button("Privacy: \(currentPrivacy(page).capitalized)") {
                     privacyPresented = true
                 }
                 Button("Remove Duplicates") {
@@ -1894,9 +1895,23 @@ struct DetailView: View {
         }
     }
 
+    /// An owned playlist's subtitle names its privacy ("Private", "Unlisted",
+    /// "Public"); the menu used to claim Private for every playlist.
+    private func currentPrivacy(_ page: DetailPageModel) -> String {
+        if let privacyOverride { return privacyOverride }
+        let words = page.subtitle
+            .split(whereSeparator: { $0 == "•" || $0 == "·" })
+            .map { $0.trimmingCharacters(in: .whitespaces).uppercased() }
+        return words.first { ["PRIVATE", "UNLISTED", "PUBLIC"].contains($0) } ?? "PRIVATE"
+    }
+
     private func setPrivacy(_ value: String) async {
-        privacy = value
-        _ = await LibraryActions.setPlaylistPrivacy(playlistId: browseId, privacy: value)
+        let previous = privacyOverride
+        privacyOverride = value
+        if let failure = await LibraryActions.setPlaylistPrivacy(playlistId: browseId, privacy: value) {
+            privacyOverride = previous
+            toast.show("Couldn't change privacy — \(failure)", kind: .failure)
+        }
     }
 
     private func removeDuplicates(_ page: DetailPageModel) async {

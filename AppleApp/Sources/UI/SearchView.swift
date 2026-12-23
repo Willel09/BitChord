@@ -331,6 +331,8 @@ struct SearchView: View {
     /// True while a continuation page is in flight, so the end-of-list sentinel
     /// doesn't fire a second request for the same token.
     @State private var loadingMore = false
+    /// The last next-page request failed; the end row offers a retry.
+    @State private var loadMoreFailed = false
     /// Which catalogue the field answers: YouTube Music, or the addons the
     /// listener enabled. Upstream's YouTube / Addons switcher.
     @State private var searchSource: SearchSource = .youtube
@@ -601,6 +603,7 @@ struct SearchView: View {
         suggestions = []
         typeaheadHits = []
         searchContinuationToken = nil
+        loadMoreFailed = false
         loadingMore = false
         // Nothing on screen is for any term now, which is what stops the
         // old results reappearing under a field that has been emptied.
@@ -923,7 +926,15 @@ struct SearchView: View {
                         Section {
                             HStack {
                                 Spacer()
-                                if loadingMore { ProgressView().controlSize(.small) }
+                                if loadingMore {
+                                    ProgressView().controlSize(.small)
+                                } else if loadMoreFailed {
+                                    // The sentinel does not appear again while it
+                                    // stays on screen, so a failed page needs a
+                                    // button rather than a silent stop.
+                                    Button("More results couldn't load. Try again") { loadMore() }
+                                        .font(.callout)
+                                }
                                 Spacer()
                             }
                             .listRowInsets(EdgeInsets(top: 12, leading: 0, bottom: 12, trailing: 0))
@@ -1989,6 +2000,7 @@ struct SearchView: View {
         suggestions = []
         typeaheadHits = []
         searchContinuationToken = nil
+        loadMoreFailed = false
         loadingMore = false
         // A new list identity per request, so the results open at the top rather
         // than at the previous set's offset.
@@ -2015,6 +2027,7 @@ struct SearchView: View {
                 searchError = "Couldn't reach the music service. Check your connection and try again."
                 hits = []
                 searchContinuationToken = nil
+                loadMoreFailed = false
             }
             searching = false
             searchTask = nil
@@ -2035,6 +2048,7 @@ struct SearchView: View {
         suggestions = []
         typeaheadHits = []
         searchContinuationToken = nil
+        loadMoreFailed = false
         loadingMore = false
         requestToken &+= 1
         searchedTerm = term
@@ -2063,6 +2077,7 @@ struct SearchView: View {
     private func loadMore() {
         guard let token = searchContinuationToken, !loadingMore, !searching else { return }
         loadingMore = true
+        loadMoreFailed = false
         let term = searchedTerm
         let wanted = scope
         Task { @MainActor in
@@ -2081,8 +2096,8 @@ struct SearchView: View {
                 // sentinel re-fires on every appear, fetching forever.
                 searchContinuationToken = (page.continuation == token || newRows.isEmpty) ? nil : page.continuation
             } catch {
-                // A failed page is silent: the rows already on screen stay, and
-                // the sentinel can try again on the next pass.
+                // The rows already on screen stay; the end row offers a retry.
+                if searchedTerm == term, scope == wanted { loadMoreFailed = true }
             }
         }
     }

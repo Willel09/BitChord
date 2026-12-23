@@ -32,7 +32,7 @@ enum UpdateChannel: String, CaseIterable, Identifiable {
     /// Sparkle checks one feed at a time. The updater delegate hands it this
     /// URL on the nightly track and nothing on stable, where the feed baked
     /// into the app applies. Both feeds are signed with the same EdDSA key.
-    static let nightlyFeedURL = "https://raw.githubusercontent.com/bagumamartin/BitChord/main/appcast-nightly.xml"
+    static let nightlyFeedURL = "https://github.com/Willel09/BitChord/releases/download/nightly/appcast.xml"
 
     var label: String {
         switch self {

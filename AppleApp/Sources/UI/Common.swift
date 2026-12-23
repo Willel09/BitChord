@@ -405,10 +405,31 @@ enum SharedArtwork {
     /// `String?.artworkAt(px)` from the shared module's model helpers.
     static func sized(_ url: String, _ px: Int) -> String? {
         if LocalArtwork.isReference(url) { return LocalArtwork.sizedReference(url, pixels: px) }
+        let step = bucket(px)
         guard let match = url.range(of: #"w\d+-h\d+"#, options: .regularExpression) else {
-            return url
+            return smallYouTubeThumbnail(url, px: step) ?? url
         }
-        return url.replacingCharacters(in: match, with: "w\(px)-h\(px)")
+        return url.replacingCharacters(in: match, with: "w\(step)-h\(step)")
+    }
+
+    /// Requests snap to a few sizes (and never above 1600 px): near-identical
+    /// sizes were separate downloads and separate cache entries, and a full
+    /// screen cover asked for ~2200 px nobody can tell from 1600.
+    static func bucket(_ px: Int) -> Int {
+        let steps = [128, 256, 384, 544, 720, 960, 1200, 1600]
+        return steps.first { $0 >= px } ?? steps[steps.count - 1]
+    }
+
+    /// YouTube video thumbnails carry no size in the URL; the parser keeps the
+    /// largest (1280×720). A row or card does not need it: the 320×180
+    /// rendition has the same 16:9 framing and always exists.
+    private static func smallYouTubeThumbnail(_ url: String, px: Int) -> String? {
+        guard px <= 384, let parts = URLComponents(string: url),
+              let host = parts.host, host == "i.ytimg.com" || host.hasSuffix(".ytimg.com"),
+              parts.query == nil else { return nil }
+        let name = (parts.path as NSString).lastPathComponent
+        guard ["maxresdefault.jpg", "sddefault.jpg", "hq720.jpg"].contains(name) else { return nil }
+        return url.replacingOccurrences(of: name, with: "mqdefault.jpg")
     }
 }
 

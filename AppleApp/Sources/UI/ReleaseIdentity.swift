@@ -90,9 +90,11 @@ struct AppReleaseUpdate: Identifiable {
 
     /// Ambiguous legacy packages are deliberately left for the release page.
     static func legacyAsset(platform: String, assets: [ReleaseAsset], version: String? = nil) -> ReleaseAsset? {
-        let suffix = platform == "ios" ? ".ipa" : ".dmg"
+        // Mac releases ship BitChord-X-mac-arm64.zip (Sparkle); older ones a DMG.
+        let suffixes = platform == "ios" ? [".ipa"] : [".dmg", "-mac-arm64.zip"]
         let matches = assets.filter { asset in
             let name = asset.name.lowercased()
+            guard let suffix = suffixes.first(where: { name.hasSuffix($0) }), !name.contains("setup") else { return false }
             if let version {
                 let prefix = "bitchord-" + version.lowercased()
                 guard name == prefix + suffix || name.hasPrefix(prefix + "-") else { return false }

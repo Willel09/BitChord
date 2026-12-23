@@ -76,9 +76,28 @@ actor StreamFileCache {
         if let known = verifiedFiles[path], known.bytes == manifest.bytes,
            known.modified == modified, known.hash == manifest.sha256 { return true }
         guard hashFile(path) == manifest.sha256 else { verifiedFiles[path] = nil; return false }
-        if verifiedFiles.count >= 256 { verifiedFiles.removeAll(keepingCapacity: true) }
-        verifiedFiles[path] = (manifest.bytes, modified, manifest.sha256)
+        rememberVerified(path, bytes: manifest.bytes, modified: modified, hash: manifest.sha256)
         return true
+    }
+
+    /// Hashing a lossless file costs tens of MB of reads; remember the result
+    /// per (size, modification date). One old entry goes when full, rather
+    /// than forgetting every file at once.
+    private func rememberVerified(_ path: String, bytes: Int64, modified: Date, hash: String) {
+        if verifiedFiles[path] == nil, verifiedFiles.count >= 256 { verifiedFiles.remove(at: verifiedFiles.startIndex) }
+        verifiedFiles[path] = (bytes, modified, hash)
+    }
+
+    /// The file's SHA-256, from the verified-file memory when the file is
+    /// unchanged since it was hashed.
+    private func knownHash(_ path: String) -> String? {
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: path),
+              let bytes = (attributes[.size] as? NSNumber)?.int64Value,
+              let modified = attributes[.modificationDate] as? Date else { return hashFile(path) }
+        if let known = verifiedFiles[path], known.bytes == bytes, known.modified == modified { return known.hash }
+        guard let hash = hashFile(path) else { return nil }
+        rememberVerified(path, bytes: bytes, modified: modified, hash: hash)
+        return hash
     }
 
     /// Network ceilings limit fetched bytes, not files already on disk. Keep the
@@ -163,11 +182,11 @@ actor StreamFileCache {
     func measuredLoudness(at path: String) -> LoudnessMeasurement? {
         let url = URL(fileURLWithPath: path).appendingPathExtension("loudness.json")
         guard let data = try? Data(contentsOf: url), let entry = try? JSONDecoder().decode(LoudnessCache.self, from: data),
-              entry.measurementVersion == "ebur128-0.1.10-stereo", entry.sourceSHA256 == hashFile(path) else { return nil }
+              entry.measurementVersion == "ebur128-0.1.10-stereo", entry.sourceSHA256 == knownHash(path) else { return nil }
         return LoudnessMeasurement(trackLufs: entry.trackLufs, albumLufs: nil, truePeakDbtp: entry.truePeakDbtp)
     }
     func storeMeasurement(_ measurement: LoudnessMeasurement, at path: String) {
-        guard let hash = hashFile(path) else { return }
+        guard let hash = knownHash(path) else { return }
         let entry = LoudnessCache(sourceSHA256: hash, measurementVersion: "ebur128-0.1.10-stereo", trackLufs: measurement.trackLufs, truePeakDbtp: measurement.truePeakDbtp)
         guard let data = try? JSONEncoder().encode(entry) else { return }
         try? data.write(to: URL(fileURLWithPath: path).appendingPathExtension("loudness.json"), options: .atomic)
@@ -222,8 +241,13 @@ actor StreamFileCache {
             // Leave `path` in place: the decoder may still be reading that file.
         }
         DiskCache.allowLockedPlayback(dest)
-        guard let bytes = (try? fm.attributesOfItem(atPath: dest.path)[.size]) as? NSNumber,
+        guard let attributes = try? fm.attributesOfItem(atPath: dest.path),
+              let bytes = attributes[.size] as? NSNumber,
               let hash = hashFile(dest.path), bytes.int64Value > 0 else { return }
+        // The next path() lookup would otherwise hash the whole file again.
+        if let modified = attributes[.modificationDate] as? Date {
+            rememberVerified(dest.path, bytes: bytes.int64Value, modified: modified, hash: hash)
+        }
         let playbackMediaId = videoId.contains("#") ? String(videoId.prefix(while: { $0 != "#" })) : nil
         let cachedCodec = codec == "unknown" ? (AudioDownloadContainer.fileExtension(at: dest.path)?.uppercased() ?? codec) : codec
         let recordingVerified = playbackMediaId.map { $0.hasPrefix("src:") || $0.hasPrefix("saavn:") || (verifiedSources[videoId]?.hash == hash && verifiedSources[videoId]?.mediaID == $0) } ?? true

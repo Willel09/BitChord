@@ -514,10 +514,10 @@ struct SettingsView: View {
             HStack(spacing: 10) {
                 Text("BitChord \(update.currentIdentity.version)")
                     .foregroundStyle(DS.Palette.textSubdued)
-                Link("GitHub", destination: URL(string: "https://github.com/bagumamartin/BitChord")!)
+                Link("GitHub", destination: URL(string: "https://github.com/Willel09/BitChord")!)
                     .foregroundStyle(Color.accentColor)
                     .buttonStyle(.plain)
-                Link("Developer", destination: URL(string: "https://github.com/bagumamartin")!)
+                Link("Developer", destination: URL(string: "https://github.com/Willel09")!)
                     .foregroundStyle(Color.accentColor)
                     .buttonStyle(.plain)
                 Link("Discord", destination: URL(string: "https://discord.gg/pDdKfrdHY6")!)
