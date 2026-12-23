@@ -14,14 +14,32 @@ import Observation
 /// A one-line label that clips to its width and, when the text is longer,
 /// glides back and forth so the whole line can be read.
 private final class MarqueeLabel: NSView {
+    private final class CenteredTextCell: NSTextFieldCell {
+        override func drawingRect(forBounds rect: NSRect) -> NSRect {
+            guard let font else { return super.drawingRect(forBounds: rect) }
+            // Center the font's line box inside the full-height field.
+            let lineHeight = ceil(font.ascender - font.descender + font.leading)
+            return super.drawingRect(forBounds: rect.insetBy(dx: 0, dy: (rect.height - lineHeight) / 2))
+        }
+    }
+
     private let label = NSTextField(labelWithString: "")
+    private let horizontalMask = CALayer()
 
     init() {
         super.init(frame: .zero)
         wantsLayer = true
-        layer?.masksToBounds = true
-        label.font = .systemFont(ofSize: 13, weight: .semibold)
+        clipsToBounds = false
+        horizontalMask.backgroundColor = NSColor.black.cgColor
+        layer?.mask = horizontalMask
+        label.cell = CenteredTextCell(textCell: "")
+        label.isEditable = false
+        label.isSelectable = false
+        label.isBordered = false
+        label.drawsBackground = false
+        label.font = .systemFont(ofSize: 13, weight: .medium)
         label.textColor = .white
+        label.cell?.usesSingleLineMode = true
         label.lineBreakMode = .byClipping
         label.maximumNumberOfLines = 1
         label.wantsLayer = true
@@ -36,14 +54,17 @@ private final class MarqueeLabel: NSView {
 
     func set(_ text: String, dimmed: Bool) {
         label.textColor = NSColor.white.withAlphaComponent(dimmed ? 0.7 : 1)
-        guard text != label.stringValue else { return }
+        let line = text.contains(where: \.isNewline)
+            ? text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).joined(separator: " ")
+            : text
+        guard line != label.stringValue else { return }
         if !reduceMotion {
             let fade = CATransition()
             fade.type = .fade
             fade.duration = 0.18
             label.layer?.add(fade, forKey: "fade")
         }
-        label.stringValue = text
+        label.stringValue = line
         needsLayout = true
     }
 
@@ -55,18 +76,20 @@ private final class MarqueeLabel: NSView {
 
     override func layout() {
         super.layout()
+        // Clip the moving line at the sides without clipping glyphs vertically.
+        horizontalMask.frame = bounds.insetBy(dx: 0, dy: -bounds.height)
+        let height = bounds.height
         if reduceMotion {
             // Truncated text instead of a moving line.
             label.lineBreakMode = .byTruncatingTail
             label.layer?.removeAnimation(forKey: "marquee")
             marqueeKey = nil
-            let h = label.intrinsicContentSize.height
-            label.frame = NSRect(x: 0, y: (bounds.height - h) / 2, width: bounds.width, height: h)
+            label.frame = NSRect(x: 0, y: 0, width: bounds.width, height: height)
             return
         }
         label.lineBreakMode = .byClipping
         let size = label.intrinsicContentSize
-        label.frame = NSRect(x: 0, y: (bounds.height - size.height) / 2, width: size.width, height: size.height)
+        label.frame = NSRect(x: 0, y: 0, width: size.width, height: height)
         let overflow = size.width - bounds.width
         // The animation only restarts when the text or the overflow changes.
         let key = "\(label.stringValue)|\(Int(overflow.rounded()))"
@@ -197,6 +220,7 @@ final class MacTouchBarController: NSObject, NSTouchBarDelegate {
             titleLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
             let stack = NSStackView(views: [artView, titleLabel])
             stack.orientation = .horizontal
+            stack.alignment = .centerY
             stack.spacing = 8
             // A transparent button over the stack: a real control, so VoiceOver
             // and the Touch Bar's own accessibility can press it.
@@ -209,6 +233,7 @@ final class MacTouchBarController: NSObject, NSTouchBarDelegate {
             container.addSubview(stack)
             container.addSubview(openButton)
             NSLayoutConstraint.activate([
+                container.heightAnchor.constraint(equalTo: artView.heightAnchor),
                 stack.leadingAnchor.constraint(equalTo: container.leadingAnchor),
                 stack.trailingAnchor.constraint(equalTo: container.trailingAnchor),
                 stack.centerYAnchor.constraint(equalTo: container.centerYAnchor),
