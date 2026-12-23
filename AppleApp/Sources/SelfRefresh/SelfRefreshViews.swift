@@ -1,0 +1,583 @@
+#if os(iOS)
+import SwiftUI
+import UIKit
+
+// MARK: - Root hook
+
+/// Attached once to the app's root view: bootstraps the self-refresh, checks
+/// on every return to the foreground, shows the first-launch onboarding and
+/// the refresh alerts. Does nothing on a normally signed install.
+struct SelfRefreshHost: ViewModifier {
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var manager = SelfRefreshManager.shared
+
+    func body(content: Content) -> some View {
+        if manager.isSelfSigned {
+            content
+                .task { manager.bootstrap() }
+                .onChange(of: scenePhase) { _, phase in
+                    if phase == .active { manager.sceneBecameActive() }
+                }
+                .modifier(SelfRefreshAlerts(enabled: !manager.showOnboarding))
+                .sheet(isPresented: $manager.showOnboarding) {
+                    NavigationStack { SelfSignOnboardingView() }
+                        .modifier(SelfRefreshAlerts(enabled: true))
+                        .interactiveDismissDisabled()
+                }
+        } else {
+            content
+        }
+    }
+}
+
+/// The refresh's alerts, presented from whichever surface is on top.
+struct SelfRefreshAlerts: ViewModifier {
+    var enabled: Bool
+    @State private var manager = SelfRefreshManager.shared
+    @State private var appleIDField = ""
+    @State private var passwordField = ""
+
+    private var isPresented: Binding<Bool> {
+        Binding(
+            get: { enabled && manager.prompt != nil },
+            set: { shown in
+                if !shown, manager.prompt != nil {
+                    if manager.prompt == .twoFactor { manager.cancelTwoFactor() } else { manager.prompt = nil }
+                }
+            }
+        )
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .alert(title, isPresented: isPresented, presenting: manager.prompt) { prompt in
+                actions(for: prompt)
+            } message: { prompt in
+                Text(message(for: prompt))
+            }
+            .onChange(of: manager.prompt) { _, prompt in
+                if case .password = prompt {
+                    appleIDField = SelfSignStore.loadCredentials()?.appleID ?? manager.appleID ?? ""
+                    passwordField = ""
+                }
+            }
+    }
+
+    private var title: String {
+        switch manager.prompt {
+        case .confirmInstall, .expiringSoon: return String(localized: "Refresh BitChord’s signature?")
+        case .twoFactor: return String(localized: "Verification code")
+        case .password: return String(localized: "Apple ID")
+        case .failure: return String(localized: "Couldn’t refresh")
+        case .signedUntil: return String(localized: "BitChord is signed")
+        case nil: return ""
+        }
+    }
+
+    private func message(for prompt: SelfRefreshManager.Prompt) -> String {
+        switch prompt {
+        case .confirmInstall:
+            return String(localized: "BitChord will close once while it installs the new signature. Open it again afterwards.")
+        case .expiringSoon:
+            let date = manager.expiry.map { $0.formatted(date: .abbreviated, time: .shortened) } ?? ""
+            return String(localized: "The signature runs out on \(date). BitChord will close once while it re-signs itself. Open it again afterwards.")
+        case .twoFactor:
+            return String(localized: "Enter the 6-digit code Apple sent to your trusted device.")
+        case .password(let reason):
+            let lead = reason?.message ?? String(localized: "BitChord signs itself with your Apple ID. It’s stored only in this iPhone’s Keychain.")
+            return lead
+        case .failure(let failure):
+            return failure.message
+        case .signedUntil(let date):
+            return String(localized: "Signed until \(date.formatted(date: .long, time: .shortened)).")
+        }
+    }
+
+    @ViewBuilder
+    private func actions(for prompt: SelfRefreshManager.Prompt) -> some View {
+        switch prompt {
+        case .confirmInstall, .expiringSoon:
+            Button(String(localized: "Refresh now")) {
+                manager.prompt = nil
+                manager.refreshNow(confirmed: true)
+            }
+            Button(String(localized: "Later"), role: .cancel) { manager.prompt = nil }
+        case .twoFactor:
+            TextField(String(localized: "Code"), text: $manager.twoFactorCode)
+                .keyboardType(.numberPad)
+                .textContentType(.oneTimeCode)
+            Button(String(localized: "Continue")) { manager.submitTwoFactor() }
+            Button(String(localized: "Cancel"), role: .cancel) { manager.cancelTwoFactor() }
+        case .password(let reason):
+            TextField(String(localized: "Apple ID"), text: $appleIDField)
+                .textContentType(.username)
+                .keyboardType(.emailAddress)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            SecureField(String(localized: "Password"), text: $passwordField)
+                .textContentType(.password)
+            Button(String(localized: "Save")) {
+                manager.saveCredentials(appleID: appleIDField, password: passwordField, retry: reason == .wrongPassword)
+            }
+            Button(String(localized: "Cancel"), role: .cancel) { manager.prompt = nil }
+        case .failure(let failure):
+            if failure == .notReachable {
+                Button(String(localized: "Try again")) {
+                    manager.prompt = nil
+                    manager.refreshNow(confirmed: true)
+                }
+            }
+            Button(String(localized: "OK"), role: .cancel) { manager.prompt = nil }
+        case .signedUntil:
+            Button(String(localized: "OK"), role: .cancel) { manager.prompt = nil }
+        }
+    }
+}
+
+// MARK: - Settings page
+
+/// Settings › About & Updates › Self-signing.
+struct SelfSignSettingsView: View {
+    @State private var manager = SelfRefreshManager.shared
+    @State private var showSetup = false
+
+    var body: some View {
+        Form {
+            Section {
+                SelfSignStatusCard()
+                    .listRowBackground(DS.Palette.surface)
+                Button {
+                    manager.refreshNow()
+                } label: {
+                    HStack {
+                        Spacer()
+                        if manager.phase.isRunning {
+                            ProgressView().tint(DS.Palette.onAccent)
+                        }
+                        Text("Refresh now")
+                            .scaledFont(size: 16, weight: .bold, relativeTo: .headline)
+                        Spacer()
+                    }
+                    .foregroundStyle(DS.Palette.onAccent)
+                    .frame(minHeight: 48)
+                    .background(Capsule().fill(DS.Palette.accent))
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(DSPressScale())
+                .disabled(manager.phase.isRunning || !manager.isAvailable)
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
+                .accessibilityHint(Text("BitChord closes once while it installs the new signature."))
+            } footer: {
+                Text("BitChord re-signs itself when fewer than 3 days are left, preferably while charging. It closes once during the install — open it again afterwards.")
+            }
+
+            Section {
+                TunnelStatusRow()
+                Picker(selection: $manager.tunnel) {
+                    Text("WireGuard").tag(SelfSignStore.Tunnel.wireGuard)
+                    Text("LocalDevVPN").tag(SelfSignStore.Tunnel.localDevVPN)
+                } label: {
+                    Label("Tunnel app", systemImage: "network")
+                }
+                if manager.tunnel == .wireGuard {
+                    WireGuardShareButton()
+                }
+                Button {
+                    showSetup = true
+                } label: {
+                    Label("Phone setup steps", systemImage: "list.number")
+                }
+            } header: {
+                sectionHeader(Text("Tunnel"))
+            }
+
+            Section {
+                HStack {
+                    Label {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Apple ID")
+                            Text(manager.maskedAppleID ?? String(localized: "Not signed in"))
+                                .font(.subheadline)
+                                .foregroundStyle(DS.Palette.textSubdued)
+                        }
+                    } icon: {
+                        Image(systemName: "person.crop.circle")
+                    }
+                    Spacer()
+                }
+                .accessibilityElement(children: .combine)
+                Button(manager.appleID == nil ? String(localized: "Sign in") : String(localized: "Change")) {
+                    manager.changeAppleID()
+                }
+                if manager.appleID != nil {
+                    Button(String(localized: "Sign out"), role: .destructive) { manager.signOut() }
+                }
+            } header: {
+                sectionHeader(Text("Account"))
+            } footer: {
+                Text("Your Apple ID and password are kept in this iPhone’s Keychain and sent only to Apple.")
+            }
+
+            if let record = manager.lastRecord {
+                Section {
+                    LastRefreshRow(record: record)
+                } header: {
+                    sectionHeader(Text("Last refresh"))
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .scrollContentBackground(.hidden)
+        .background(DS.Palette.base)
+        .tint(DS.Palette.accent)
+        .navigationTitle(Text("Self-signing"))
+        .onAppear { manager.startTunnelPolling() }
+        .onDisappear { manager.stopTunnelPolling() }
+        .sheet(isPresented: $showSetup) {
+            NavigationStack { SelfSignOnboardingView(isRevisit: true) }
+                .modifier(SelfRefreshAlerts(enabled: true))
+        }
+    }
+
+    private func sectionHeader(_ title: Text) -> some View {
+        title
+            .scaledFont(size: 15, weight: .bold, relativeTo: .subheadline)
+            .foregroundStyle(DS.Palette.textPrimary)
+            .textCase(nil)
+    }
+}
+
+/// "Signed until …" with days left and the live refresh progress.
+struct SelfSignStatusCard: View {
+    @State private var manager = SelfRefreshManager.shared
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Signed until")
+                .font(DS.Typeface.micro)
+                .textCase(.uppercase)
+                .foregroundStyle(DS.Palette.textSubdued)
+            Text(expiryText)
+                .scaledFont(size: 24, weight: .bold, relativeTo: .title2)
+                .foregroundStyle(DS.Palette.textPrimary)
+            Text(remainingText)
+                .scaledFont(size: 13, relativeTo: .footnote)
+                .foregroundStyle(manager.needsRefresh ? DS.Palette.danger : DS.Palette.textSubdued)
+            switch manager.phase {
+            case .checkingTunnel:
+                ProgressView(String(localized: "Checking the tunnel…"))
+                    .tint(DS.Palette.accent)
+            case let .refreshing(fraction, message):
+                ProgressView(value: fraction) {
+                    Text(message).scaledFont(size: 13, relativeTo: .footnote)
+                }
+                .tint(DS.Palette.accent)
+            default:
+                EmptyView()
+            }
+        }
+        .padding(.vertical, 6)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var expiryText: String {
+        manager.expiry?.formatted(date: .abbreviated, time: .shortened) ?? String(localized: "Unknown")
+    }
+
+    private var remainingText: String {
+        guard let remaining = manager.timeRemaining else {
+            return String(localized: "No provisioning profile found in this build.")
+        }
+        if remaining <= 0 { return String(localized: "Expired — refresh to open BitChord again after a restart.") }
+        let days = Int(remaining / 86_400)
+        if days >= 1 { return String(localized: "\(days) days left") }
+        let hours = max(1, Int(remaining / 3_600))
+        return String(localized: "\(hours) hours left")
+    }
+}
+
+private struct LastRefreshRow: View {
+    let record: SelfSignStore.RefreshRecord
+
+    var body: some View {
+        Label {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(record.succeeded ? String(localized: "Succeeded") : String(localized: "Failed"))
+                Text(record.date.formatted(date: .abbreviated, time: .shortened))
+                    .font(.subheadline)
+                    .foregroundStyle(DS.Palette.textSubdued)
+                if let message = record.message, !record.succeeded {
+                    Text(message)
+                        .font(.footnote)
+                        .foregroundStyle(DS.Palette.textSubdued)
+                }
+            }
+        } icon: {
+            Image(systemName: record.succeeded ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                .foregroundStyle(record.succeeded ? DS.Palette.accent : DS.Palette.danger)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+// MARK: - Tunnel pieces
+
+/// Live dot: green reachable, red not, grey while checking.
+struct TunnelStatusRow: View {
+    @State private var manager = SelfRefreshManager.shared
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Circle()
+                .fill(color)
+                .frame(width: 10, height: 10)
+                .overlay {
+                    if manager.tunnelState == .reachable {
+                        Circle().stroke(color.opacity(0.4), lineWidth: 4)
+                    }
+                }
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                Text(detail)
+                    .font(.subheadline)
+                    .foregroundStyle(DS.Palette.textSubdued)
+            }
+            Spacer()
+            if manager.tunnelState == .checking { ProgressView() }
+        }
+        .frame(minHeight: 44)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(Text("Tunnel status: \(title)"))
+    }
+
+    private var color: Color {
+        switch manager.tunnelState {
+        case .reachable: return DS.Palette.accent
+        case .unreachable: return DS.Palette.danger
+        case .checking, .unknown: return DS.Palette.textMuted
+        }
+    }
+
+    private var title: String {
+        switch manager.tunnelState {
+        case .reachable: return String(localized: "Connected")
+        case .unreachable: return String(localized: "Not connected")
+        case .checking: return String(localized: "Checking…")
+        case .unknown: return String(localized: "Not checked yet")
+        }
+    }
+
+    private var detail: String {
+        switch manager.tunnelState {
+        case .reachable: return String(localized: "BitChord can reach this iPhone at 10.7.0.1.")
+        case .unreachable:
+            if !manager.engine.isAvailable { return String(localized: "Self-refresh isn’t included in this build.") }
+            if !SelfSignStore.hasPairingFile { return String(localized: "Pairing file missing — run BitChord iPhone Setup on your Mac.") }
+            return manager.tunnel == .wireGuard
+                ? String(localized: "Switch on the BitChord tunnel in WireGuard.")
+                : String(localized: "Switch on LocalDevVPN.")
+        case .checking, .unknown: return String(localized: "Looking for 10.7.0.1 through the tunnel.")
+        }
+    }
+}
+
+/// Writes BitChord.conf and offers it to the share sheet; the user picks WireGuard.
+struct WireGuardShareButton: View {
+    @State private var manager = SelfRefreshManager.shared
+    @State private var configURL: URL?
+
+    var body: some View {
+        Group {
+            if let configURL {
+                ShareLink(item: configURL, preview: SharePreview(String(localized: "BitChord tunnel"))) {
+                    Label("Add BitChord to WireGuard", systemImage: "plus.circle.fill")
+                }
+                .accessibilityHint(Text("Opens the share sheet. Choose WireGuard to import the tunnel."))
+            } else {
+                Label("Add BitChord to WireGuard", systemImage: "plus.circle.fill")
+                    .foregroundStyle(DS.Palette.textMuted)
+            }
+        }
+        .frame(minHeight: 44)
+        .task {
+            let engine = manager.engine
+            let keys = await Task.detached { engine.wireGuardKeys() ?? FallbackTunnelKeys.load() }.value
+            configURL = WireGuardProfile.writeConfigFile(keys)
+        }
+    }
+}
+
+// MARK: - Onboarding
+
+/// First self-signed launch: kernl's phone steps.
+struct SelfSignOnboardingView: View {
+    var isRevisit = false
+    @State private var manager = SelfRefreshManager.shared
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
+
+    private static let wireGuardAppStore = URL(string: "https://apps.apple.com/app/wireguard/id1441195209")!
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Keep BitChord signed")
+                        .font(DS.Typeface.hero)
+                        .foregroundStyle(DS.Palette.textPrimary)
+                        .accessibilityAddTraits(.isHeader)
+                    Text("Free Apple IDs sign apps for 7 days. BitChord re-signs itself through a local tunnel, so you never need the Mac again.")
+                        .scaledFont(size: 15, relativeTo: .body)
+                        .foregroundStyle(DS.Palette.textSubdued)
+                }
+
+                OnboardingStep(
+                    number: 1, done: true,
+                    title: String(localized: "Trust the developer"),
+                    detail: String(localized: "Settings › General › VPN & Device Management. Already done — BitChord is running.")
+                )
+                OnboardingStep(
+                    number: 2, done: true,
+                    title: String(localized: "Developer Mode"),
+                    detail: String(localized: "Settings › Privacy & Security › Developer Mode. Already on — iOS needs it to open BitChord.")
+                )
+                OnboardingStep(
+                    number: 3, done: manager.tunnelState == .reachable,
+                    title: String(localized: "Add the tunnel"),
+                    detail: manager.tunnel == .wireGuard
+                        ? String(localized: "Tap Add BitChord to WireGuard and choose WireGuard in the share sheet, then allow the VPN configuration.")
+                        : String(localized: "Open LocalDevVPN and switch it on. It reaches this iPhone without a WireGuard profile.")
+                ) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        if manager.tunnel == .wireGuard {
+                            WireGuardShareButton()
+                            Button {
+                                openURL(Self.wireGuardAppStore)
+                            } label: {
+                                Label("Get WireGuard", systemImage: "arrow.down.app")
+                            }
+                            .frame(minHeight: 44)
+                            Button {
+                                manager.tunnel = .localDevVPN
+                            } label: {
+                                Label("I use LocalDevVPN", systemImage: "arrow.triangle.swap")
+                            }
+                            .frame(minHeight: 44)
+                        } else {
+                            Button {
+                                manager.tunnel = .wireGuard
+                            } label: {
+                                Label("Use WireGuard instead", systemImage: "arrow.triangle.swap")
+                            }
+                            .frame(minHeight: 44)
+                        }
+                    }
+                    .tint(DS.Palette.accent)
+                }
+                OnboardingStep(
+                    number: 4, done: manager.tunnelState == .reachable,
+                    title: String(localized: "Switch the tunnel on"),
+                    detail: String(localized: "Leave it on (WireGuard can connect on demand). BitChord checks the connection live.")
+                ) {
+                    TunnelStatusRow()
+                        .padding(12)
+                        .background(RoundedRectangle(cornerRadius: DS.Metrics.cardRadius).fill(DS.Palette.elevated))
+                }
+
+                VStack(alignment: .leading, spacing: 12) {
+                    SelfSignStatusCard()
+                    HStack {
+                        Text(manager.maskedAppleID.map { String(localized: "Apple ID: \($0)") } ?? String(localized: "No Apple ID saved"))
+                            .scaledFont(size: 13, relativeTo: .footnote)
+                            .foregroundStyle(DS.Palette.textSubdued)
+                        Spacer()
+                        Button(manager.appleID == nil ? String(localized: "Sign in") : String(localized: "Change")) {
+                            manager.changeAppleID()
+                        }
+                        .font(.footnote.bold())
+                        .frame(minHeight: 44)
+                    }
+                }
+                .padding(16)
+                .background(RoundedRectangle(cornerRadius: DS.Metrics.cardRadius).fill(DS.Palette.surface))
+
+                Button {
+                    if isRevisit { dismiss() } else { manager.finishOnboarding() }
+                } label: {
+                    Text("Done")
+                        .scaledFont(size: 16, weight: .bold, relativeTo: .headline)
+                        .foregroundStyle(DS.Palette.onAccent)
+                        .frame(maxWidth: .infinity, minHeight: 48)
+                        .background(Capsule().fill(DS.Palette.accent))
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(DSPressScale())
+            }
+            .padding(DS.Metrics.pagePadding)
+        }
+        .dsPageBackground()
+        .tint(DS.Palette.accent)
+        .navigationTitle(Text("Self-signing"))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button(String(localized: "Close")) {
+                    if isRevisit { dismiss() } else { manager.finishOnboarding() }
+                }
+            }
+        }
+        .onAppear { manager.startTunnelPolling() }
+        .onDisappear { manager.stopTunnelPolling() }
+    }
+}
+
+private struct OnboardingStep<Extra: View>: View {
+    let number: Int
+    let done: Bool
+    let title: String
+    let detail: String
+    @ViewBuilder var extra: () -> Extra
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 14) {
+            ZStack {
+                Circle().fill(done ? DS.Palette.accent : DS.Palette.highlight)
+                if done {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(DS.Palette.onAccent)
+                } else {
+                    Text("\(number)")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(DS.Palette.textPrimary)
+                }
+            }
+            .frame(width: 28, height: 28)
+            .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(title)
+                    .scaledFont(size: 17, weight: .bold, relativeTo: .headline)
+                    .foregroundStyle(DS.Palette.textPrimary)
+                Text(detail)
+                    .scaledFont(size: 14, relativeTo: .subheadline)
+                    .foregroundStyle(DS.Palette.textSubdued)
+                    .fixedSize(horizontal: false, vertical: true)
+                extra()
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(Text(done
+            ? String(localized: "Step \(number), done: \(title)")
+            : String(localized: "Step \(number): \(title)")))
+    }
+}
+
+extension OnboardingStep where Extra == EmptyView {
+    init(number: Int, done: Bool, title: String, detail: String) {
+        self.init(number: number, done: done, title: title, detail: detail) { EmptyView() }
+    }
+}
+#endif

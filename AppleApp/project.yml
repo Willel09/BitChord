@@ -131,6 +131,12 @@ targets:
         NSLocalNetworkUsageDescription: BitChord uses the local network to find your other devices for BitChord Connect remote control and playback handoff.
         UIBackgroundModes:
           - audio
+          - fetch
+          - processing
+        # Self-signed installs re-sign themselves in the background
+        # (Sources/SelfRefresh, docs/self-sign/CONTRACT.md).
+        BGTaskSchedulerPermittedIdentifiers:
+          - app.bitchord.self-refresh
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationPortraitUpsideDown

@@ -12,4 +12,16 @@ enum BitChordAppGroup {
         }
         return "group.app.bitchord.BitChord"
     }()
+
+    /// Whether this signature actually carries the group. A self-signed or
+    /// personal-team install whose group was not registered has none, and
+    /// writing to an unprovisioned suite can stall in cfprefsd — callers skip
+    /// shared-defaults writes (and the app's 4 Hz poll) when this is false.
+    static let isProvisioned: Bool =
+        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: id) != nil
+
+    /// The shared suite, or nil when the group is not provisioned.
+    static var defaults: UserDefaults? {
+        isProvisioned ? UserDefaults(suiteName: id) : nil
+    }
 }

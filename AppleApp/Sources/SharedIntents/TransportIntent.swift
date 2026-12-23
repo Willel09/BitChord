@@ -25,7 +25,7 @@ struct WidgetTransportIntent: AudioPlaybackIntent {
     @MainActor
     func perform() async throws -> some IntentResult {
         #if WIDGET_EXTENSION
-        UserDefaults(suiteName: BitChordAppGroup.id)?.set(command, forKey: "widget.command")
+        BitChordAppGroup.defaults?.set(command, forKey: "widget.command")
         #else
         await AppServices.shared.runTransport(command)
         #endif
