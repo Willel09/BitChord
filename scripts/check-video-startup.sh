@@ -29,7 +29,19 @@ start = source.index('    struct Map:')
 end = source.index('    private var maps:', start)
 (work / 'Map.swift').write_text('import Foundation\nactor VideoVersionAlignment {\n' + source[start:end] + '\n}\n')
 PY
-common=("$repo/scripts/video-startup-verify/main.swift" "$work/Map.swift"
+# The standalone fixture only serves localhost; it needs no Kotlin proxy settings.
+cat > "$work/BitChordShared.swift" <<'SWIFT'
+import Foundation
+public struct ProxyTransport: Sendable {
+    public static let shared = ProxyTransport()
+    public func session(for url: URL) -> URLSession? {
+        url.host == "127.0.0.1" ? .shared : nil
+    }
+}
+SWIFT
+xcrun swiftc -parse-as-library -emit-module -emit-object -module-name BitChordShared \
+  -emit-module-path "$work/BitChordShared.swiftmodule" "$work/BitChordShared.swift" -o "$work/BitChordShared.o"
+common=(-I "$work" "$work/BitChordShared.o" "$repo/scripts/video-startup-verify/main.swift" "$work/Map.swift"
   "$repo/AppleApp/Sources/PlaybackSession/VideoSegmentIndex.swift"
   "$repo/AppleApp/Sources/PlaybackSession/VideoIndexCache.swift"
   "$repo/AppleApp/Sources/PlaybackSession/VideoRangeDelivery.swift"
