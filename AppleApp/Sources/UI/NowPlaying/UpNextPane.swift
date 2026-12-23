@@ -11,8 +11,8 @@ import AVFAudio
 import AppKit
 #endif
 
-/// Queue column. The current song stays in the compact header at the top on
-/// every platform; the scrolling list contains only history and upcoming tracks.
+/// Queue column. The current song stays above the scrolling list of history
+/// and upcoming tracks.
 struct UpNextPane: View {
     @Environment(PlaybackController.self) private var controller
     @Environment(AuthController.self) private var auth
@@ -23,6 +23,7 @@ struct UpNextPane: View {
     var collapsesPlaybackDeckOnScroll = false
     var onRevealPlaybackControls: () -> Void = {}
     var onHidePlaybackControls: () -> Void = {}
+    var expandedArtworkSide: CGFloat? = nil
     @State private var hasScrolledOnce = false
     @State private var playbackDeckScrollTracker = QueuePlaybackDeckScrollTracker()
     @State private var queueSearch = ""
@@ -973,14 +974,60 @@ struct UpNextPane: View {
         ).map { QueueRow(index: $0, entry: controller.queue[$0]) }
     }
 
-    /// The "Now playing" row: the current track with its title in the
-    /// accent green, the like heart and the More menu.
     private var queueHeader: some View {
+        Group {
+            if let expandedArtworkSide, let current = controller.current {
+                expandedQueueHeader(current, artworkSide: expandedArtworkSide)
+            } else {
+                compactQueueHeader
+            }
+        }
+        .padding(.horizontal, 24)
+    }
+
+    private var nowPlayingHeading: some View {
+        Text("Now playing")
+            .scaledFont(size: 16, weight: .bold)
+            .foregroundStyle(DS.Palette.textPrimary)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private func expandedQueueHeader(_ current: QueueEntry, artworkSide: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                nowPlayingHeading
+                Spacer(minLength: 0)
+                currentTrackActions
+            }
+            ArtworkView(entry: current, side: artworkSide)
+                .clipShape(.rect(cornerRadius: DS.Metrics.artRadius, style: .continuous))
+                .frame(maxWidth: .infinity)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(current.title)
+                        .font(.title2.weight(.semibold))
+                        .foregroundStyle(DS.Palette.accent)
+                        .lineLimit(3)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .help(current.title)
+                    if current.isExplicit {
+                        ExplicitMark(color: DS.Palette.textSubdued, size: 13)
+                    }
+                }
+                if !current.artist.isEmpty {
+                    ArtistCreditText(
+                        credit: current.artist, artistId: current.artistId,
+                        font: .callout, color: DS.Palette.textSubdued
+                    )
+                    .help(current.artist)
+                }
+            }
+        }
+    }
+
+    private var compactQueueHeader: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Now playing")
-                .scaledFont(size: 16, weight: .bold)
-                .foregroundStyle(DS.Palette.textPrimary)
-                .accessibilityAddTraits(.isHeader)
+            nowPlayingHeading
             HStack(spacing: 12) {
                 ArtworkView(entry: controller.current, side: DS.Metrics.rowArt)
                     .clipShape(.rect(cornerRadius: DS.Metrics.artRadius, style: .continuous))
@@ -1001,30 +1048,34 @@ struct UpNextPane: View {
                         .lineLimit(1)
                 }
                 Spacer(minLength: 0)
-                if auth.signedIn, controller.current?.videoId != nil {
-                    GlassCircleButton(
-                        system: controller.isLiked ? "heart.fill" : "heart",
-                        selected: controller.isLiked,
-                        label: controller.isLiked ? "Remove Like" : "Like"
-                    ) { controller.toggleLike() }
-                }
-                Menu {
-                    if let current = controller.current {
-                        SongActionButtons(entry: current, showSleepTimer: true, showDebugLog: true)
-                    }
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .scaledFont(size: 18, weight: .bold)
-                        .foregroundStyle(DS.Palette.textSubdued)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help("More")
-                .accessibilityLabel("More")
+                currentTrackActions
             }
         }
-        .padding(.horizontal, 24)
+    }
+
+    @ViewBuilder
+    private var currentTrackActions: some View {
+        if auth.signedIn, controller.current?.videoId != nil {
+            GlassCircleButton(
+                system: controller.isLiked ? "heart.fill" : "heart",
+                selected: controller.isLiked,
+                label: controller.isLiked ? "Remove Like" : "Like"
+            ) { controller.toggleLike() }
+        }
+        Menu {
+            if let current = controller.current {
+                SongActionButtons(entry: current, showSleepTimer: true, showDebugLog: true)
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+                .scaledFont(size: 18, weight: .bold)
+                .foregroundStyle(DS.Palette.textSubdued)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("More")
+        .accessibilityLabel("More")
     }
 
     /// What the row-motion animation tracks: every move changes it, nothing

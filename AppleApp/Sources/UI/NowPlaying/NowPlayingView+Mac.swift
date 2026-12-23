@@ -91,9 +91,9 @@ extension NowPlayingView {
             ToolbarItem(placement: .navigation) {
                 macBackButton
                     .glassEffect(.regular.interactive(), in: Circle())
-                    .background(WindowLeadingReader { closeLeading in
+                    .background(WindowPlacementReader(onLeadingChange: { closeLeading in
                         trailingInset = max(0, closeLeading - Self.systemTitlebarMargin)
-                    })
+                    }))
             }
             .sharedBackgroundVisibility(.hidden)
             ToolbarItem(placement: .navigation) {
