@@ -21,6 +21,20 @@ mod tempo;
 mod vocal;
 
 pub use beat::Grid;
+
+/// A track's beat grid as a skip-mix reads it: the beat, how far the tracker
+/// trusts it, and its downbeats (track seconds).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SkipGrid {
+    pub beat_seconds: f64,
+    pub confidence: f64,
+    pub downbeats: Vec<f64>,
+}
+
+/// The cached grid for `source`, if its analysis is in memory. Never analyses.
+pub(crate) fn cached_grid(source: &str) -> Option<SkipGrid> {
+    plan::cached_grid(source)
+}
 pub use models::analyzer_ready;
 pub(crate) use models::InferenceBudget;
 pub use plan::{

@@ -3,7 +3,7 @@
 use super::state::{MixerState, Phase};
 use super::types::Command;
 use super::voice::Voice;
-use super::{accepts_analyzed_plan, loudness_gain, NerdSnapshot, QueuedTrack, TransitionStyle};
+use super::{loudness_gain, NerdSnapshot, QueuedTrack, TransitionStyle};
 use crate::eq::EqCurve;
 use crate::sound::{LoudnessMode, Protector, SoundMode};
 use rtrb::Producer;
@@ -155,10 +155,11 @@ pub(super) fn handle_command(state: &mut MixerState, cmd: Command, ring: &mut Pr
                 // handoff; replacing the plan while it is still waiting moves
                 // the blend to where the analysis said it should be.
                 state.upgrade_armed_plan(request);
-            } else if state
-                .transition
-                .as_ref()
-                .is_some_and(|transition| transition.phase == Phase::Arming && !transition.swap)
+            } else if state.pending_skip.is_none()
+                && state
+                    .transition
+                    .as_ref()
+                    .is_some_and(|transition| transition.phase == Phase::Arming && !transition.swap)
             {
                 // Not audible yet. A better encode of the incoming record, or a
                 // queue change, replaces the armed voice. Doing this once the
@@ -196,23 +197,21 @@ pub(super) fn handle_command(state: &mut MixerState, cmd: Command, ring: &mut Pr
         } => {
             // The upgrade candidate is not the next song and has not passed correlation yet.
             state.reject_pending_swap();
-            // A blend already sounding completes now: the listener asked for
-            // its target, not for the rest of the fade.
-            if state.incoming.is_some() {
+            // Automix on: a short DJ transition from the playhead rather than
+            // a cut. `None` means nothing to mix into (or bit-perfect, paused,
+            // a source swap in flight) and the skip takes its plain path.
+            let mixed = if skip_mix_enabled {
+                state.skip_with_mix()
+            } else {
+                None
+            };
+            if let Some(info) = mixed {
+                let _ = reply.send(Ok(info));
+            } else if state.incoming.is_some() {
+                // A blend already sounding completes now: the listener asked
+                // for its target, not for the rest of the fade.
                 let info = state.incoming.as_ref().map(|voice| voice.info.clone());
-                let arming_skip = skip_mix_enabled
-                    && state.transition.as_ref().is_some_and(|transition| {
-                        accepts_analyzed_plan(transition.phase, transition.swap)
-                    });
-                let skip_mix = if arming_skip {
-                    state.begin_skip_mix()
-                } else {
-                    None
-                };
-                if let Some(info) = skip_mix {
-                    state.consider_start_fade();
-                    let _ = reply.send(Ok(info));
-                } else {
+                {
                     state.promote_incoming();
                     state.position_ms.store(0, Ordering::Relaxed);
                     if !state.playing {

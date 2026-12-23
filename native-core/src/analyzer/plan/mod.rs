@@ -37,6 +37,10 @@ use mix_out::{is_interior_cliff, mix_out_anchor_with_kind, resolve_mix_out_ancho
 use vocal_overlap::vocal_activity_between;
 use wsola::phrase_switch;
 
+pub(crate) fn cached_grid(source: &str) -> Option<super::SkipGrid> {
+    cache::analysis_cache::get_cached_grid(source)
+}
+
 const MIN_BEATMATCH_CONFIDENCE: f64 = 0.55;
 const MIN_DJ_CONFIDENCE: f64 = 0.2;
 const MIN_BPM: f64 = 40.0;

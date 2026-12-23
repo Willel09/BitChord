@@ -774,6 +774,7 @@ fn outgoing_eof_does_not_finish_an_incoming_fade_early() {
             effect_start_frame: 0,
             effect_input_gain: None,
         }),
+        pending_skip: None,
         retiring: Vec::new(),
         render_scratch: Vec::new(),
         voice_output_scratch: Vec::new(),

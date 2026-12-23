@@ -19,6 +19,7 @@ mod curves;
 mod deck;
 mod fx;
 mod render;
+mod skip_mix;
 mod state;
 mod swap_alignment;
 mod transition;
@@ -166,6 +167,7 @@ pub fn run_mixer(
         pending_next: None,
         warned_no_duration: false,
         transition: None,
+        pending_skip: None,
         retiring: Vec::new(),
         render_scratch: Vec::new(),
         voice_output_scratch: Vec::new(),

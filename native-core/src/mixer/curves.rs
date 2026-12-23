@@ -404,6 +404,23 @@ pub(super) fn ride_filters(
     out: &mut TransitionFilter,
     inc: &mut TransitionFilter,
 ) {
+    ride_style_filters(progress, plan, out, inc);
+    // A skip-mix moves the outgoing's top at the press, so the skip is heard
+    // at once even while the landing waits for a downbeat.
+    if plan.reason.starts_with(super::skip_mix::SKIP_MIX_PREFIX)
+        && plan.style != TransitionStyle::EqualPower
+    {
+        let skip = super::skip_mix::skip_out_low_pass(progress, plan.fade_seconds);
+        out.set_cutoffs(out.target_low_pass_hz().min(skip), out.target_high_pass_hz());
+    }
+}
+
+fn ride_style_filters(
+    progress: f64,
+    plan: &TransitionPlan,
+    out: &mut TransitionFilter,
+    inc: &mut TransitionFilter,
+) {
     match plan.style {
         TransitionStyle::DjFilter => ride_filter_sweep(progress, plan, out, inc),
         TransitionStyle::DjBlend => {

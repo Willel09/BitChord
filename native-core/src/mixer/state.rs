@@ -58,6 +58,8 @@ pub(super) struct MixerState {
     /// about it is one line per track rather than one per chunk.
     pub(super) warned_no_duration: bool,
     pub(super) transition: Option<TransitionState>,
+    /// A skip-mix waiting for its incoming's first audio.
+    pub(super) pending_skip: Option<super::skip_mix::PendingSkip>,
     pub(super) retiring: Vec<RetiringVoice>,
     /// Reusable storage for one mixer chunk and the decks feeding it.
     pub(super) render_scratch: Vec<f32>,
@@ -277,6 +279,7 @@ impl MixerState {
         self.sing.reset();
         self.pipeline_tail_frames = 0;
         self.transition = None;
+        self.pending_skip = None;
         self.incoming = None;
         self.pending_next = None;
         self.retiring.clear();
@@ -552,6 +555,7 @@ impl MixerState {
         if self.reject_pending_swap() {
             return;
         }
+        self.pending_skip = None;
         let Some(t) = &self.transition else {
             return;
         };

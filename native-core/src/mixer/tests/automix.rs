@@ -139,47 +139,6 @@ fn analyzed_plan_replaces_safety_plan_only_while_arming() {
 }
 
 #[test]
-fn skip_mix_starts_a_two_beat_echo_when_an_armed_grid_exists() {
-    let dir = std::env::temp_dir().join(format!("bitchord-am5-skip-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let outgoing = dir.join("out.wav");
-    let incoming = dir.join("in.wav");
-    test_wav(&outgoing, 12.0, 440.0);
-    test_wav(&incoming, 12.0, 660.0);
-
-    let mut state = armed_test_state(&outgoing, &incoming, Phase::Arming);
-    state.transition.as_mut().unwrap().plan.beat_seconds = 0.5;
-    assert!(state.begin_skip_mix().is_some());
-    state.consider_start_fade();
-
-    let transition = state.transition.as_ref().unwrap();
-    assert!(transition.phase == Phase::Fading);
-    assert_eq!(transition.plan.style, TransitionStyle::EchoOut);
-    assert_eq!(transition.fade_frames, 44_100);
-    assert_eq!(
-        transition.fx.as_ref().unwrap().window_frames(),
-        transition.fade_frames
-    );
-    assert_eq!(transition.plan.reason, "skip-mix:");
-}
-
-#[test]
-fn skip_mix_without_a_grid_keeps_the_existing_cut_fallback() {
-    let dir = std::env::temp_dir().join(format!("bitchord-am5-no-grid-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let outgoing = dir.join("out.wav");
-    let incoming = dir.join("in.wav");
-    test_wav(&outgoing, 12.0, 440.0);
-    test_wav(&incoming, 12.0, 660.0);
-
-    let mut state = armed_test_state(&outgoing, &incoming, Phase::Arming);
-    assert!(state.begin_skip_mix().is_none());
-    state.promote_incoming();
-    assert_eq!(state.current.as_ref().unwrap().info.title, "in");
-    assert!(state.transition.is_none());
-}
-
-#[test]
 fn throttled_intro_fixture_keeps_analyzed_wins_at_or_above_ninety_percent() {
     const DOWNLOAD_RATE_KIB_PER_SECOND: u64 = 64;
     const ANALYSIS_TIME_MS: u64 = 350;
