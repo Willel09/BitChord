@@ -160,7 +160,10 @@ struct MeshBackdrop: View {
             blob2 = mesh.blobs[2]
             blob3 = mesh.blobs[3]
         }
-        if animated && !reduceAnimation {
+        // The player gradient only changes colour, never moves, so it keeps
+        // its cross-fade under Reduce Motion instead of snapping on a new
+        // cover; the drifting wash still stops.
+        if animated && (!reduceAnimation || style == .player) {
             withAnimation(.easeInOut(duration: style == .player ? 0.45 : 1.4), run)
         } else {
             run()

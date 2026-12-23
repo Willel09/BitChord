@@ -74,14 +74,19 @@ struct SleeveArt: View {
         }
         .frame(width: side, height: side)
         .clipShape(.rect(cornerRadius: PlayerArtStyle.radius(for: side), style: .continuous))
+        // The shadow settles with the sleeve: deep and lifted while playing,
+        // closer and softer once it has shrunk back on pause.
         .shadow(
-            color: .black.opacity(side < 120 ? 0.3 : 0.5),
-            radius: side < 120 ? 6 : 24,
-            y: side < 120 ? 3 : 12
+            color: .black.opacity(side < 120 ? 0.3 : (isPlaying ? 0.5 : 0.32)),
+            radius: side < 120 ? 6 : (isPlaying ? 24 : 12),
+            y: side < 120 ? 3 : (isPlaying ? 12 : 6)
         )
-        .scaleEffect(isPlaying ? 1 : 0.86)
+        // Ambient drift only on the big still sleeve: never under a motion
+        // canvas or a music video, never in the small lyrics/queue header.
+        .ambientArtBreathing(isPlaying && canvasActive && effectiveCanvasURL == nil && side >= 120)
+        .scaleEffect(isPlaying ? 1 : PlayerArtMotion.pausedScale)
         .animation(
-            reduceMotion ? nil : .spring(response: 0.85, dampingFraction: 0.75),
+            PlayerArtMotion.reduced(reduceMotion) ? nil : PlayerArtMotion.pauseSpring,
             value: isPlaying
         )
         .frame(width: side, height: side)
@@ -146,6 +151,9 @@ struct HeroArtwork: View {
                 ArtworkView(entry: entry, side: max(geo.size.width, geo.size.height))
                     .frame(width: geo.size.width, height: geo.size.height)
                     .clipped()
+                    // Upward drift and a >1 scale only, so the banner's edges
+                    // never come into view; off under a canvas or video.
+                    .ambientArtBreathing(isPlaying && canvasActive && canvasURL == nil)
                     .allowsHitTesting(false)
                 CanvasPlayer(
                     url: canvasURL,
