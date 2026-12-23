@@ -852,63 +852,87 @@ final class PlaybackController {
                 throw error
             }
         }
-        positionTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
-            Task { @MainActor in
-                guard let self else { return }
-                for event in drainTechnicalEvents() { self.debugLog.record(event) }
-                self.pollWidgetCommands()
-                self.pollStreamRecovery()
-                if self.racingLossless && !QualityUpgrade.isRacing(self.current?.id) {
-                    self.racingLossless = false
-                }
-                guard self.state == .playing else { return }
-                // Load/handoff snapshots precede the first rendered chunk. Refresh
-                // engine evidence as playback changes; do not display that stale snapshot.
-                if self.dolbyRenderer == nil {
-                    let latest = self.engine.nerdStats()
-                    if self.nerd != latest { self.nerd = latest }
-                }
-                self.position = self.playbackPosition
-                self.positionSampledAt = Date()
-                self.nowPlaying.update(position: self.position)
-                if let sample = self.pendingPlaybackLatency,
-                   sample.entryID == self.current?.id,
-                   let resolvedAt = sample.resolvedAt,
-                   let firstBufferAt = sample.firstBufferAt,
-                   self.position > sample.initialPosition + 0.01 {
-                    let audibleAt = ProcessInfo.processInfo.systemUptime
-                    let summary = String(
-                        format: "latency: tap→resolved %.0fms, →first buffer %.0fms, →first audible %.0fms (%@, %@)",
-                        (resolvedAt - sample.startedAt) * 1_000,
-                        (firstBufferAt - sample.startedAt) * 1_000,
-                        (audibleAt - sample.startedAt) * 1_000,
-                        sample.cacheState as NSString,
-                        sample.client as NSString
-                    )
-                    PlaybackDebugLog.shared.record(summary, about: sample.entryID)
-                    self.pendingPlaybackLatency = nil
-                }
-                // The periodic output-health NSLog that used to sit here is
-                // gone: every figure it carried — buffered frames, silent
-                // callbacks, rebuilds, xruns and the output peak — is on the
-                // Audio Pipeline sheet, live and without a console. It was the
-                // loudest thing in the log, five lines a second after every
-                // load, and it answered its question.
-                self.tickSleep()
-                self.tickScrobble()
-                self.tickHistory()
-                self.tickListening()
-                self.bestPartPositionDidUpdate()
-                self.feedAnalysisGovernor()
-                if Date().timeIntervalSince(self.lastPersistAt) >= 4 {
-                    self.lastPersistAt = Date()
-                    self.persistSession()
-                }
-            }
+        installPositionTimer()
+    }
+
+    /// (Re)creates the position tick at the rate the app's visibility asks for:
+    /// 4 Hz while a scene is on screen, 1 Hz in the background (screen locked
+    /// or another app in front), where nothing draws the playhead and Now
+    /// Playing runs its own clock. Called on engine start and on every
+    /// foreground/background change once the engine is up.
+    func installPositionTimer() {
+        let interval = PowerPolicy.positionTickInterval
+        if let positionTimer, positionTimer.isValid, positionTimer.timeInterval == interval { return }
+        positionTimer?.invalidate()
+        positionTimer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.positionTick() }
         }
         // Lets the system coalesce this wakeup with others; the tick reads
         // the engine clock, so a few ms of slack shows nowhere.
-        positionTimer?.tolerance = 0.03
+        positionTimer?.tolerance = interval * 0.12
+    }
+
+    /// Re-tunes a running position tick; a stopped engine has none to tune.
+    func retunePositionTimer() {
+        guard positionTimer != nil else { return }
+        installPositionTimer()
+    }
+
+    private func positionTick() {
+        PowerDiagnostics.shared.note(.positionTick)
+        for event in drainTechnicalEvents() { self.debugLog.record(event) }
+        self.pollWidgetCommands()
+        self.pollStreamRecovery()
+        if self.racingLossless && !QualityUpgrade.isRacing(self.current?.id) {
+            self.racingLossless = false
+        }
+        guard self.state == .playing else { return }
+        // Load/handoff snapshots precede the first rendered chunk. Refresh
+        // engine evidence as playback changes; do not display that stale snapshot.
+        if self.dolbyRenderer == nil {
+            let latest = self.engine.nerdStats()
+            if self.nerd != latest { self.nerd = latest }
+        }
+        self.position = self.playbackPosition
+        self.positionSampledAt = Date()
+        self.nowPlaying.update(position: self.position)
+        if let sample = self.pendingPlaybackLatency,
+           sample.entryID == self.current?.id,
+           let resolvedAt = sample.resolvedAt,
+           let firstBufferAt = sample.firstBufferAt,
+           self.position > sample.initialPosition + 0.01 {
+            let audibleAt = ProcessInfo.processInfo.systemUptime
+            let summary = String(
+                format: "latency: tap→resolved %.0fms, →first buffer %.0fms, →first audible %.0fms (%@, %@)",
+                (resolvedAt - sample.startedAt) * 1_000,
+                (firstBufferAt - sample.startedAt) * 1_000,
+                (audibleAt - sample.startedAt) * 1_000,
+                sample.cacheState as NSString,
+                sample.client as NSString
+            )
+            PlaybackDebugLog.shared.record(summary, about: sample.entryID)
+            self.pendingPlaybackLatency = nil
+        }
+        // The periodic output-health NSLog that used to sit here is
+        // gone: every figure it carried — buffered frames, silent
+        // callbacks, rebuilds, xruns and the output peak — is on the
+        // Audio Pipeline sheet, live and without a console. It was the
+        // loudest thing in the log, five lines a second after every
+        // load, and it answered its question.
+        self.tickSleep()
+        self.tickScrobble()
+        self.tickHistory()
+        self.tickListening()
+        self.bestPartPositionDidUpdate()
+        self.feedAnalysisGovernor()
+        // Every 4 s in the foreground; every 15 s in the background, where the
+        // tick runs at 1 Hz and nobody watches the queue (backgrounding
+        // itself already saved it).
+        if Date().timeIntervalSince(self.lastPersistAt) >= (PowerPolicy.backgrounded ? 15 : 4) {
+            self.lastPersistAt = Date()
+            self.persistSession()
+            PowerDiagnostics.shared.note(.sessionWrite)
+        }
     }
 
     /// A running output can survive in the background while iOS temporarily

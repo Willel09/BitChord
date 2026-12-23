@@ -164,6 +164,23 @@ extension PlaybackController {
         // resolves a stream: it analyzes only local or completed cached files.
         let fallback = tasteScores(snapshot)
         sequencingTask = Task(priority: .utility) { [weak self] in
+            // Settle first: a burst of skips or queue edits reschedules this
+            // every second, and each run used to start fresh beat analyses
+            // that the next skip threw away (the native pass cannot be
+            // cancelled mid-file).
+            try? await Task.sleep(for: .seconds(2))
+            if Task.isCancelled { PowerDiagnostics.shared.note(.sequencerDeferred); return }
+            PowerDiagnostics.shared.note(.sequencerRun)
+            // Ranking by transition fit is optional work beyond the two
+            // committed rows (which the engine analyses on its own). It runs
+            // in full only when the governor allows batch analysis (charging,
+            // or on battery above half, cool, on screen); otherwise only the
+            // first two candidates are analysed, and none under Low Power Mode
+            // or serious heat. Taste order covers the rest, as it always did
+            // for files that are not cached.
+            let governor = AnalysisResourceGovernor.shared
+            let candidateCap = governor.budget.allowSpeculativeLookahead == 0 ? 0
+                : (governor.allowsBatchAnalysis ? 12 : 2)
             var transitionFits: [Int: Double] = [:]
             var analyzedChain: [Int] = []
             var analyzedTracks = 0
@@ -171,7 +188,7 @@ extension PlaybackController {
             var skippedForBudget = 0
             let analysisByteBudget: Int64 = 512 * 1024 * 1024
 
-            if let currentPath, FileManager.default.fileExists(atPath: currentPath), listPositions.count > 1 {
+            if candidateCap > 0, let currentPath, FileManager.default.fileExists(atPath: currentPath), listPositions.count > 1 {
                 var candidates: [(position: Int, path: String, text: String)] = []
                 for position in PlaybackQueuePolicy.ranked(listPositions, scores: fallback) {
                     if Task.isCancelled { return }
@@ -193,9 +210,11 @@ extension PlaybackController {
                     }
                     analyzedBytes += bytes
                     candidates.append((position, path, entry.itemText))
+                    if candidates.count >= candidateCap { break }
                 }
 
                 analyzedTracks = candidates.count
+                PowerDiagnostics.shared.note(.rankedCandidates, count: candidates.count)
                 var remaining = candidates
                 var previousPath = currentPath
                 var previousText = current.itemText
@@ -223,7 +242,7 @@ extension PlaybackController {
             }
 
             if let currentPath, FileManager.default.fileExists(atPath: currentPath) {
-                for positions in [Array(autoplayPositions.prefix(12))] {
+                for positions in [Array(autoplayPositions.prefix(candidateCap))] {
                     var paths: [String] = []
                     var texts: [String] = []
                     var available: [Int] = []
@@ -244,6 +263,7 @@ extension PlaybackController {
                     }
                     guard !Task.isCancelled else { return }
                     if paths.count > 1 {
+                        PowerDiagnostics.shared.note(.rankedCandidates, count: paths.count)
                         let ranked = await AutomixQueueRanker.shared.rank(
                             currentPath: currentPath, candidatePaths: paths,
                             currentText: current.itemText, candidateTexts: texts,
@@ -260,7 +280,7 @@ extension PlaybackController {
             }
             if !listPositions.isEmpty {
                 PlaybackDebugLog.shared.record(
-                    "AutoMix list window rows=\(listPositions.count) analyzedTracks=\(analyzedTracks) candidateBytes=\(analyzedBytes) networkBytes=0 budgetSkipped=\(skippedForBudget)"
+                    "AutoMix list window rows=\(listPositions.count) analyzedTracks=\(analyzedTracks) candidateBytes=\(analyzedBytes) networkBytes=0 budgetSkipped=\(skippedForBudget) cap=\(candidateCap)"
                 )
             }
             guard let self, !Task.isCancelled, self.sequencingGeneration == generation,

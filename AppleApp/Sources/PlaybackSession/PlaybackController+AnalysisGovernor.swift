@@ -37,6 +37,13 @@ extension PlaybackController {
     /// the position timer (every 0.25 s); the governor debounces re-evaluation
     /// so frequent feeds collapse into one recomputation.
     func feedAnalysisGovernor() {
+        // At most once a second: the governor only reacts to threshold
+        // crossings and debounces by 2 s, so the 4 Hz tick bought nothing but
+        // a bridged settings read and an overlay-cache lookup per tick.
+        let now = ProcessInfo.processInfo.systemUptime
+        guard now - GovernorFeed.lastFeedAt >= 0.95 else { return }
+        GovernorFeed.lastFeedAt = now
+        PowerDiagnostics.shared.note(.governorFeed)
         let governor = AnalysisResourceGovernor.shared
 
         // Video active: the current entry is a video and the session's video
@@ -62,10 +69,9 @@ extension PlaybackController {
         if let next = nextEntry {
             // The next track is "analysed" when its overlay is cached for the
             // source file the engine would open for it.
-            if let source = loadedSourcePath,
-               AutomixOverlayCache.load(forFilePath: source) != nil {
+            if let source = loadedSourcePath, GovernorFeed.overlayCached(source, now: now) {
                 nextAnalysed = true
-            } else if next.isLocal, AutomixOverlayCache.load(forFilePath: next.source) != nil {
+            } else if next.isLocal, GovernorFeed.overlayCached(next.source, now: now) {
                 nextAnalysed = true
             }
         }
@@ -79,5 +85,23 @@ extension PlaybackController {
     /// sheet, e.g. "Efficient · Low Power Mode · 1 thread".
     var analysisBudgetSummary: String {
         AnalysisResourceGovernor.shared.budget.summaryLine
+    }
+}
+
+/// State for `feedAnalysisGovernor`, which extensions cannot store.
+@MainActor
+private enum GovernorFeed {
+    static var lastFeedAt: TimeInterval = -.infinity
+    private static var overlayAnswers: [String: (cached: Bool, at: TimeInterval)] = [:]
+
+    /// `AutomixOverlayCache.load` stats the file, reads and JSON-decodes the
+    /// whole overlay (every beat of the track). The answer only changes when
+    /// an analysis lands, so it is reused for 10 s per path.
+    static func overlayCached(_ path: String, now: TimeInterval) -> Bool {
+        if let answer = overlayAnswers[path], now - answer.at < 10 { return answer.cached }
+        let cached = AutomixOverlayCache.load(forFilePath: path) != nil
+        if overlayAnswers.count > 16 { overlayAnswers.removeAll() }
+        overlayAnswers[path] = (cached, now)
+        return cached
     }
 }

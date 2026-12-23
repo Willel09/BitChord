@@ -135,6 +135,38 @@ enum AnalysisResourcePolicy {
     /// Buffered-frame floor below which playback is considered under pressure.
     static let bufferPressureThreshold: UInt64 = 8192
 
+    static func bufferPressure(_ bufferedFrames: UInt64) -> Bool {
+        bufferedFrames < bufferPressureThreshold
+    }
+
+    static func withinUrgencyWindow(_ secondsUntilTransition: Double?) -> Bool {
+        guard let seconds = secondsUntilTransition else { return false }
+        return seconds >= 0 && seconds <= urgencyThreshold
+    }
+
+    /// Battery level at or above which optional batch analysis may run on
+    /// battery power.
+    static let batchAnalysisBatteryFloor: Float = 0.5
+
+    /// Whether optional, batch-sized analysis may run: work that improves an
+    /// order or a choice but that no sound waits on (ranking a dozen autoplay
+    /// candidates by transition fit). The next transition's own analysis is
+    /// never gated by this.
+    ///
+    /// Opportunistic: on external power always (unless the device is hot or in
+    /// Low Power Mode); on battery only above half charge, cool, and with a
+    /// scene on screen. In the background the Neural Engine path is off, so
+    /// every beat pass would run on the CPU instead.
+    static func allowsBatchAnalysis(_ snapshot: AnalysisSignalSnapshot, backgrounded: Bool) -> Bool {
+        if snapshot.isLowPowerMode { return false }
+        if snapshot.thermalState == .serious || snapshot.thermalState == .critical { return false }
+        // A level of -1 means unknown (no battery, or monitoring off): treated
+        // as mains power, like the policy above.
+        if snapshot.isCharging || snapshot.batteryLevel < 0 { return true }
+        if backgrounded { return false }
+        return snapshot.thermalState != .fair && snapshot.batteryLevel >= batchAnalysisBatteryFloor
+    }
+
     static func budget(for snapshot: AnalysisSignalSnapshot) -> AnalysisBudget {
         let userCap = max(1, min(4, snapshot.userThreadUpperBound))
         let thermal = snapshot.thermalState
@@ -143,7 +175,7 @@ enum AnalysisResourcePolicy {
         let serious = thermal == .serious
         let fair = thermal == .fair
         let lowBattery = snapshot.batteryLevel >= 0 && snapshot.batteryLevel < 0.20 && !snapshot.isCharging
-        let bufferPressure = snapshot.bufferedFrames < bufferPressureThreshold
+        let bufferPressure = Self.bufferPressure(snapshot.bufferedFrames)
         let videoActive = snapshot.isVideoActive
 
         // Urgency: the next transition is close and its analysis is not done.
@@ -420,9 +452,14 @@ final class AnalysisResourceGovernor: @unchecked Sendable {
     }
 
     /// Current playback buffer health, in frames.
+    ///
+    /// Re-evaluates only when the reading crosses the pressure threshold: the
+    /// count moves on every 0.25 s feed, and re-arming the debounce on every
+    /// move kept it from ever firing while music played.
     func noteBufferHealth(bufferedFrames: UInt64) {
         lock.lock()
-        let changed = fedBufferedFrames != bufferedFrames
+        let changed = AnalysisResourcePolicy.bufferPressure(fedBufferedFrames)
+            != AnalysisResourcePolicy.bufferPressure(bufferedFrames)
         fedBufferedFrames = bufferedFrames
         lock.unlock()
         if changed { scheduleReevaluation() }
@@ -434,8 +471,12 @@ final class AnalysisResourceGovernor: @unchecked Sendable {
     /// - Parameter isNextTrackAnalysed: whether the next track's analysis is
     ///   already cached.
     func noteTransitionUrgency(secondsUntilTransition: Double?, isNextTrackAnalysed: Bool) {
+        // Only crossing into or out of the urgency window matters to the
+        // policy; the countdown itself changes on every feed (see
+        // `noteBufferHealth`).
         lock.lock()
-        let changed = fedSecondsUntilTransition != secondsUntilTransition
+        let changed = AnalysisResourcePolicy.withinUrgencyWindow(fedSecondsUntilTransition)
+            != AnalysisResourcePolicy.withinUrgencyWindow(secondsUntilTransition)
             || fedIsNextTrackAnalysed != isNextTrackAnalysed
         fedSecondsUntilTransition = secondsUntilTransition
         fedIsNextTrackAnalysed = isNextTrackAnalysed

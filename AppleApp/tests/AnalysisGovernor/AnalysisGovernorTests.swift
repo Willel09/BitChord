@@ -28,6 +28,8 @@ enum AnalysisGovernorTests {
         try testSummaryLine()
         try testNextTrackAnalysedNotUrgent()
         try testHeadReadLimits()
+        try testBatchAnalysisIsOpportunistic()
+        try testFeedThresholdBuckets()
         print("analysis governor tests passed")
     }
 
@@ -116,6 +118,35 @@ enum AnalysisGovernorTests {
     }
 
     /// Low battery (below 20%, not charging): mild pressure like fair thermal.
+    /// Batch ranking runs on power, or on battery above half while cool and
+    /// on screen; never under Low Power Mode or serious heat.
+    private static func testBatchAnalysisIsOpportunistic() throws {
+        let allows = AnalysisResourcePolicy.allowsBatchAnalysis
+        try expect(allows(snapshot(batteryLevel: 0.3, isCharging: true), true), "charging allows, even backgrounded")
+        try expect(allows(snapshot(batteryLevel: -1, isCharging: false), false), "unknown battery is treated as power")
+        try expect(allows(snapshot(batteryLevel: 0.8, isCharging: false), false), "on screen above half allows")
+        try expect(!allows(snapshot(batteryLevel: 0.8, isCharging: false), true), "backgrounded on battery refuses (CPU-only beat pass)")
+        try expect(!allows(snapshot(batteryLevel: 0.49, isCharging: false), false), "below half on battery refuses")
+        try expect(!allows(snapshot(thermalState: .fair, batteryLevel: 0.9, isCharging: false), false), "warm on battery refuses")
+        try expect(!allows(snapshot(isLowPowerMode: true, batteryLevel: 0.9, isCharging: true), false), "Low Power Mode refuses")
+        try expect(!allows(snapshot(thermalState: .serious, isCharging: true), false), "serious thermal refuses")
+    }
+
+    /// The live governor re-evaluates on threshold crossings only; these are
+    /// the buckets it compares.
+    private static func testFeedThresholdBuckets() throws {
+        try expect(!AnalysisResourcePolicy.bufferPressure(.max), "full buffer is no pressure")
+        try expect(!AnalysisResourcePolicy.bufferPressure(AnalysisResourcePolicy.bufferPressureThreshold), "threshold is no pressure")
+        try expect(AnalysisResourcePolicy.bufferPressure(AnalysisResourcePolicy.bufferPressureThreshold - 1), "below threshold is pressure")
+        try expect(!AnalysisResourcePolicy.withinUrgencyWindow(nil), "no plan is not urgent")
+        try expect(!AnalysisResourcePolicy.withinUrgencyWindow(31), "31 s is outside the window")
+        try expect(AnalysisResourcePolicy.withinUrgencyWindow(30) && AnalysisResourcePolicy.withinUrgencyWindow(0), "0...30 s is inside")
+        try expect(!AnalysisResourcePolicy.withinUrgencyWindow(-1), "past cue is not urgent")
+        // The budget agrees with the buckets.
+        let urgent = AnalysisResourcePolicy.budget(for: snapshot(secondsUntilNextTransition: 30))
+        try expect(urgent.taskPriority == .userInitiated, "inside the window is urgent")
+    }
+
     private static func testLowBatteryMildPressure() throws {
         let budget = AnalysisResourcePolicy.budget(for: snapshot(batteryLevel: 0.15, isCharging: false))
         try expect(budget.maxConcurrentJobs == 2, "low battery caps at 2 jobs")

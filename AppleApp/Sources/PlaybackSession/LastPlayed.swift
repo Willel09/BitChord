@@ -23,6 +23,8 @@ enum LastPlayed {
     private static let backupKey = "bitchord_last_played_previous"
     private static let keepBehind = 10
     private static let maxTracks = 60
+    /// The snapshot this process last wrote to `UserDefaults.standard`.
+    nonisolated(unsafe) private static var lastWritten: Data?
 
     static func save(
         tracks: [QueueEntry],
@@ -62,11 +64,20 @@ enum LastPlayed {
             contextBaseIndex: max(0, contextBaseIndex) + droppedContextRows
         )
         if let data = try? JSONEncoder().encode(stored) {
-            if let previous = defaults.data(forKey: key),
-               let decoded = try? JSONDecoder().decode(Stored.self, from: previous), !decoded.tracks.isEmpty {
+            // Saved every few seconds while playing. Unchanged bytes are not
+            // written again; and a previous snapshot this process wrote is
+            // known good (`tracks` is never empty here), so only one written
+            // by an earlier run is decoded to check it before it becomes the
+            // backup.
+            let previous = defaults.data(forKey: key)
+            if previous == data { return }
+            if let previous,
+               (previous == lastWritten && defaults === UserDefaults.standard)
+                || ((try? JSONDecoder().decode(Stored.self, from: previous))?.tracks.isEmpty == false) {
                 defaults.set(previous, forKey: backupKey)
             }
             defaults.set(data, forKey: key)
+            if defaults === UserDefaults.standard { lastWritten = data }
         }
     }
 
