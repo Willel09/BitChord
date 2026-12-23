@@ -41,8 +41,8 @@ em_proxy.
 - Info.plist additions on the app: `BGTaskSchedulerPermittedIdentifiers` +=
   `app.bitchord.self-refresh`; `UIBackgroundModes` keep existing + `fetch`,
   `processing`; `ALTDeviceID` = device UDID; `BitChordSelfSign` = true.
-- Embed the signing cert as `ALTCertificate.p12` in the app bundle (as
-  AltStore/kernl) only if needed by the refresh; preferred: Documents.
+- The signing cert is NOT embedded in the bundle (no `ALTCertificate.p12`);
+  it travels in Documents (`SelfSign/identity.p12`).
 
 ## Files the Mac setup copies into the app's Documents (house_arrest VendDocuments)
 `SelfSign/pairing.plist` (lockdown pairing file, with WiFi debugging enabled
@@ -64,7 +64,7 @@ stdout JSON lines:
 - `{"event":"need_credentials"}` / `{"event":"need_two_factor","method":"device|sms"}`
 - `{"event":"too_many_certificates","certificates":[{"serial":"…","name":"…","created":"…"}]}`
 - `{"event":"progress","fraction":0.42,"message":"Signing…"}`
-- `{"event":"error","code":"wrong_password|locked|2fa_wrong|app_limit|no_device|untrusted|developer_mode_off|anisette|network|other","message":"human text"}`
+- `{"event":"error","code":"wrong_password|locked|2fa_wrong|app_limit|app_id_limit|no_device|untrusted|developer_mode_off|anisette|network|other","message":"human text"}`
 - `{"event":"done","bundle_id":"…","expires":"ISO8601"}`
 Remembered Apple ID → macOS Keychain (service `app.bitchord.iphone-setup`).
 Anisette: default `https://ani.iloader.app` (same as kernl/iloader),
@@ -72,15 +72,24 @@ overridable with `BITCHORD_ANISETTE_URL`.
 
 ## iOS FFI (UniFFI, crate bitchord-sideload, feature "ios")
 ```
-fn start_loopback_proxy(bind: String) -> Result<(), SideloadError>   // em_proxy on 127.0.0.1:51820
+fn start_loopback_proxy(bind: String) -> Result<(), SideloadError>   // loopback WG peer on 127.0.0.1:51820 ("" = default); no-op if running
 fn stop_loopback_proxy()
+fn wireguard_keys() -> WireguardKeys          // fixed pair this proxy expects (base64)
+fn wireguard_config() -> String               // complete .conf text using those keys
 fn device_reachable(pairing_plist_path: String, host: String /* "10.7.0.1" */, timeout_ms: u32) -> bool
 fn refresh_self(req: RefreshRequest, listener: Box<dyn RefreshListener>) -> Result<RefreshResult, SideloadError>
-record RefreshRequest { app_bundle_path, documents_dir, apple_id, password, host, anisette_url }
-callback RefreshListener { progress(fraction, message); two_factor_code() -> Option<String> }
+record RefreshRequest { app_bundle_path, documents_dir /* app Documents; reads SelfSign/… */, apple_id, password, host, anisette_url: Option<String> }
+record WireguardKeys { private_key /* [Interface] PrivateKey */, peer_public_key /* [Peer] PublicKey */ }
+callback RefreshListener { progress(fraction: f64, message: String); two_factor_code() -> Option<String> /* may block for minutes */ }
 record RefreshResult { expires_unix: i64 }
 enum SideloadError { NotReachable, WrongPassword, TwoFactorRequired, AppLimit, Network, Other{message} }
 ```
+Generated Swift (AppleApp/Generated/Sideload.swift, module SideloadFFI):
+`startLoopbackProxy(bind:) throws`, `stopLoopbackProxy()`, `wireguardKeys() -> WireguardKeys`,
+`wireguardConfig() -> String`, `deviceReachable(pairingPlistPath:host:timeoutMs:) -> Bool`,
+`refreshSelf(req:listener:) throws -> RefreshResult`; protocol `RefreshListener: AnyObject, Sendable`
+{ `progress(fraction: Double, message: String)`, `twoFactorCode() -> String?` }.
+All functions are synchronous and may block: call them off the main thread.
 refresh_self: log in, ensure cert (reuse identity.p12 when still valid),
 ensure app IDs + group, new profiles, re-sign a copy of the running bundle
 (from `app_bundle_path` into a temp dir), upload via AFC + installation_proxy
@@ -89,19 +98,62 @@ replaces it ("closes once, open it again").
 
 ## WireGuard
 iOS app offers "Add BitChord to WireGuard": a `.conf` shared via
-UIActivityViewController / `wireguard://` is not supported, so share file:
+UIActivityViewController / `wireguard://` is not supported, so share file
+(`wireguard_config()` returns exactly this):
 ```
 [Interface]
-PrivateKey = <generated>
+PrivateKey = <wireguard_keys().private_key>
 Address = 10.7.0.0/32
 [Peer]
-PublicKey = <matching em_proxy key>
+PublicKey = <wireguard_keys().peer_public_key>
 AllowedIPs = 10.7.0.1/32
 Endpoint = 127.0.0.1:51820
 ```
-(Match exactly what SideStore/em_proxy expects; core exposes the keys.)
+The keys are BitChord's own fixed constants, NOT em_proxy/SideStore's: the
+loopback peer is our own boringtun (BSD-3-Clause) implementation because
+em_proxy is AGPL-3.0. A SideStore WireGuard profile therefore does not work
+with BitChord's proxy (LocalDevVPN needs no keys and works as is).
 
 ## Safety for agents
 No Apple ID logins, no installs, no pairing changes on the real iPhone during
 development. Read-only device listing is fine. The coordinator runs the real
 end-to-end with the user.
+
+## Core implementation notes (agent core) — additions/deviations
+- Error codes: added `app_id_limit` (free Apple IDs: 10 new App IDs per 7
+  days). `developer_mode_off` only appears if installd refuses for that
+  reason; with Developer Mode off the install still proceeds: the `device`
+  event says `"developer_mode":false` and the CLI reveals the Developer Mode
+  switch in Settings (AMFI) so the user can turn it on afterwards.
+- `device` event has an extra `"connection":"usb"|"wifi"`; `need_two_factor`
+  may carry `"numbers":[{"id":1,"number":"+1 •••• 12"}]` and `"last_error"`.
+- Extra stdin answers: `{"sms":<id>}` (text the code to that number),
+  `{"send_to_devices":true}`, `{"resend":true}`, `{"cancel":true}`;
+  `{"revoke":["A","B"]}` (several), `{"revoke":null}` / `[]` = don't revoke
+  (then: `error` code `other`, "Nothing was revoked…"). Without `--json` the
+  CLI prints text and also accepts plain-text answers.
+- Exit status: 0 after `done` (or `devices` listing), 1 after an `error`
+  event, 2 usage error. `forget` prints a `step finish done` line.
+- Pairing: the CLI reuses usbmuxd's existing pair record when the Mac is
+  already trusted (no second Trust prompt) and only pairs (cable required)
+  when it isn't; then sets `EnableWifiDebugging` + `EnableWifiConnections`
+  (domain `com.apple.mobile.wireless_lockdown`). `rppairing.plist` is made
+  via `com.apple.dt.remotepairingdeviced.lockdown` when available
+  (best effort; otherwise classic pairing only).
+- `refresh-usb` re-signs/reinstalls and refreshes only identity.p12/json.
+- `identity.json` = `{team_id, cert_serial, p12_password, machine_name:"BitChord",
+  cert_expires_unix}`. The phone keeps its own anisette state + key copy in
+  `SelfSign/state.json` (created by `refresh_self`; keep it, deleting it
+  makes Apple see a new "Mac" and may ask for 2FA again).
+- Mac CLI state: Keychain service `app.bitchord.iphone-setup`, account
+  `apple-id` (JSON {apple_id,password}) only. Anisette state + certificate
+  key: `~/Library/Application Support/BitChord iPhone Setup/state.json` (0600).
+- Certificate machine name is `BitChord` on both sides; the phone seeds the
+  key from identity.p12 so it reuses the Mac's certificate.
+- Linking: SideloadFFI.xcframework (ios-arm64, ios-arm64-simulator,
+  macos-arm64) is a static framework; link it with `embed: false` plus SDK
+  `Security.framework`, `CoreFoundation.framework`, `libiconv.tbd`. Its
+  object exports only UniFFI symbols so it links next to NativeCoreFFI
+  (otherwise `rust_eh_personality` is a duplicate symbol). ~3.5 MB code+data.
+- Setup needs the iPhone on a cable (or usbmuxd Wi-Fi sync visible in
+  Finder); a phone seen only by CoreDevice/devicectl is not listed.
