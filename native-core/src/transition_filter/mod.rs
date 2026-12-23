@@ -118,8 +118,13 @@ impl TransitionFilter {
         OFF_HZ
     }
 
+    /// The low-pass the filter is gliding to.
+    pub(crate) fn target_low_pass_hz(&self) -> f32 {
+        self.target_low_pass_hz
+    }
+
     /// The high-pass the filter is gliding to.
-    #[cfg(test)]
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn target_high_pass_hz(&self) -> f32 {
         self.target_high_pass_hz
     }

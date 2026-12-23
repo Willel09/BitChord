@@ -7,7 +7,7 @@ use super::curves::{
 };
 use super::state::{MixerState, Phase, TransitionState};
 use super::types::{
-    TrackInfo, TrackSource, TransitionPlan, TransitionStyle, LOOPMIX_HANDOVER_SEC,
+    TrackSource, TransitionPlan, TransitionStyle, LOOPMIX_HANDOVER_SEC,
     LOOPMIX_HIGH_PASS_FROM_HZ, LOOPMIX_HIGH_PASS_TO_HZ,
 };
 use super::voice::Voice;
@@ -28,6 +28,10 @@ impl MixerState {
     /// analysed plan because the safety one already armed is how a blend that
     /// was ready still played out to the file's last byte.
     pub(super) fn upgrade_armed_plan(&mut self, request: TrackSource) {
+        // A skip-mix's plan is the listener's, not the analysis's.
+        if self.pending_skip.is_some() {
+            return;
+        }
         let still_waiting = self
             .transition
             .as_ref()
@@ -74,59 +78,6 @@ impl MixerState {
             prime_voice(voice, self.device_rate);
         }
         log::info!("updated armed transition: fade={fade_s:.1}s cue={cue:.2}s rate={rate:.4}");
-    }
-
-    /// Convert an armed successor into an immediate two-beat EchoOut when a
-    /// trusted planner grid is present. The queue owner keeps its current skip
-    /// path when this returns `None`. This is the native short-window port of
-    /// upstream `DesktopAudioEngine.beginSkipMix`.
-    pub(super) fn begin_skip_mix(&mut self) -> Option<TrackInfo> {
-        let transition = self.transition.as_mut()?;
-        if !accepts_analyzed_plan(transition.phase, transition.swap) {
-            return None;
-        }
-        let beat = transition.plan.beat_seconds;
-        if !beat.is_finite() || !(0.25..=1.5).contains(&beat) {
-            return None;
-        }
-        let current = self.current.as_ref()?;
-        let incoming = self.incoming.as_ref()?;
-        let device_rate = self.device_rate.max(1);
-        let beat_frames = (beat * device_rate as f64).round().max(1.0) as u64;
-        let fade_frames = beat_frames.saturating_mul(2);
-        let fade_seconds = fade_frames as f64 / device_rate as f64;
-        if current
-            .audible_remaining_seconds()
-            .is_some_and(|remaining| remaining < fade_seconds)
-            || incoming
-                .audible_remaining_seconds()
-                .is_some_and(|remaining| remaining < fade_seconds)
-        {
-            return None;
-        }
-        let start = current.emitted_position_seconds();
-        let info = incoming.info.clone();
-        transition.fade_frames = fade_frames;
-        transition.plan.style = TransitionStyle::EchoOut;
-        transition.plan.fade_seconds = fade_seconds;
-        transition.plan.transition_end_seconds = start + fade_seconds;
-        transition.plan.effect_start_seconds = start;
-        transition.plan.effect_seconds = fade_seconds;
-        transition.plan.outgoing_hold_seconds = 0.0;
-        transition.plan.bed_fraction = 0.0;
-        transition.plan.bed_gain_db = 0.0;
-        transition.plan.dip_depth = 0.0;
-        transition.plan.dip_width = 0.0;
-        transition.plan.playback_rate = 1.0;
-        transition.plan.post_glide_seconds = 0.0;
-        transition.plan.reason = "skip-mix:".into();
-        if let Some(incoming) = &mut self.incoming {
-            incoming.base_plan_rate = 1.0;
-            incoming.post_glide_seconds = 0.0;
-            incoming.release_plan_stretch(self.playback_speed, self.device_rate);
-        }
-        log::info!("automix: skip-mix style=EchoOut window={fade_seconds:.2}s beat={beat:.3}s");
-        Some(info)
     }
 
     /// Opens a different file on a transition that has not started sounding.
@@ -365,6 +316,11 @@ impl MixerState {
     /// Starts the fade the moment the audible tail has shrunk to it — or, for
     /// gapless (zero window), at the exact end.
     pub(super) fn consider_start_fade(&mut self) {
+        // A skip waiting for its incoming's audio starts (or cuts) on its own
+        // terms; the ordinary schedule would start it into silence.
+        if self.poll_pending_skip() {
+            return;
+        }
         let Some(t) = &self.transition else {
             return;
         };
@@ -467,7 +423,7 @@ impl MixerState {
         if let Some(t) = &mut self.transition {
             t.phase = Phase::Fading;
             t.handed_off = true;
-            t.fx = if t.plan.reason.starts_with("skip-mix:") {
+            t.fx = if t.plan.reason.starts_with("skip-mix:") && t.plan.style == TransitionStyle::EchoOut {
                 fx::DeckFx::new_skip_echo(device_rate, t.plan.beat_seconds)
             } else {
                 let phrase_window = fx::window_seconds(t.plan.style, t.plan.beat_seconds)

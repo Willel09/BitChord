@@ -22,6 +22,7 @@ mod handoff;
 mod levels;
 mod pitch;
 mod regions;
+mod skip;
 mod swaps;
 use std::time::Instant;
 
@@ -495,6 +496,7 @@ fn armed_test_state(
             effect_start_frame: 0,
             effect_input_gain: None,
         }),
+        pending_skip: None,
         retiring: Vec::new(),
         render_scratch: Vec::new(),
         voice_output_scratch: Vec::new(),

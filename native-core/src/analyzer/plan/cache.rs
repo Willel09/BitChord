@@ -345,6 +345,37 @@ pub(super) mod analysis_cache {
         }
     }
 
+    /// The beat grid of the most recent cached analysis of `path`, for a
+    /// skip-mix quantizing to the playhead. Never computes.
+    pub(crate) fn get_cached_grid(path: &str) -> Option<crate::analyzer::SkipGrid> {
+        let norm_path = path.strip_prefix("file://").unwrap_or(path);
+        let guard = cache()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        guard.order.iter().rev().find_map(|key| {
+            let key_path = key.0.strip_prefix("file://").unwrap_or(&key.0);
+            if key_path != norm_path {
+                return None;
+            }
+            guard.entries.get(key).map(|analysis| {
+                let beat = if analysis.bar_beat_seconds > 0.0 {
+                    analysis.bar_beat_seconds
+                } else if analysis.beat_interval > 0.0 {
+                    analysis.beat_interval
+                } else if analysis.bpm > 0.0 {
+                    60.0 / analysis.bpm
+                } else {
+                    0.0
+                };
+                crate::analyzer::SkipGrid {
+                    beat_seconds: beat,
+                    confidence: analysis.beat_confidence,
+                    downbeats: analysis.downbeats.clone(),
+                }
+            })
+        })
+    }
+
     pub(crate) fn get_cached_energy_curve(
         path: &str,
     ) -> Option<Vec<crate::analyzer::audio_analysis::EnergyPoint>> {

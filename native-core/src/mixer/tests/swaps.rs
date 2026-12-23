@@ -282,11 +282,12 @@ fn skip_promotes_queued_track_immediately() {
         .expect("a queued track must be visible to the skip peek");
     assert_eq!(queued.title, "Second");
     // The skip opens it now and reports the handoff, like a load would.
+    // (Skip-mix off: with it on the skip blends; see `tests::skip`.)
     let (reply, skipped) = crossbeam_channel::bounded(1);
     harness
         .tx
         .send(Command::SkipToPending {
-            skip_mix_enabled: true,
+            skip_mix_enabled: false,
             reply,
         })
         .unwrap();

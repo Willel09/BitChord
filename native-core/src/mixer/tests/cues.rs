@@ -233,6 +233,7 @@ fn the_recording_duration_takes_precedence_over_its_mix_out_anchor() {
         pending_next: None,
         warned_no_duration: false,
         transition: None,
+        pending_skip: None,
         retiring: Vec::new(),
         render_scratch: Vec::new(),
         voice_output_scratch: Vec::new(),
