@@ -169,8 +169,9 @@ fn the_blend_spans_the_fade_and_ends_where_the_fade_is_still_audible() {
     let mut inc = matched(0.0, 200.0);
     with_ending(&mut inc, 200.0, 1e9, |_| 0.8);
     let plan = plan_from(&out, &inc, 8.0, false);
+    // A bar-aligned blend ends on the outgoing's bar nearest the anchor.
     assert!(
-        (plan.transition_end_seconds - anchor).abs() < 0.05,
+        (plan.transition_end_seconds - anchor).abs() < 0.5,
         "end {} anchor {anchor}",
         plan.transition_end_seconds
     );

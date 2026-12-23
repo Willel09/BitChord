@@ -443,6 +443,27 @@ impl MixerState {
                 })
             })
             .filter(|error| error.is_finite());
+        // The start is checked once per chunk, so the outgoing is already up to
+        // 512 frames (11.6 ms at 44.1 kHz) past the planned downbeat when the
+        // incoming begins. Started from its cue, the incoming would sit that far
+        // behind the outgoing's grid for the whole blend — more than the 10 ms a
+        // kick flam starts to be heard. Skip the incoming's pre-rolled buffer by
+        // the same amount so both records are where the plan put them.
+        if let (Some(error), Some(incoming)) = (snap_error, self.incoming.as_mut()) {
+            let beat_aligned = self
+                .transition
+                .as_ref()
+                .is_some_and(|t| matches!(t.plan.style, TransitionStyle::DjBlend));
+            if beat_aligned {
+                let available =
+                    incoming.pending_dev.len().saturating_sub(incoming.pending_dev_cursor) / 2;
+                let skip = snap_skip_frames(error, device_rate, available);
+                incoming.pending_dev_cursor += skip * 2;
+                if skip > 0 {
+                    log::info!("fade start: incoming advanced {skip} frames to meet the downbeat");
+                }
+            }
+        }
         if let Some(t) = &mut self.transition {
             t.phase = Phase::Fading;
             t.handed_off = true;
@@ -707,8 +728,8 @@ impl MixerState {
     /// Drives a LoopMix transition from its beat clock: gains follow the
     /// upstream envelopes (outgoing holds then drains, incoming rises from
     /// bass-cut), the bass swaps over one bar mid-ramp, the outgoing drains
-    /// through a rising high-pass, and the incoming's tempo stretch glides
-    /// from the outgoing BPM home to unity across the ramp.
+    /// through a rising high-pass, and the incoming's tempo stretch holds the
+    /// outgoing BPM until the release (the glide home follows the mix).
     ///
     /// Returns true when the mix has reached its release point.
     fn drive_loopmix(&mut self) -> bool {
@@ -757,16 +778,6 @@ impl MixerState {
             TransitionFilter::off_hz(),
         );
 
-        // ---- Tempo ramp on the incoming ----------------------------------------
-        let ramp_start_t = clock.beat_times[clock.ramp_from as usize];
-        let ramp_p = if mix_t < ramp_start_t {
-            0.0
-        } else if mix_t >= ramp_end {
-            1.0
-        } else {
-            (mix_t - ramp_start_t) / (ramp_end - ramp_start_t).max(1e-9)
-        };
-
         if let Some(current) = &mut self.current {
             current.gain = out_gain;
             // Outgoing: bass swap cuts its low end as the swap completes,
@@ -786,11 +797,16 @@ impl MixerState {
             incoming
                 .filter
                 .set_cutoffs(TransitionFilter::open_hz(), in_bass_hz);
-            // Glide the tempo stretch home across the ramp.
-            let initial_stretch = incoming.base_plan_rate;
-            let target_rate = initial_stretch + (1.0 - initial_stretch) * ramp_p;
-            if (incoming.plan_rate - target_rate).abs() > 1e-4 {
-                incoming.set_plan_rate(target_rate);
+            // Hold the stretch for as long as the outgoing loop is audible.
+            // The outgoing is a captured loop replayed at its own tempo — it
+            // cannot follow a master-tempo ramp — so walking the incoming home
+            // across the ramp, as upstream's two-deck clock does, pulled the
+            // grids apart while both were playing: 30–105 ms of kick drift on
+            // the synthetic corpus, heard as flamming drums. The walk home
+            // happens after the release, over the plan's post-blend glide.
+            let held = incoming.base_plan_rate;
+            if (incoming.plan_rate - held).abs() > 1e-4 {
+                incoming.set_plan_rate(held);
             }
         }
 
@@ -881,4 +897,15 @@ impl MixerState {
         }
         self.transition = None;
     }
+}
+
+/// Pre-rolled incoming frames to skip so a blend that started `error`
+/// seconds late (the chunk-granular start check) still meets the downbeat.
+/// Only a small, positive lateness is compensated — anything else is not a
+/// chunk boundary and is left to the plan — and never more than is buffered.
+pub(super) fn snap_skip_frames(error: f64, device_rate: u32, available: usize) -> usize {
+    if !error.is_finite() || error <= 0.0 || error >= 0.05 {
+        return 0;
+    }
+    ((error * device_rate as f64).round() as usize).min(available)
 }

@@ -49,3 +49,4 @@ docs/
 /AppleApp/tests/NativeResumeDeviceVerification/
 /AppleApp/tests/NowPlayingDeviceFindings.md
 /AppleApp/tests/NowPlayingMixingRepro/device-*
+native-core/fixtures/automix/long/

@@ -193,14 +193,15 @@ fn an_ordinary_entry_is_not_a_fade_in() {
 
 #[test]
 fn the_blend_lasts_until_a_fading_in_record_has_arrived() {
-    // 120 → 126 BPM: inside the 7 % filter-blend band, so a short DjFilter
-    // blend of about eight beats, which used to end with the incoming still
-    // ~9 dB down.
+    // 120 → 126 BPM used to be a short DjFilter blend of about eight beats,
+    // which ended with the incoming still ~9 dB down. Inside the ±8 % stretch
+    // band it is a bar-aligned beatmatch now, and whole bars of it still have
+    // to outlast the fade-in.
     let out = steady_outgoing(120.0);
     let inc = fading_in(126.0);
     let arrival = fade_in_arrival(&inc, 0.0).unwrap();
     let plan = plan_from(&out, &inc, 8.0, false);
-    assert_eq!(plan.style, TransitionStyle::DjFilter, "{}", plan.reason);
+    assert_eq!(plan.style, TransitionStyle::DjBlend, "{}", plan.reason);
     let arrives_at = plan.cue_seconds + plan.fade_seconds * plan.playback_rate;
     assert!(
         arrives_at + 0.6 >= arrival,
@@ -208,19 +209,8 @@ fn the_blend_lasts_until_a_fading_in_record_has_arrived() {
         plan.fade_seconds,
         plan.cue_seconds
     );
-
-    // The same pair without the fade-in keeps its short blend.
-    let mut flat = fading_in(126.0);
-    for point in &mut flat.energy_curve {
-        point.energy = 0.8;
-    }
-    let short = plan_from(&out, &flat, 8.0, false);
-    assert!(
-        short.fade_seconds < plan.fade_seconds,
-        "flat {:.1}s vs fade-in {:.1}s",
-        short.fade_seconds,
-        plan.fade_seconds
-    );
+    let bars = plan.fade_seconds / (4.0 * plan.beat_seconds);
+    assert!((bars - bars.round()).abs() < 1e-6 && bars >= 8.0, "{bars} bars");
 }
 
 
@@ -254,15 +244,16 @@ fn cold_ending(bpm: f64) -> Analysis {
 
 #[test]
 fn a_cold_ending_keeps_the_window_a_fading_in_record_needs() {
-    // 120 → 127 BPM: a filter blend, no arrangement pull, so the blend ends at
-    // the content end and the cold-ending rule applies. It used to replace the
-    // planner's 11 s arrival window with phrase + decay, about 4.5 s.
+    // 120 → 127 BPM into a cold ending. The cold-ending rule used to replace
+    // the planner's 11 s arrival window with phrase + decay, about 4.5 s. On
+    // the ±8 % band the pair is beatmatched: the blend runs on whole bars,
+    // ends before the last hit, and still outlasts the fade-in.
     let out = cold_ending(120.0);
     let inc = fading_in(127.0);
     assert!(final_chord_attack(&out).is_some());
     let plan = plan_pipeline(&out, &inc, false);
-    assert!(plan.reason.starts_with("cold ending"), "{}", plan.reason);
-    assert!(plan.outgoing_hold_seconds > 0.0, "the chord is still held");
+    assert_eq!(plan.style, TransitionStyle::DjBlend, "{}", plan.reason);
+    assert!(plan.transition_end_seconds <= out.content_end + 1e-6);
     let arrival = fade_in_arrival(&inc, 0.0).unwrap();
     let arrives_at = plan.cue_seconds + plan.fade_seconds * plan.playback_rate;
     assert!(
@@ -271,7 +262,7 @@ fn a_cold_ending_keeps_the_window_a_fading_in_record_needs() {
         plan.fade_seconds,
         plan.cue_seconds
     );
-    assert!(plan.fade_seconds <= AUTO_TRANSITION_MAX_SECONDS + 1e-9);
+    assert!(plan.fade_seconds <= super::super::BAR_BLEND_MAX_SECONDS + 1e-9);
 }
 
 #[test]
@@ -301,3 +292,4 @@ fn a_phrase_switch_long_enough_for_the_fade_in_is_kept() {
     let switch = phrase_switch(&out, &inc).expect("a beatmatched pair switches phrases");
     assert!(arrival_satisfied(&inc, &switch));
 }
+

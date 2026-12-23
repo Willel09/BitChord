@@ -6,6 +6,9 @@
 
 use crate::mixer::{TransitionPlan, TransitionStyle};
 
+/// The planner's beatmatch stretch band (`MAX_STRETCH_DEVIATION`).
+const BEATMATCH_BAND: f64 = 0.08;
+
 /// 0 = harsh / forced, 1 = transparent. Higher is better.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SmoothnessReport {
@@ -20,14 +23,15 @@ pub struct SmoothnessReport {
 /// - Stretch cost rises as `|rate - 1|` approaches the audible band.
 /// - DjBlend with near-unity rate scores highest; EqualPower is neutral;
 ///   DjFilter is a deliberate degrade (still better than a comic warp).
-/// - `forced_stretch` is true when `|rate - 1| > 0.04` — the Apple failure mode
-///   this stack refuses in planning.
+/// - `forced_stretch` is true past the planner's ±8 % beatmatch band (a
+///   pitch-preserving stretch inside a DJ's pitch-fader range) — the Apple
+///   failure mode this stack refuses in planning.
 pub fn score_plan(plan: &TransitionPlan) -> SmoothnessReport {
     let deviation = (plan.playback_rate - 1.0).abs();
-    let forced_stretch = deviation > 0.04 + 1e-9;
-    let stretch_cost = (deviation / 0.08).clamp(0.0, 1.0);
+    let forced_stretch = deviation > BEATMATCH_BAND + 1e-9;
+    let stretch_cost = (deviation / (2.0 * BEATMATCH_BAND)).clamp(0.0, 1.0);
     let style_bonus = match plan.style {
-        TransitionStyle::DjBlend if deviation <= 0.04 + 1e-9 => 0.25,
+        TransitionStyle::DjBlend if deviation <= BEATMATCH_BAND + 1e-9 => 0.25,
         TransitionStyle::DjBlend => 0.05,
         TransitionStyle::DjFilter => 0.10,
         TransitionStyle::Gapless => 0.15,

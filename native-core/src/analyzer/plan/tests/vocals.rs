@@ -39,21 +39,24 @@ fn a_vocal_handover_ducks_the_blend_instead_of_earning_an_effect() {
 
 #[test]
 fn an_instrumental_outro_is_not_a_vocal_clash() {
-    // The outgoing's whole-track probability is 0.85, but its last two bars
-    // are instrumental: the handover windows say so and the blend is not
-    // reported as a vocal clash.
-    let mut out = analysis(0.0, 205.0, vec![0.0, 2.0, 4.0]);
+    // The outgoing's whole-track probability is 0.85, but its last four bars
+    // are instrumental: the handover windows say so, the bar-aligned blend
+    // stays inside them, and it is not reported as a vocal clash.
+    let bars = |bar: f64, end: f64| -> Vec<f64> {
+        (0..((end / bar) as usize)).map(|i| i as f64 * bar).collect()
+    };
+    let mut out = analysis(0.0, 205.0, bars(2.4, 205.0));
     out.bpm = 100.0;
     out.beat_interval = 0.6;
     out.beat_confidence = 0.8;
     out.content_end = 200.0;
     out.vocal_probability = 0.85;
     with_vocal_curve(&mut out, 205.0, 0.85);
-    let tail_from = ((200.0 - 8.0 * 0.6) / 0.5) as usize;
+    let tail_from = ((200.0 - 16.0 * 0.6) / 0.5) as usize;
     for value in out.vocal_activity_mask.iter_mut().skip(tail_from) {
         *value = 0.15;
     }
-    let mut inc = analysis(0.0, 200.0, vec![0.0, 2.0, 4.0]);
+    let mut inc = analysis(0.0, 200.0, bars(4.0 * 60.0 / 106.0, 200.0));
     inc.bpm = 106.0;
     inc.beat_interval = 60.0 / 106.0;
     inc.beat_confidence = 0.8;

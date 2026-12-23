@@ -8,6 +8,7 @@ mod cue;
 mod edges;
 mod key;
 mod mix_out;
+mod phrase;
 mod technique;
 mod vocal_overlap;
 mod wsola;
@@ -45,7 +46,12 @@ const MAX_BPM: f64 = 220.0;
 /// Apple AutoMix's documented failure mode is comic warps (reviewers report
 /// ~0.75×–1.5×). Beatmatched stretch stays inside this band; DjAssisted never
 /// stretches at all — it rides filters instead.
-const MAX_STRETCH_DEVIATION: f64 = 0.04;
+///
+/// Widened from 4 % to 8 % (2026-12): the stretch is pitch-preserving, and a
+/// DJ beatmatches anything inside a pitch fader's ±8 %. Refusing 90 → 95 or
+/// 120 → 124 sent those pairs to an unsynchronised filter fade with the kicks
+/// 100–170 ms apart, which is the flam a listener hears as "the beats clash".
+const MAX_STRETCH_DEVIATION: f64 = 0.08;
 /// Alias used at call sites that stretch an incoming track onto the outgoing.
 const MAX_BEATMATCH_STRETCH: f64 = MAX_STRETCH_DEVIATION;
 const VOCAL_ACTIVE_THRESHOLD: f64 = 0.6;
@@ -125,6 +131,16 @@ const LONG_BLEND_SECONDS: f64 = 32.0;
 /// through the stretcher; 32 beats kept the first ~40 s of each song stretched,
 /// and the tempo walk is just as even over eight.
 const POST_BLEND_GLIDE_BEATS: f64 = 8.0;
+/// Bar-aligned beatmatched blends: whole bars, by tempo. Below 100 BPM (hip-hop
+/// and other half-time grooves, usually vocal all the way through) a DJ rides
+/// 4–8 bars; anything faster gets 8–16, falling back to 4 when the record has
+/// no more room.
+const BAR_BLEND_SLOW_BPM: f64 = 100.0;
+const BAR_BLEND_SLOW_BARS: (u32, u32) = (4, 8);
+const BAR_BLEND_BARS: (u32, u32) = (8, 16);
+const BAR_BLEND_MIN_BARS: u32 = 4;
+/// Longest bar-aligned blend in seconds (16 bars at 120 BPM is 32 s).
+const BAR_BLEND_MAX_SECONDS: f64 = 34.0;
 /// A stretch this close to unity drifts less than 10 ms across the longest
 /// blend, which is inside what the ear hears as one beat. Matching it would
 /// buy nothing and run the whole blend through the stretcher.
@@ -226,7 +242,7 @@ pub fn plan_pair_with_phrase_bars(
 }
 
 /// Everything about a pair that is not its analysis.
-pub(super) struct PairRequest<'a> {
+struct PairRequest<'a> {
     /// Spoken or already-performed material (upstream `BLOCKED_TEXT`).
     pub(super) blocked: bool,
     pub(super) album_sequential: bool,
@@ -240,7 +256,7 @@ pub(super) struct PairRequest<'a> {
 
 /// The planning pipeline once the outgoing analysis is in hand. The incoming
 /// is loaded only when a smart transition is actually on the table.
-pub(super) fn plan_analyzed<A: std::ops::Deref<Target = Analysis>>(
+fn plan_analyzed<A: std::ops::Deref<Target = Analysis>>(
     analyzed_out: &Analysis,
     load_incoming: impl FnOnce() -> A,
     request: &PairRequest<'_>,

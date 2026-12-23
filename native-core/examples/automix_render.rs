@@ -15,6 +15,9 @@
 //! `--score-dir` expects pairs named `NN-out.*` / `NN-in.*` (same stem prefix)
 //! and prints a Smoothness Index line per pair without rendering audio.
 
+#[path = "support/measure.rs"]
+mod measure;
+
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -205,7 +208,11 @@ fn force_style(plan: &mut TransitionPlan, name: &str, out_duration: f64) {
 }
 
 fn plan_for(outgoing: &str, incoming: &str) -> TransitionPlan {
-    native_core::analyzer::plan_pair(
+    // `AUTOMIX_NO_LOOPMIX=1` plans as the app does with its LoopMix switch off;
+    // `AUTOMIX_NO_EFFECTS=1` as it does once the session's effect budget is spent.
+    let loopmix = std::env::var("AUTOMIX_NO_LOOPMIX").is_err();
+    let effects = std::env::var("AUTOMIX_NO_EFFECTS").is_err();
+    native_core::analyzer::plan_pair_with_phrase_bars(
         outgoing,
         incoming,
         "",
@@ -216,9 +223,11 @@ fn plan_for(outgoing: &str, incoming: &str) -> TransitionPlan {
         file_duration(incoming),
         false,
         "render",
-        // The app allows an effect on one transition in four; an audition
+        // The app allows an effect on three transitions in four; an audition
         // shows what the planner picks when it may.
-        true,
+        effects,
+        0,
+        loopmix,
         decode_window,
         file_duration,
     )
@@ -297,44 +306,19 @@ fn score_dir(dir: &Path) {
     }
 }
 
-fn main() {
-    env_logger::init();
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.first().map(String::as_str) == Some("--score-only") {
-        if args.len() < 3 {
-            eprintln!("usage: automix_render --score-only <outgoing> <incoming>");
-            std::process::exit(2);
-        }
-        score_pair(&args[1], &args[2], "pair");
-        return;
-    }
-    if args.first().map(String::as_str) == Some("--score-dir") {
-        if args.len() < 2 {
-            eprintln!("usage: automix_render --score-dir <fixtures_dir>");
-            std::process::exit(2);
-        }
-        score_dir(Path::new(&args[1]));
-        return;
-    }
 
-    let outgoing = args.first().cloned();
-    let incoming = args.get(1).cloned();
-    let output = args.get(2).cloned();
-    let (Some(outgoing), Some(incoming), Some(output)) = (outgoing, incoming, output) else {
-        eprintln!("usage: automix_render <outgoing> <incoming> <out.wav>");
-        eprintln!("       automix_render --score-only <outgoing> <incoming>");
-        eprintln!("       automix_render --score-dir <fixtures_dir>");
-        std::process::exit(2);
-    };
-
-    let out_duration = file_duration(&outgoing);
-    let in_duration = file_duration(&incoming);
-    let mut plan = plan_for(&outgoing, &incoming);
-    if let Ok(name) = std::env::var("AUTOMIX_FORCE_STYLE") {
-        force_style(&mut plan, &name, out_duration);
-    }
-    print_plan(&plan);
-
+/// Plays the pair through the real mixer and captures the handover.
+/// Returns the interleaved stereo capture, where in the outgoing track it
+/// starts, and the device rate.
+fn render(
+    outgoing: &str,
+    incoming: &str,
+    plan: &TransitionPlan,
+    out_duration: f64,
+    in_duration: f64,
+) -> (Vec<f32>, f64, u32) {
+    let outgoing = outgoing.to_string();
+    let incoming = incoming.to_string();
     let fade = plan.fade_seconds.max(0.5);
     let end = if plan.transition_end_seconds > 0.0 {
         plan.transition_end_seconds
@@ -440,6 +424,139 @@ fn main() {
     tx.send(Command::Shutdown).ok();
     let _ = handle.join();
 
+    (samples, start_at, rate)
+}
+
+/// `--measure-dir <long fixtures>`: plan each `NN-out`/`NN-in` pair from the
+/// centred files, render the panned twins under `panned/`, and measure.
+fn measure_dir(dir: &Path) {
+    let mut labels: Vec<String> = std::fs::read_dir(dir)
+        .unwrap_or_else(|e| panic!("read {dir:?}: {e}"))
+        .filter_map(|e| e.ok())
+        .filter_map(|e| e.file_name().to_str().map(str::to_string))
+        .filter_map(|n| n.strip_suffix("-out.wav").map(str::to_string))
+        .collect();
+    labels.sort();
+    let only: Vec<String> = std::env::var("AUTOMIX_ONLY")
+        .map(|v| v.split(',').map(str::to_string).collect())
+        .unwrap_or_default();
+    for label in labels {
+        if !only.is_empty() && !only.contains(&label) {
+            continue;
+        }
+        let out = dir.join(format!("{label}-out.wav"));
+        let inc = dir.join(format!("{label}-in.wav"));
+        let (Some(out_truth), Some(in_truth)) = (
+            measure::load_truth(&dir.join(format!("{label}-out.json"))),
+            measure::load_truth(&dir.join(format!("{label}-in.json"))),
+        ) else {
+            eprintln!("{label}: missing truth sidecars");
+            continue;
+        };
+        let out_s = out.to_string_lossy().to_string();
+        let in_s = inc.to_string_lossy().to_string();
+        let plan = plan_for(&out_s, &in_s);
+        println!(
+            "{label}\tplan style={:?} cue={:.2}s fade={:.2}s end={:.2}s rate={:.4} swap={}@{:.2} sweep={:.2} reason={}",
+            plan.style,
+            plan.cue_seconds,
+            plan.fade_seconds,
+            plan.transition_end_seconds,
+            plan.playback_rate,
+            plan.bass_swap,
+            plan.bass_swap_fraction,
+            plan.filter_sweep,
+            plan.reason
+        );
+        let panned_out = dir.join("panned").join(format!("{label}-out.wav"));
+        let panned_in = dir.join("panned").join(format!("{label}-in.wav"));
+        let (samples, start_at, rate) = render(
+            &panned_out.to_string_lossy(),
+            &panned_in.to_string_lossy(),
+            &plan,
+            file_duration(&out_s),
+            file_duration(&in_s),
+        );
+        // LoopMix carries its stretch in the loop lengths, not the plan rate.
+        let effective_rate = if plan.loopmix_total_bars > 0 && plan.loopmix_in_bars > 0 {
+            let out_beat = (plan.loopmix_out_loop_end - plan.loopmix_out_loop_start)
+                / (plan.loopmix_out_bars * 4) as f64;
+            let in_beat = (plan.loopmix_in_loop_end - plan.loopmix_in_loop_start)
+                / (plan.loopmix_in_bars * 4) as f64;
+            in_beat * plan.loopmix_fold / out_beat
+        } else {
+            plan.playback_rate
+        };
+        let m = measure::measure(
+            &samples,
+            rate,
+            start_at,
+            plan.cue_seconds,
+            effective_rate,
+            &out_truth,
+            &in_truth,
+        );
+        println!(
+            "{}",
+            measure::line(
+                &format!("{label} {}→{} {:.0}→{:.0}", out_truth.style, in_truth.style, out_truth.bpm, in_truth.bpm),
+                &format!("{:?}", plan.style),
+                &m
+            )
+        );
+        if let Ok(dir) = std::env::var("AUTOMIX_WAV_DIR") {
+            write_wav(&Path::new(&dir).join(format!("{label}-mix.wav")), &samples, rate);
+        }
+    }
+}
+
+fn main() {
+    env_logger::init();
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("--score-only") {
+        if args.len() < 3 {
+            eprintln!("usage: automix_render --score-only <outgoing> <incoming>");
+            std::process::exit(2);
+        }
+        score_pair(&args[1], &args[2], "pair");
+        return;
+    }
+    if args.first().map(String::as_str) == Some("--measure-dir") {
+        if args.len() < 2 {
+            eprintln!("usage: automix_render --measure-dir <long_fixtures_dir>");
+            std::process::exit(2);
+        }
+        measure_dir(Path::new(&args[1]));
+        return;
+    }
+    if args.first().map(String::as_str) == Some("--score-dir") {
+        if args.len() < 2 {
+            eprintln!("usage: automix_render --score-dir <fixtures_dir>");
+            std::process::exit(2);
+        }
+        score_dir(Path::new(&args[1]));
+        return;
+    }
+
+    let outgoing = args.first().cloned();
+    let incoming = args.get(1).cloned();
+    let output = args.get(2).cloned();
+    let (Some(outgoing), Some(incoming), Some(output)) = (outgoing, incoming, output) else {
+        eprintln!("usage: automix_render <outgoing> <incoming> <out.wav>");
+        eprintln!("       automix_render --score-only <outgoing> <incoming>");
+        eprintln!("       automix_render --score-dir <fixtures_dir>");
+        std::process::exit(2);
+    };
+
+    let out_duration = file_duration(&outgoing);
+    let in_duration = file_duration(&incoming);
+    let mut plan = plan_for(&outgoing, &incoming);
+    if let Ok(name) = std::env::var("AUTOMIX_FORCE_STYLE") {
+        force_style(&mut plan, &name, out_duration);
+    }
+    print_plan(&plan);
+
+    let (samples, start_at, rate) = render(&outgoing, &incoming, &plan, out_duration, in_duration);
     write_wav(Path::new(&output), &samples, rate);
     println!(
         "wrote {} ({:.1}s from {:.1}s of the outgoing track)",
