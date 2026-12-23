@@ -472,7 +472,7 @@ extension PlaybackController {
         for _ in 0..<30 { if isPlaying { break }; try? await Task.sleep(for: .milliseconds(100)) }
         checks["same_list_resumes"] = isPlaying && isPlaybackContextPlaying("first")
         toggleShuffle()
-        checks["shuffle_off_keeps_playing"] = !smartShuffleEnabled && !shuffleEnabled
+        checks["shuffle_off_keeps_playing"] = smartShuffleEnabled && !shuffleEnabled
             && isPlaying && current?.id == entry.id
         let beforeInvalidSeek = position
         seek(to: .nan)

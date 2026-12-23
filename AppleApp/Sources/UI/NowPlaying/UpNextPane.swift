@@ -718,10 +718,23 @@ struct UpNextPane: View {
                     .contentShape(Capsule())
             }
             .buttonStyle(.plain)
-            .contextMenu { SmartShuffleToggle(controller: controller) }
             .accessibilityLabel(controller.shuffleLabel)
             .accessibilityAddTraits(controller.shuffleEnabled ? [.isButton, .isSelected] : .isButton)
             .help(controller.shuffleLabel)
+
+            Button {
+                Haptics.play(controller.smartShuffleEnabled ? .toggleOff : .toggleOn)
+                controller.toggleSmartShuffle()
+            } label: {
+                Image(systemName: "sparkles")
+                    .scaledFont(size: 16, weight: .regular)
+                    .modifier(QueueModeChip(active: controller.smartShuffleEnabled))
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(controller.smartShuffleLabel)
+            .accessibilityAddTraits(controller.smartShuffleEnabled ? [.isButton, .isSelected] : .isButton)
+            .help(controller.smartShuffleLabel)
 
             // Repeat — cycles off → all → one
             Button {
@@ -1010,6 +1023,7 @@ struct UpNextPane: View {
                 .frame(maxWidth: .infinity)
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    if current.smartSuggestion == true { SmartShuffleMark() }
                     Text(current.title)
                         .font(.title2.weight(.semibold))
                         .foregroundStyle(DS.Palette.accent)

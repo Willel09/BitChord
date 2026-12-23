@@ -795,6 +795,7 @@ struct ArtistCreditText: View {
     @Environment(\.macMainWindow) private var inMainWindow
     @Environment(\.openWindow) private var openWindow
     #endif
+    @State private var hovering = false
 
     private var credits: [ArtistCredit] {
         CreditedArtists.split(credit, primaryArtistId: artistId)
@@ -824,6 +825,10 @@ struct ArtistCreditText: View {
                 open(artist)
                 return .handled
             })
+            #if os(macOS)
+            .onHover { hovering = $0 }
+            .pointerStyle(credits.isEmpty ? nil : .link)
+            #endif
     }
 
     private func open(_ artist: ArtistCredit) {
@@ -852,6 +857,7 @@ struct ArtistCreditText: View {
             guard let match = credit.range(of: artist.name, range: start..<credit.endIndex),
                   let range = Range(match, in: out) else { continue }
             out[range].link = URL(string: "bitchord://artist/\(index)")
+            if hovering { out[range].underlineStyle = .single }
             start = match.upperBound
         }
         if let suffix, !suffix.isEmpty {

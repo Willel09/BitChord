@@ -438,9 +438,20 @@ extension NowPlayingView {
                 }
             }
             .buttonStyle(DSPressScale())
-            .contextMenu { SmartShuffleToggle(controller: controller) }
             .accessibilityLabel(controller.shuffleLabel)
             .accessibilityAddTraits(controller.shuffleEnabled ? .isSelected : [])
+
+            Button {
+                Haptics.play(controller.smartShuffleEnabled ? .toggleOff : .toggleOn)
+                controller.toggleSmartShuffle()
+            } label: {
+                PlayerToggleGlyph(active: controller.smartShuffleEnabled) {
+                    Image(systemName: "sparkles").scaledFont(size: 19, weight: .regular)
+                }
+            }
+            .buttonStyle(DSPressScale())
+            .accessibilityLabel(controller.smartShuffleLabel)
+            .accessibilityAddTraits(controller.smartShuffleEnabled ? .isSelected : [])
 
             Button {
                 Haptics.play(.select)

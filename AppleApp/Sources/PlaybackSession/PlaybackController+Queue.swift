@@ -124,7 +124,6 @@ extension PlaybackController {
         playbackContext = context
         playbackContextID = contextID
         shuffleEnabled = useShuffle
-        if !useShuffle { smartShuffleEnabled = false }
         smartShuffleTask?.cancel()
         smartShuffleTask = nil
         suggestedIDs.removeAll()

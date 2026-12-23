@@ -817,11 +817,15 @@ struct DetailView: View {
     }
 
     private var shuffleControl: some View {
-        CircleIconButton(icon: controller.smartShuffleEnabled ? Image(systemName: "sparkles") : Image(.bchShuffle),
-                         label: controller.shuffleLabel, active: controller.shuffleEnabled) {
-            controller.toggleShuffle()
+        HStack(spacing: isWide ? 20 : 8) {
+            CircleIconButton(icon: Image(.bchShuffle), label: controller.shuffleLabel, active: controller.shuffleEnabled) {
+                controller.toggleShuffle()
+            }
+            CircleIconButton(icon: Image(systemName: "sparkles"), label: controller.smartShuffleLabel,
+                             active: controller.smartShuffleEnabled) {
+                controller.toggleSmartShuffle()
+            }
         }
-        .contextMenu { SmartShuffleToggle(controller: controller) }
     }
 
     private func playContext(_ page: DetailPageModel) {
@@ -839,7 +843,6 @@ struct DetailView: View {
     /// for a playlist of one's own the management rows.
     private func releaseMoreMenu(_ page: DetailPageModel) -> some View {
         CircleMenuButton(label: "More actions") {
-            SmartShuffleToggle(controller: controller)
             Button("Play Next") {
                 controller.playNext(page.songs.map { toEntry($0, fallbackArt: fallbackArt(page)) })
                 toast.queueNotice("Playing next: \(page.title)")

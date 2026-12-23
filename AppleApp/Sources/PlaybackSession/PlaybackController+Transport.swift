@@ -461,14 +461,20 @@ extension PlaybackController {
 
     func toggleShuffle() {
         LoadingMonitor.shared.noteAction(#function)
-        setShuffle(enabled: !shuffleEnabled)
+        setShuffle(enabled: !shuffleEnabled, smart: smartShuffleEnabled)
+    }
+
+    /// Smart Shuffle only adds recommendations; it never changes the list order.
+    func toggleSmartShuffle() {
+        LoadingMonitor.shared.noteAction(#function)
+        setShuffle(enabled: shuffleEnabled, smart: !smartShuffleEnabled)
     }
 
     func setShuffle(enabled: Bool, smart: Bool = false) {
         guard shuffleEnabled != enabled || smartShuffleEnabled != smart else { return }
         smartShuffleTask?.cancel()
         smartShuffleTask = nil
-        smartShuffleEnabled = enabled && smart
+        smartShuffleEnabled = smart
         if !smartShuffleEnabled && !suggestedIDs.isEmpty {
             queue = PlaybackQueuePolicy.withoutSuggestions(queue, after: playingIndex)
             suggestedIDs.removeAll()

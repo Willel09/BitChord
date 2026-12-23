@@ -78,6 +78,7 @@ final class DownloadStore {
     }
     private var index = Index()
     @ObservationIgnored private var historyOriginsByPath: [String: String]?
+    @ObservationIgnored private var canonicalAssetPaths: [String: String]?
     private var restoreTask: Task<Void, Never>?
     private var restoreActions: [@MainActor () -> Void] = []
     private(set) var restoring = false
@@ -134,6 +135,7 @@ final class DownloadStore {
                 case .success(let restoredIndex):
                     self.index = restoredIndex
                     self.historyOriginsByPath = nil
+                    self.canonicalAssetPaths = nil
                     self.jobs = Self.recoveredJobs(restoredIndex.jobs)
                     self.writable = true
                     self.reconcileRecoveredJobs()
@@ -268,6 +270,7 @@ final class DownloadStore {
     }
     private func persist() {
         historyOriginsByPath = nil
+        canonicalAssetPaths = nil
         guard writable else { return }
         index.jobs = jobs
         refreshActivities()
@@ -394,10 +397,16 @@ final class DownloadStore {
     }
     func waitForRefresh() async { await refreshTask?.value }
     func asset(for entry: QueueEntry, quality: String? = nil, onlyOriginal: Bool = false) -> Asset? {
+        // Song menus call this for every visible row: hash and resolve once per call, not per asset.
+        let bound = Set(["STANDARD", "HIGH", "LOSSLESS"].compactMap { index.bindings[requestId(entry, quality: $0)] })
+        let source = entry.source.hasPrefix("/") ? canonicalPath(entry.source) : nil
+        if source != nil, canonicalAssetPaths == nil {
+            canonicalAssetPaths = Dictionary(index.assets.values.map { ($0.id, canonicalPath($0.path)) }, uniquingKeysWith: { a, _ in a })
+        }
         let candidates = index.assets.values.filter { asset in
             (!onlyOriginal || asset.youtubeVideoId == entry.videoId) && (
-                (asset.entry.source == entry.source && asset.entry.id == entry.id) || canonicalPath(asset.path) == canonicalPath(entry.source) ||
-                ["STANDARD", "HIGH", "LOSSLESS"].contains { quality in index.bindings[requestId(entry, quality: quality)] == asset.id }
+                (asset.entry.source == entry.source && asset.entry.id == entry.id) || bound.contains(asset.id) ||
+                (source != nil && (canonicalAssetPaths?[asset.id] ?? canonicalPath(asset.path)) == source)
             )
         }
         return candidates.sorted { ($0.lossless ? Int.max : $0.kbps) > ($1.lossless ? Int.max : $1.kbps) }.first {

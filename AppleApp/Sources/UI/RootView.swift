@@ -526,6 +526,10 @@ struct RootView: View {
                         }
                 }
                 .environment(\.inBrowseStack, true)
+                // A wide page (playlist table, action row) must not push the
+                // right panel out of the window: the page yields, the panel keeps 340 pt.
+                .frame(minWidth: 0, maxWidth: .infinity)
+                .clipped()
                 .dsPanel()
                 .focusSection()
                 // Lyrics and the queue sit beside the library as a plain
@@ -535,6 +539,7 @@ struct RootView: View {
                 if let kind = macInspector {
                     MacInspectorPane(kind: kind)
                         .frame(width: 340)
+                        .layoutPriority(1)
                         .dsPanel()
                         .focusSection()
                         .transition(.move(edge: .trailing).combined(with: .opacity))

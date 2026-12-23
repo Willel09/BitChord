@@ -343,6 +343,7 @@ struct PlaybackPill: View {
     private var macInfo: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 4) {
+                if controller.current?.smartSuggestion == true { SmartShuffleMark() }
                 Text(controller.current?.title ?? "Not Playing")
                     .scaledFont(size: 14, weight: .semibold)
                     .foregroundStyle(controller.current == nil ? DS.Palette.textSubdued : DS.Palette.textPrimary)
@@ -365,7 +366,9 @@ struct PlaybackPill: View {
             barButton(controller.shuffleLabel, system: controller.shuffleSymbol, active: controller.shuffleEnabled) {
                 controller.toggleShuffle()
             }
-            .contextMenu { SmartShuffleToggle(controller: controller) }
+            barButton(controller.smartShuffleLabel, system: "sparkles", active: controller.smartShuffleEnabled) {
+                controller.toggleSmartShuffle()
+            }
 
             barButton("Previous", system: "backward.end.fill") {
                 controller.previous()
