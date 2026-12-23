@@ -396,8 +396,21 @@ fn loopmix_pair() -> (Analysis, Analysis) {
 }
 
 #[test]
-fn loopmix_needs_the_host_switch_on_top_of_the_musical_gates() {
+fn a_bar_aligned_blend_takes_precedence_over_loopmix() {
+    // Two records on one grid, mixed on the bars, is the mix; the loop is
+    // the device for a pair no bar window fits.
     let (out, inc) = loopmix_pair();
+    let plan = plan_from_with_phrase_bars(&out, &inc, 8.0, true, 0, true);
+    assert!(!plan.is_loopmix(), "{}", plan.reason);
+    assert_eq!(plan.style, TransitionStyle::DjBlend);
+}
+
+#[test]
+fn loopmix_needs_the_host_switch_on_top_of_the_musical_gates() {
+    // The incoming's first downbeat is past the deck's 8 s mix-in bound, so
+    // no bar window fits and LoopMix is the candidate.
+    let (out, mut inc) = loopmix_pair();
+    inc.downbeats.retain(|d| *d >= 12.0);
     let enabled = plan_from_with_phrase_bars(&out, &inc, 8.0, true, 0, true);
     assert!(
         enabled.is_loopmix(),

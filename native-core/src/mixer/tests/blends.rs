@@ -780,3 +780,63 @@ fn a_bass_swap_never_leaves_the_mix_without_bass() {
         }
     }
 }
+
+/// A filter fade between grids that do not agree never plays two kicks: by
+/// the time the incoming's high-pass lets its low end in, the outgoing's has
+/// gone.
+#[test]
+fn a_filter_fade_hands_the_low_end_over_before_the_incoming_kick_arrives() {
+    let plan = TransitionPlan {
+        style: TransitionStyle::DjFilter,
+        filter_sweep: 1.0,
+        fade_seconds: 8.0,
+        ..Default::default()
+    };
+    let mut out = crate::transition_filter::TransitionFilter::new(2, 48_000);
+    let mut inc = crate::transition_filter::TransitionFilter::new(2, 48_000);
+    let mut handed = false;
+    for step in 0..=1000 {
+        let p = step as f64 / 1000.0;
+        super::super::curves::ride_filter_sweep(p, &plan, &mut out, &mut inc);
+        let (o, i) = (out.target_high_pass_hz(), inc.target_high_pass_hz());
+        if i < 70.0 {
+            assert!(o > 100.0, "at {p:.3} both kicks play (outgoing {o:.0} Hz, incoming {i:.0} Hz)");
+            handed = true;
+        }
+        if p < 0.4 {
+            assert!(o < 25.0, "at {p:.3} the outgoing lost its bass early ({o:.0} Hz)");
+        }
+    }
+    assert!(handed, "the incoming's low end never came in");
+}
+
+/// Two singers overlapping: the incoming's vocal band is pulled back until
+/// the swap and released after it; no clash, no dip.
+#[test]
+fn the_incoming_mids_dip_while_two_singers_overlap() {
+    use super::super::curves::{vocal_mid_dip_db, VOCAL_MID_DIP_DB, VOCAL_MID_RELEASE};
+    assert_eq!(vocal_mid_dip_db(0.3, 0.0, 0.5), 0.0);
+    let full = vocal_mid_dip_db(0.3, 1.0, 0.5) as f64;
+    assert!((full - VOCAL_MID_DIP_DB).abs() < 1e-6, "{full}");
+    let half = vocal_mid_dip_db(0.3, 0.5, 0.5) as f64;
+    assert!((half - VOCAL_MID_DIP_DB * 0.5).abs() < 1e-6, "{half}");
+    assert_eq!(vocal_mid_dip_db(0.5 + VOCAL_MID_RELEASE + 1e-9, 1.0, 0.5), 0.0);
+    let releasing = vocal_mid_dip_db(0.5 + VOCAL_MID_RELEASE / 2.0, 1.0, 0.5) as f64;
+    assert!(releasing > VOCAL_MID_DIP_DB && releasing < 0.0, "{releasing}");
+}
+
+/// The fade start is checked once per chunk, so the outgoing can be up to a
+/// chunk past its downbeat when the incoming begins; the incoming's pre-roll
+/// is skipped by exactly that much, never by more than it holds.
+#[test]
+fn a_late_fade_start_advances_the_incoming_onto_the_downbeat() {
+    use super::super::transition::snap_skip_frames;
+    let chunk = CHUNK_FRAMES as f64 / 44_100.0;
+    assert_eq!(snap_skip_frames(chunk, 44_100, 10_000), CHUNK_FRAMES);
+    assert_eq!(snap_skip_frames(0.005, 48_000, 10_000), 240);
+    assert_eq!(snap_skip_frames(0.005, 48_000, 100), 100);
+    assert_eq!(snap_skip_frames(0.0, 48_000, 10_000), 0);
+    assert_eq!(snap_skip_frames(-0.004, 48_000, 10_000), 0);
+    assert_eq!(snap_skip_frames(0.2, 48_000, 100_000), 0);
+    assert_eq!(snap_skip_frames(f64::NAN, 48_000, 10_000), 0);
+}

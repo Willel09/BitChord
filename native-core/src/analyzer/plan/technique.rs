@@ -299,6 +299,24 @@ pub(super) fn technique_plan(
     throw_at: Option<f64>,
     phrase_bars: u32,
 ) -> Option<TransitionPlan> {
+    technique_plan_preferring(outgoing, incoming, tier, entry, blend, throw_at, phrase_bars, None)
+}
+
+/// [`technique_plan`], narrowed to `prefer` when that style is eligible for
+/// the pair. A grid too loose to beatmatch (live drums, heavy swing) asks for
+/// the echo-out: the outgoing's last beat rings out in its own time while the
+/// next record lands on its downbeat, so two drum kits never play at once.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn technique_plan_preferring(
+    outgoing: &Analysis,
+    incoming: &Analysis,
+    tier: Tier,
+    entry: f64,
+    blend: Option<(f64, f64, f64)>,
+    throw_at: Option<f64>,
+    phrase_bars: u32,
+    prefer: Option<TransitionStyle>,
+) -> Option<TransitionPlan> {
     let outgoing_falls = throw_at.is_some();
     let out_bpm = outgoing.bpm;
     let in_bpm = incoming.bpm;
@@ -410,7 +428,14 @@ pub(super) fn technique_plan(
     // deterministic against the same surrounding set history.
     let salt = pair_salt(outgoing, incoming);
     let recent = recent_techniques(salt);
-    let candidates = avoid_threepeat(&eligible, &recent);
+    let preferred: Vec<(TransitionStyle, &str)> = prefer
+        .map(|style| eligible.iter().copied().filter(|(s, _)| *s == style).collect())
+        .unwrap_or_default();
+    let candidates = if preferred.is_empty() {
+        avoid_threepeat(&eligible, &recent)
+    } else {
+        preferred
+    };
     let weights = candidates
         .iter()
         .map(|(style, _)| {
@@ -549,7 +574,13 @@ pub(super) fn technique_plan(
     } else {
         EFFECT_INTRO_DB
     };
-    let grids_clash = !grid || !incoming_grid || tempo_gap > MAX_STRETCH_DEVIATION;
+    // A grid under the beatmatch confidence is a clash however close the
+    // tempos: live drums drift, and the hats tick against each other.
+    let grids_clash = !grid
+        || !incoming_grid
+        || tempo_gap > MAX_STRETCH_DEVIATION
+        || outgoing.beat_confidence < super::MIN_BEATMATCH_CONFIDENCE
+        || incoming.beat_confidence < super::MIN_BEATMATCH_CONFIDENCE;
     let intro_band = if grids_clash { 1.0 } else { 0.4 };
     Some(TransitionPlan {
         style,

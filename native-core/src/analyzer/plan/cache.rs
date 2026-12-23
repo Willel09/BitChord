@@ -36,7 +36,8 @@ pub(super) mod analysis_cache {
     /// less than holding it. Each entry is tens to hundreds of kilobytes.
     const CAPACITY: usize = 6;
     const DISK_LIMIT_BYTES: u64 = 50 * 1024 * 1024;
-    const SCHEMA_VERSION: u32 = 3;
+    // 4: DSP downbeats pick beat one before the backbeat, not on it.
+    const SCHEMA_VERSION: u32 = 4;
     /// Seconds two reported lengths of one file may differ by.
     const DURATION_SLACK: f64 = 2.0;
 

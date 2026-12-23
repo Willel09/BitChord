@@ -13,9 +13,13 @@ use super::key::{key_distance, keys_clash, trusted_key};
 use super::mix_out::{bass_swap_fraction_for, fade_out_span, resolve_mix_out_anchor};
 use super::technique::{
     clean_crossfade, handover_is_busy, last_strong_downbeat, long_blend_allowed, technique_plan,
+    technique_plan_preferring, EFFECT_INTRO_BEATS, EFFECT_INTRO_MIN_SECONDS,
 };
+use super::phrase::{after_last_vocal, bar_window, swap_on_a_bar, BarWindow};
 use super::vocal_overlap::{handover_vocal_clash, planned_vocal_overlap};
 use super::{
+    BAR_BLEND_BARS, BAR_BLEND_MAX_SECONDS, BAR_BLEND_MIN_BARS, BAR_BLEND_SLOW_BARS,
+    BAR_BLEND_SLOW_BPM, MIN_BEATMATCH_CONFIDENCE, NEGLIGIBLE_STRETCH,
     plain_fallback, ARRANGEMENT_OVERLAP_BEATS, AUTO_FAST_TRACK_MIN_SECONDS, AUTO_MIN_SECONDS,
     AUTO_TRANSITION_MAX_BEATS, AUTO_TRANSITION_MAX_SECONDS, BED_GAIN_DB,
     DEFAULT_BASS_SWAP_FRACTION, FILTER_SWEEP, LONG_BLEND_BEATS, LONG_BLEND_SECONDS,
@@ -362,6 +366,15 @@ pub(super) fn loopmix_plan(
     };
     let clock = crate::mixer::LoopMixClock::new(plan);
     let fade_seconds = clock.release_at();
+    // The mixer holds the incoming at the outgoing tempo while the outgoing
+    // loop is audible; after the release it walks home over this glide rather
+    // than stepping (a step in rate is a step in pitch).
+    let stretch = in_beat * fold / out_beat;
+    let post_glide_seconds = if (stretch - 1.0).abs() > 1e-3 {
+        POST_BLEND_GLIDE_BEATS * out_beat
+    } else {
+        0.0
+    };
 
     Some(TransitionPlan {
         style: TransitionStyle::DjBlend,
@@ -383,7 +396,7 @@ pub(super) fn loopmix_plan(
         bed_gain_db: 0.0,
         dip_depth: 0.0,
         dip_width: 0.0,
-        post_glide_seconds: 0.0,
+        post_glide_seconds,
         outgoing_duration_seconds: out_duration,
         beat_seconds: out_beat,
         reason: format!(
@@ -461,13 +474,13 @@ pub(super) fn plan_from_with_phrase_bars(
     let out_bpm = outgoing.bpm;
     let in_bpm = incoming.bpm;
     let ratio = normalized_tempo_ratio(out_bpm, in_bpm);
-    let same_beat = (1.0 - ratio).abs() <= 0.05
+    let same_beat = (1.0 - ratio).abs() <= MAX_BEATMATCH_STRETCH + 1e-9
         && (outgoing.beat_confidence >= 0.2 || incoming.beat_confidence >= 0.2);
     // Only Beatmatched may stretch, and only inside MAX_BEATMATCH_STRETCH.
     // DjAssisted used to warp up to ±10% on the 0.9–1.1 band — that is the
     // Apple failure mode (tempo morph that draws attention to itself). A weak
     // grid keeps unity rate and lets the filter ride mask the gap instead.
-    let playback_rate = if matches!(tier, Tier::Beatmatched) {
+    let mut playback_rate = if matches!(tier, Tier::Beatmatched) {
         transparent_playback_rate(out_bpm, in_bpm, MAX_BEATMATCH_STRETCH).unwrap_or(1.0)
     } else {
         1.0
@@ -483,10 +496,56 @@ pub(super) fn plan_from_with_phrase_bars(
     // blend. Two singers, or a weak grid, stays inside upstream's 8–16 beats.
     let long = long_blend_allowed(outgoing, incoming) && !vocal_conflict;
     let key_distance = key_distance(&trusted_key(outgoing), &trusted_key(incoming));
+    // Where the outgoing record should be gone: its mix-out anchor, pulled
+    // forward by an arrangement overlap when that anchor is just the content
+    // end (upstream `outgoingArrangementOverlap`).
+    let content_end = if outgoing.content_end > 0.0 {
+        outgoing.content_end
+    } else {
+        outgoing.duration
+    };
+    let arrangement = if same_beat && (anchor - content_end).abs() < 0.05 && out_bpm > 0.0 {
+        (ARRANGEMENT_OVERLAP_BEATS * 60.0 / out_bpm).min(MAX_DISCARDED_MUSIC_SECONDS)
+    } else {
+        0.0
+    };
+    let mix_end = (anchor - arrangement).max(0.0);
+    // A Beatmatched pair is mixed the way a DJ mixes it: on the outgoing's
+    // bars, from the incoming's own downbeat, a whole number of bars long,
+    // at a stretch measured from the two grids where they will play.
+    let bar_blend = if matches!(tier, Tier::Beatmatched) && same_beat {
+        // The arrangement pull-back exists so an overlap of unmatched grids
+        // ends before the record's last hit; on one grid the outgoing is all
+        // but gone by its last bar, so the bars may run to the anchor itself.
+        // A fade-out keeps its anchor inside the fade, where it is still
+        // audible (a blend that waits for the fade to finish arrives into
+        // near silence).
+        let bar_end = if fade_out_span(outgoing).is_some() {
+            mix_end
+        } else {
+            anchor.max(mix_end)
+        };
+        bar_blend_window(outgoing, incoming, bar_end, entry, out_bpm, in_bpm)
+    } else {
+        None
+    };
+    if let Some(w) = &bar_blend {
+        log::info!(
+            "automix bar blend: start={:.2}s bars={} fade={:.2}s cue={:.2}s rate={:.4} \
+             vocal_free={} phrase={}",
+            w.start, w.bars, w.fade, w.cue, w.rate, w.vocal_free, w.phrase
+        );
+    }
     // A loop repeats the handover, so keep the normal tempo, vocal and key
     // safeguards and respect the session's effect budget. The host's LoopMix
     // switch gates this technique alone; every other effect is unaffected.
-    if allow_effects && loopmix_enabled && same_beat && long && matches!(tier, Tier::Beatmatched)
+    //
+    // A bar-aligned blend wins over LoopMix: two records playing together on
+    // one grid is the mix, and on the synthetic corpus the loop bridge landed
+    // its incoming 2 beats off the bar (01) and 249 ms off the beat (03). The
+    // loop is the device for a pair no bar window fits.
+    if bar_blend.is_none()
+        && allow_effects && loopmix_enabled && same_beat && long && matches!(tier, Tier::Beatmatched)
         && key_distance.is_none_or(|d| d <= 4)
         && outgoing.beat_confidence >= 0.5 && incoming.beat_confidence >= 0.5
     {
@@ -520,20 +579,6 @@ pub(super) fn plan_from_with_phrase_bars(
     };
     let overlap = (overlap_beats * beat_seconds).clamp(min_overlap, max_seconds);
 
-    // Where the outgoing record should be gone: its mix-out anchor, pulled
-    // forward by an arrangement overlap when that anchor is just the content
-    // end (upstream `outgoingArrangementOverlap`).
-    let content_end = if outgoing.content_end > 0.0 {
-        outgoing.content_end
-    } else {
-        outgoing.duration
-    };
-    let arrangement = if same_beat && (anchor - content_end).abs() < 0.05 && out_bpm > 0.0 {
-        (ARRANGEMENT_OVERLAP_BEATS * 60.0 / out_bpm).min(MAX_DISCARDED_MUSIC_SECONDS)
-    } else {
-        0.0
-    };
-    let mix_end = (anchor - arrangement).max(0.0);
     // Mixing out of a fade-out: the blend should span the fade, so the
     // incoming climbs while the outgoing falls away on its own. A blend that
     // began only near the anchor left the fade's first seconds as a lone,
@@ -642,7 +687,17 @@ pub(super) fn plan_from_with_phrase_bars(
         );
         realized_window(mix_end, start, actual, min_overlap)
     };
-    let mut cue = cue_for(entry, handoff, fade_seconds, playback_rate);
+    let (transition_start, fade_seconds) = match &bar_blend {
+        Some(w) => {
+            playback_rate = w.rate;
+            (w.start, w.fade)
+        }
+        None => (transition_start, fade_seconds),
+    };
+    let mut cue = match &bar_blend {
+        Some(w) => w.cue,
+        None => cue_for(entry, handoff, fade_seconds, playback_rate),
+    };
     // A slow fade-in on the incoming: keep the blend going until the next
     // record has arrived at its loud level, so the outgoing is not gone while
     // the incoming is still several dB down.
@@ -653,7 +708,10 @@ pub(super) fn plan_from_with_phrase_bars(
     // reaches the arrival is the one that starts the record at its entry and
     // runs `(arrival − entry) / rate`, bounded by `edge_overlap`.
     let (mut transition_start, mut fade_seconds) = (transition_start, fade_seconds);
-    if let Some(arrival) = fade_in_arrival(incoming, cue).filter(|arrival| *arrival > handoff) {
+    // A bar-aligned blend is already the length its bars give it; stretching
+    // it to an arrival would cut it off its grid.
+    let arrival = if bar_blend.is_some() { None } else { fade_in_arrival(incoming, cue) };
+    if let Some(arrival) = arrival.filter(|arrival| *arrival > handoff) {
         let needed = (arrival - entry) / playback_rate.max(0.5);
         if needed > fade_seconds + 0.25 && fade_seconds < edge_overlap - 0.05 {
             let wanted = needed.min(edge_overlap);
@@ -676,7 +734,22 @@ pub(super) fn plan_from_with_phrase_bars(
     let (transition_start, fade_seconds) = (transition_start, fade_seconds);
 
     let incoming_beat_seconds = if in_bpm > 0.0 { 60.0 / in_bpm } else { 0.5 };
-    let bass_swap_fraction = if beatmatched_blend {
+    let bass_swap_fraction = if let Some(w) = &bar_blend {
+        // The low end changes hands on a downbeat.
+        swap_on_a_bar(
+            bass_swap_fraction_for(
+                outgoing,
+                incoming,
+                transition_start,
+                cue,
+                beat_seconds,
+                incoming_beat_seconds,
+                fade_seconds,
+                (w.bars * 4) as usize,
+            ),
+            w.bars,
+        )
+    } else if beatmatched_blend {
         bass_swap_fraction_for(
             outgoing,
             incoming,
@@ -744,7 +817,50 @@ pub(super) fn plan_from_with_phrase_bars(
          out_busy={out_busy} in_busy={in_busy}",
         tier
     );
-    let effect_wanted = effect_earned(key_clash, tempo_gap);
+    // A pair the grids hold together has no tempo to apologise for: only a key
+    // clash earns it an effect.
+    let effect_wanted = if bar_blend.is_some() {
+        key_clash
+    } else {
+        effect_earned(key_clash, tempo_gap)
+    };
+    // A grid too loose to hold a beatmatch — live drums drifting, heavy
+    // swing — must not lay two kits over each other: an echo-out on the last
+    // beat, the next record on its own downbeat. The filter fade below, which
+    // hands the low end over before the incoming's opens, is the fallback
+    // when the session's effect budget is spent.
+    //
+    // The echo is thrown no sooner than an intro's length after the singer's
+    // last bar, so the next record's intro rises under an instrumental bar
+    // rather than the last line of the chorus.
+    let loose_grid = weak_grid(tier, outgoing, incoming);
+    if loose_grid && allow_effects {
+        let intro = (EFFECT_INTRO_BEATS * beat_seconds).max(EFFECT_INTRO_MIN_SECONDS);
+        let throw = last_strong_downbeat(outgoing, mix_end).map(|strong| {
+            after_last_vocal(outgoing, mix_end)
+                .map(|edge| edge + intro)
+                .and_then(|earliest| {
+                    outgoing
+                        .downbeats
+                        .iter()
+                        .copied()
+                        .find(|d| *d >= earliest - 0.05 && *d < mix_end - beat_seconds)
+                })
+                .map_or(strong, |late| late.max(strong))
+        });
+        if let Some(plan) = technique_plan_preferring(
+            outgoing,
+            incoming,
+            tier,
+            entry,
+            Some((transition_start, fade_seconds, cue)),
+            throw,
+            phrase_bars,
+            Some(TransitionStyle::EchoOut),
+        ) {
+            return plan;
+        }
+    }
     if effect_wanted && allow_effects {
         if let Some(plan) = technique_plan(
             outgoing,
@@ -762,7 +878,7 @@ pub(super) fn plan_from_with_phrase_bars(
             return plan;
         }
     }
-    if !key_clash && tempo_gap > 0.07 && falls_away(out_busy, in_busy) {
+    if bar_blend.is_none() && !key_clash && tempo_gap > 0.07 && falls_away(out_busy, in_busy) {
         // The tempo gap is the only reason an effect was on the table, and the
         // outgoing record falls away: cross over where it does, for as long as
         // it takes, at the rate the record already plays. Both sides busy is
@@ -807,7 +923,7 @@ pub(super) fn plan_from_with_phrase_bars(
         dip_width: shape.dip_width,
         post_glide_seconds: shape.post_glide_seconds,
         outgoing_duration_seconds: outgoing.duration,
-        beat_seconds: 0.0,
+        beat_seconds: bar_blend.map(|w| w.beat).unwrap_or(0.0),
         reason: if effect_wanted && !allow_effects {
             // The pair earned a technique by the planner's own rules and the
             // session's pacing budget said no.
@@ -822,6 +938,63 @@ pub(super) fn plan_from_with_phrase_bars(
             String::new()
         },
     }
+}
+
+/// A pair whose tempos agree but whose grids cannot be trusted to hold a
+/// beatmatch (either side under [`MIN_BEATMATCH_CONFIDENCE`]).
+pub(super) fn weak_grid(tier: Tier, outgoing: &Analysis, incoming: &Analysis) -> bool {
+    matches!(tier, Tier::DjAssisted)
+        && (outgoing.beat_confidence < MIN_BEATMATCH_CONFIDENCE
+            || incoming.beat_confidence < MIN_BEATMATCH_CONFIDENCE)
+}
+
+/// The bar-aligned window for a Beatmatched pair: 4–8 bars below
+/// [`BAR_BLEND_SLOW_BPM`], 8–16 above, 4 as the last resort.
+pub(super) fn bar_blend_window(
+    outgoing: &Analysis,
+    incoming: &Analysis,
+    mix_end: f64,
+    entry: f64,
+    out_bpm: f64,
+    in_bpm: f64,
+) -> Option<BarWindow> {
+    let aligned = align_tempo_octave(out_bpm, in_bpm);
+    if aligned <= 0.0 || in_bpm <= 0.0 {
+        return None;
+    }
+    let octave = in_bpm / aligned;
+    let slow = out_bpm < BAR_BLEND_SLOW_BPM || aligned < BAR_BLEND_SLOW_BPM;
+    let (_, target) = if slow { BAR_BLEND_SLOW_BARS } else { BAR_BLEND_BARS };
+    // A record fading in needs the blend to last until it has arrived, or
+    // the outgoing is gone while the next one is still several dB down. In
+    // outgoing bars, from the entry at the matched rate.
+    let bar = 240.0 / out_bpm.max(1.0);
+    let arrival_bars = fade_in_arrival(incoming, entry)
+        .map(|arrival| ((arrival - entry) / (out_bpm / aligned).max(0.5) / bar).ceil() as u32)
+        .unwrap_or(0)
+        .clamp(BAR_BLEND_MIN_BARS, target.max(BAR_BLEND_MIN_BARS));
+    // One pass with the 4-bar floor: the window's own score weighs length
+    // against sung bars, so a vocal-free 7-bar outro beats an 8-bar blend
+    // that starts on the last line of the chorus.
+    let window = |min_bars: u32| {
+        bar_window(
+            outgoing,
+            incoming,
+            mix_end,
+            entry,
+            target.max(min_bars),
+            min_bars,
+            BAR_BLEND_MAX_SECONDS,
+            octave,
+        )
+    };
+    let found = window(arrival_bars).or_else(|| window(BAR_BLEND_MIN_BARS));
+    found.map(|mut w| {
+        if (w.rate - 1.0).abs() < NEGLIGIBLE_STRETCH {
+            w.rate = 1.0;
+        }
+        w
+    })
 }
 
 pub(super) struct MixShape {

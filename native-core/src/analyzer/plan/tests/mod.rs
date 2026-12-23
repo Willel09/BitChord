@@ -24,6 +24,7 @@ use super::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
+mod bars;
 mod bridges;
 mod cache;
 mod crossfade;

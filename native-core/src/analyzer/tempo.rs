@@ -366,22 +366,39 @@ pub(crate) fn analyze_tempo(
         result.beats.push(frame / frames_per_second);
     }
 
-    // Which of the four beats is beat one — bass-band onset strength.
-    let mut downbeat_offset = 0usize;
-    let mut downbeat_score = -1.0f64;
+    // Which of the four beats is beat one: bass-band onset strength on the
+    // beat, and the backbeat after it.
+    //
+    // The full-band term used to be added on the candidate beat itself. On a
+    // backbeat the loudest full-band transients are the snares on 2 and 4, so
+    // that term voted for a snare beat as beat one — and under four-on-the-
+    // floor, where the kick is equal on every beat, it won: the synthetic
+    // 126 BPM house track came out with its bar one beat early, and a
+    // beatmatched blend laid its downbeat on the outgoing's beat 2. A DJ hears
+    // it the other way round — beat one is the one *before* the snare — so the
+    // full band now scores the contrast between the beats either side of the
+    // candidate (2 and 4) and the candidate pair (1 and 3).
+    let mut low = [0.0f64; 4];
+    let mut full = [0.0f64; 4];
     for offset in 0..4usize {
-        let mut low_score = 0.0;
-        let mut full_score = 0.0;
         let mut count = 0;
         let mut beat = offset;
         while beat < result.beats.len() && beat < 256 {
             let position_frames = result.beats[beat] * frames_per_second;
-            low_score += sample_envelope(&envelopes.low, position_frames);
-            full_score += sample_envelope(envelope, position_frames);
+            low[offset] += sample_envelope(&envelopes.low, position_frames);
+            full[offset] += sample_envelope(envelope, position_frames);
             count += 1;
             beat += 4;
         }
-        let score = (low_score + 0.4 * full_score) / count.max(1) as f64;
+        low[offset] /= count.max(1) as f64;
+        full[offset] /= count.max(1) as f64;
+    }
+    let mut downbeat_offset = 0usize;
+    let mut downbeat_score = f64::NEG_INFINITY;
+    for offset in 0..4usize {
+        let backbeat = 0.5 * (full[(offset + 1) % 4] + full[(offset + 3) % 4])
+            - 0.5 * (full[offset] + full[(offset + 2) % 4]);
+        let score = low[offset] + 0.4 * backbeat;
         if score > downbeat_score {
             downbeat_score = score;
             downbeat_offset = offset;
@@ -454,5 +471,58 @@ mod tests {
         assert!(!result.beats.is_empty());
         assert!(!result.downbeats.is_empty());
         assert!(result.confidence > 0.0);
+    }
+
+    /// Four-on-the-floor with a backbeat: a kick on every beat, a snare on
+    /// 2 and 4. Beat one is the kick before a snare, not the snare itself.
+    #[test]
+    fn beat_one_is_the_beat_before_the_backbeat() {
+        let rate = 11_025.0;
+        let duration = 40.0;
+        let len = (duration * rate) as usize;
+        let mut samples = vec![0.0f32; len];
+        let beat = 60.0 / 124.0;
+        let mut seed = 0x2545_f491_u32;
+        let mut noise = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            (seed as f32 / u32::MAX as f32) * 2.0 - 1.0
+        };
+        let mut index = 0usize;
+        loop {
+            let t = index as f64 * beat;
+            if t > duration - 0.5 {
+                break;
+            }
+            let start = (t * rate) as usize;
+            // Kick: a decaying 55 Hz thump.
+            for i in 0..((0.18 * rate) as usize) {
+                if start + i < len {
+                    let x = i as f64 / rate;
+                    samples[start + i] += (0.8
+                        * (-x / 0.05).exp()
+                        * (2.0 * std::f64::consts::PI * 55.0 * x).sin())
+                        as f32;
+                }
+            }
+            // Snare on 2 and 4: a burst of noise, louder than the kick.
+            if index % 4 == 1 || index % 4 == 3 {
+                for i in 0..((0.12 * rate) as usize) {
+                    if start + i < len {
+                        let x = i as f64 / rate;
+                        samples[start + i] += 0.9 * (-x / 0.03).exp() as f32 * noise();
+                    }
+                }
+            }
+            index += 1;
+        }
+        let result = analyze_tempo(&samples, rate, duration, 0.0).expect("a tempo");
+        assert!((result.bpm - 124.0).abs() < 1.5, "bpm {}", result.bpm);
+        let bar = 4.0 * beat;
+        let first = result.downbeats[0];
+        let phase = (first % bar) / beat;
+        let off = phase.min(4.0 - phase);
+        assert!(off < 0.2, "downbeat {first:.3}s is {phase:.2} beats into the bar");
     }
 }

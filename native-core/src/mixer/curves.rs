@@ -23,6 +23,25 @@ pub(super) const BLEND_EXIT_FROM: f64 = 0.3;
 pub(super) const BLEND_EXIT_LOW_PASS_HZ: f64 = 2_200.0;
 pub(super) const BLEND_EXIT_CLASH_FROM: f64 = 0.12;
 pub(super) const BLEND_EXIT_CLASH_LOW_PASS_HZ: f64 = 1_100.0;
+/// The incoming's vocal band while two singers overlap, at full clash: a DJ
+/// pulls the mids of the record coming in so the voice already playing stays
+/// in front. Released across the tenth of the blend after the swap.
+pub(super) const VOCAL_MID_DIP_DB: f64 = -7.0;
+pub(super) const VOCAL_MID_RELEASE: f64 = 0.10;
+/// Filter fade: across this span before the incoming's high-pass opens, the
+/// outgoing loses its low end, so the two kicks never play at once.
+pub(super) const SWEEP_BASS_HANDOVER: f64 = 0.15;
+
+/// The incoming's mid dip at `progress` for a clash of `clash` (0..1),
+/// held until `release_at` and released over [`VOCAL_MID_RELEASE`].
+pub(super) fn vocal_mid_dip_db(progress: f64, clash: f64, release_at: f64) -> f32 {
+    let clash = clash.clamp(0.0, 1.0);
+    if clash <= 0.0 {
+        return 0.0;
+    }
+    let held = 1.0 - ((progress - release_at) / VOCAL_MID_RELEASE).clamp(0.0, 1.0);
+    (VOCAL_MID_DIP_DB * clash * held) as f32
+}
 
 /// Deepest dip a plan may ask for, as a fraction of the incoming gain.
 ///
@@ -303,11 +322,18 @@ pub(super) fn ride_filter_sweep(
     let entry = glide(open, FILTER_ENTRY_HZ, sweep);
     let floor = glide(open, FILTER_FLOOR_HZ, sweep);
     let cutoff = glide(entry, floor, progress.powf(FILTER_SWEEP_SHAPE));
-    out.set_cutoffs(cutoff as f32, TransitionFilter::off_hz());
+    // Grids that do not agree must not stack two kicks: the outgoing hands
+    // its low end over just before the incoming's high-pass lets the next
+    // record's in. A low-pass alone keeps the kick — it is the lowest thing
+    // in the record — so without this both played for the last 40 %.
+    let handover = ((progress - (ENTRY_OPEN_BY - SWEEP_BASS_HANDOVER)) / SWEEP_BASS_HANDOVER)
+        .clamp(0.0, 1.0);
+    out.set_cutoffs(cutoff as f32, bass_cutoff(handover * sweep));
     inc.set_cutoffs(
         TransitionFilter::open_hz(),
         entry_high_pass(progress, sweep, ENTRY_HIGH_PASS_HZ, ENTRY_OPEN_BY),
     );
+    inc.set_mid_dip_db(vocal_mid_dip_db(progress, plan.vocal_overlap, ENTRY_OPEN_BY));
 }
 
 pub(super) fn ride_vocal_separation(
@@ -337,6 +363,7 @@ pub(super) fn ride_vocal_separation(
             ENTRY_OPEN_BY,
         ),
     );
+    inc.set_mid_dip_db(vocal_mid_dip_db(progress, amount, 0.5));
 }
 
 pub(super) fn ride_bass_swap(
@@ -367,6 +394,7 @@ pub(super) fn ride_bass_swap(
         open_by,
     ));
     inc.set_cutoffs(TransitionFilter::open_hz(), entry);
+    inc.set_mid_dip_db(vocal_mid_dip_db(progress, clash, swap_at));
     out.set_cutoffs(blend_exit_low_pass(progress, clash), bass_cutoff(handover));
 }
 
