@@ -53,18 +53,31 @@ when the device uses it, iOS 17.4+/RSD), `SelfSign/identity.p12` +
 credentials into the Keychain on first launch and deletes the file.
 
 ## Mac CLI protocol: `bitchord-setup <cmd> [--json]`
-Commands: `devices`, `install --ipa PATH [--udid U] [--revoke-serial S]`,
-`refresh-usb --ipa PATH`, `forget`.
+Commands: `devices`, `install --ipa PATH [--ipa-sha256 HEX] [--udid U] [--revoke-serial S]`,
+`refresh-usb --ipa PATH [--ipa-sha256 HEX] [--udid U] [--revoke-serial S]`, `forget`.
+`--ipa-sha256` is required by release builds of the CLI (debug builds, or
+env `BITCHORD_ALLOW_UNVERIFIED_IPA=1`, may omit it); a mismatch → `error`
+`other` before anything else happens. The IPA must also have
+CFBundleIdentifier `app.bitchord.BitChord` and `PlugIns/BitChordWidget.appex`,
+else `error` `other` (checked before the iPhone is registered or signed for).
 stdin (one JSON per line) for secrets/answers:
 `{"apple_id":"…","password":"…","remember":true}`, `{"two_factor":"123456"}`,
 `{"revoke":"SERIAL"}`.
 stdout JSON lines:
 - `{"event":"step","step":"device|signin|install|finish","state":"active|done|error","message":"…"}`
 - `{"event":"device","udid":"…","name":"…","ios":"18.2","paired":true,"developer_mode":true}`
+- `{"event":"saved_account","apple_id":"…"}` — first line of `devices`, `install`, `refresh-usb`; `""` = none saved.
+- `{"event":"choose_device","devices":[{"udid","name","ios","paired","developer_mode","connection"}…]}` —
+  several iPhones and no `--udid`; followed by `error` code `choose_device` and exit 1
+  (no stdin reply; re-run with `--udid`). Secrets only ever go to that one device.
 - `{"event":"need_credentials"}` / `{"event":"need_two_factor","method":"device|sms"}`
+  — `need_credentials` is always sent by install/refresh-usb. Reply with
+  `{"apple_id","password","remember"}`; an empty password means "use the
+  Keychain password", which only works if `apple_id` equals the saved
+  account (case-insensitive), else `error` code `need_credentials`.
 - `{"event":"too_many_certificates","certificates":[{"serial":"…","name":"…","created":"…"}]}`
 - `{"event":"progress","fraction":0.42,"message":"Signing…"}`
-- `{"event":"error","code":"wrong_password|locked|2fa_wrong|app_limit|app_id_limit|no_device|untrusted|developer_mode_off|anisette|network|other","message":"human text"}`
+- `{"event":"error","code":"wrong_password|locked|2fa_wrong|app_limit|app_id_limit|no_device|choose_device|need_credentials|untrusted|developer_mode_off|anisette|network|other","message":"human text"}`
 - `{"event":"done","bundle_id":"…","expires":"ISO8601"}`
 Remembered Apple ID → macOS Keychain (service `app.bitchord.iphone-setup`).
 Anisette: default `https://ani.iloader.app` (same as kernl/iloader),
@@ -74,6 +87,7 @@ overridable with `BITCHORD_ANISETTE_URL`.
 ```
 fn start_loopback_proxy(bind: String) -> Result<(), SideloadError>   // loopback WG peer on 127.0.0.1:51820 ("" = default); no-op if running
 fn stop_loopback_proxy()
+fn cancel_refresh()                           // stop refresh_self at the next stage (not during the install itself)
 fn wireguard_keys() -> WireguardKeys          // fixed pair this proxy expects (base64)
 fn wireguard_config() -> String               // complete .conf text using those keys
 fn device_reachable(pairing_plist_path: String, host: String /* "10.7.0.1" */, timeout_ms: u32) -> bool
@@ -89,7 +103,14 @@ Generated Swift (AppleApp/Generated/Sideload.swift, module SideloadFFI):
 `wireguardConfig() -> String`, `deviceReachable(pairingPlistPath:host:timeoutMs:) -> Bool`,
 `refreshSelf(req:listener:) throws -> RefreshResult`; protocol `RefreshListener: AnyObject, Sendable`
 { `progress(fraction: Double, message: String)`, `twoFactorCode() -> String?` }.
-All functions are synchronous and may block: call them off the main thread.
+`cancelRefresh()`. All functions are synchronous and may block: call them
+off the main thread. `device_reachable` never panics (any failure → false).
+`refresh_self` limits: connect 10 s, sign-in incl. 2FA 6 min, certificate
+90 s, each Apple API step 90 s, install 5 min, whole refresh 10 min; then
+`Network` ("Timed out while …"). Cancelled → `Other{"Refresh cancelled."}`.
+It keeps the team of the running bundle ID (`app.bitchord.BitChord.<team>`):
+if the Apple ID can't use that team → `Other` (nothing is switched or
+overwritten). A profile without the App Group → `Other`, nothing installed.
 refresh_self: log in, ensure cert (reuse identity.p12 when still valid),
 ensure app IDs + group, new profiles, re-sign a copy of the running bundle
 (from `app_bundle_path` into a temp dir), upload via AFC + installation_proxy
@@ -145,8 +166,10 @@ end-to-end with the user.
   cert_expires_unix}`. The phone keeps its own anisette state + key copy in
   `SelfSign/state.json` (created by `refresh_self`; keep it, deleting it
   makes Apple see a new "Mac" and may ask for 2FA again).
-- Mac CLI state: Keychain service `app.bitchord.iphone-setup`, account
-  `apple-id` (JSON {apple_id,password}) only. Anisette state + certificate
+- Mac CLI state: Keychain service `app.bitchord.iphone-setup`, account =
+  the Apple ID email, data JSON {apple_id,password}; at most one item (saving
+  another Apple ID replaces it). Keychain save/delete failures are `error`
+  events. A wrong saved password deletes the item. Anisette state + certificate
   key: `~/Library/Application Support/BitChord iPhone Setup/state.json` (0600).
 - Certificate machine name is `BitChord` on both sides; the phone seeds the
   key from identity.p12 so it reuses the Mac's certificate.
@@ -157,3 +180,21 @@ end-to-end with the user.
   (otherwise `rust_eh_personality` is a duplicate symbol). ~3.5 MB code+data.
 - Setup needs the iPhone on a cable (or usbmuxd Wi-Fi sync visible in
   Finder); a phone seen only by CoreDevice/devicectl is not listed.
+- Cancel on the Mac: stdin `{"cancel":true}` is honoured at any time (the
+  current stage aborts with `error` `other` "cancelled"); the GUI may then
+  terminate the process. The install to installd itself isn't interrupted.
+  Mac stage limits: Apple API steps 90 s, sign-in incl. 2FA 10 min, install
+  10 min, overall 45 min.
+- `install`/`refresh-usb` pair an unpaired iPhone on USB (Trust prompt, 3 min
+  to answer); over Wi-Fi an unpaired iPhone → `untrusted`.
+- Terminal (non `--json`) mode reads the password and 2FA code without echo.
+- TLS to lockdownd is pinned: the patched idevice (`sideload/vendor`,
+  see PATCHES.md) accepts only the pairing record's `DeviceCertificate`
+  (same bytes or same public key) and verifies handshake signatures; after
+  the session the device's `UniqueDeviceID` must equal the pairing file's.
+  Upstream idevice (and kernl/SideStore) accept any certificate.
+- Loopback WireGuard peer: binds loopback only, accepts datagrams only from
+  127.0.0.1, learns the peer endpoint only after successful decapsulation,
+  and only reflects well-formed IPv4 packets 10.7.0.0 → 10.7.0.1.
+- Anisette: a provisioning websocket EOF is an `anisette` error (upstream
+  isideload looped forever; patched in `sideload/vendor/isideload`).

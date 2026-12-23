@@ -13,6 +13,8 @@ use idevice::{
 };
 use rootcause::prelude::*;
 
+use crate::errors::BcError;
+
 pub const WIRELESS_DOMAIN: &str = "com.apple.mobile.wireless_lockdown";
 pub const AMFI_DOMAIN: &str = "com.apple.security.mac.amfi";
 pub const LABEL: &str = "bitchord";
@@ -26,9 +28,19 @@ pub async fn session(provider: &impl IdeviceProvider) -> Result<LockdownClient, 
         .get_pairing_file()
         .await
         .context("Failed to get the pairing file")?;
+    // The patched idevice (vendor/PATCHES.md) pins TLS to the pairing
+    // record's DeviceCertificate; then make sure it's the same iPhone.
     l.start_session(&pairing)
         .await
         .context("Failed to start a lockdown session")?;
+    if let Some(expected) = pairing.udid.as_deref().filter(|u| !u.is_empty()) {
+        let actual = s(l.get_value(Some("UniqueDeviceID"), None).await);
+        if !actual.eq_ignore_ascii_case(expected) {
+            bail!(BcError::Message(format!(
+                "Connected to a different iPhone ({actual}) than the pairing file's ({expected})"
+            )));
+        }
+    }
     Ok(l)
 }
 

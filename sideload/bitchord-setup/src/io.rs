@@ -41,7 +41,16 @@ fn human(e: &Event) -> String {
         Event::Device { udid, name, ios, paired, developer_mode, connection } => format!(
             "{name} (iOS {ios}, {connection}) {udid} paired={paired} developer_mode={developer_mode}"
         ),
-        Event::NeedCredentials => "Apple ID (then password on the next line):".into(),
+        Event::NeedCredentials => "Apple ID:".into(),
+        Event::SavedAccount { apple_id } if apple_id.is_empty() => "No Apple ID saved in the Keychain".into(),
+        Event::SavedAccount { apple_id } => format!("Saved Apple ID: {apple_id} (leave the password empty to use it)"),
+        Event::ChooseDevice { devices } => {
+            let mut s = String::from("Several iPhones are connected; run again with --udid:");
+            for d in devices {
+                s.push_str(&format!("\n  {}  {} (iOS {}, {})", d.udid, d.name, d.ios, d.connection));
+            }
+            s
+        }
         Event::NeedTwoFactor { method, numbers, last_error } => {
             let mut s = String::new();
             if let Some(err) = last_error {
@@ -76,15 +85,54 @@ pub enum Expect {
     Revoke,
 }
 
-/// Lines from stdin, read on a plain thread so a blocked read never stalls tokio.
+/// Turns terminal echo off while alive (human mode on a TTY only).
+struct EchoOff(Option<libc::termios>);
+
+impl EchoOff {
+    fn new() -> Self {
+        if json() || unsafe { libc::isatty(0) } != 1 {
+            return Self(None);
+        }
+        unsafe {
+            let mut t: libc::termios = std::mem::zeroed();
+            if libc::tcgetattr(0, &mut t) != 0 {
+                return Self(None);
+            }
+            let old = t;
+            t.c_lflag &= !libc::ECHO;
+            t.c_lflag |= libc::ECHONL;
+            if libc::tcsetattr(0, libc::TCSANOW, &t) != 0 {
+                return Self(None);
+            }
+            Self(Some(old))
+        }
+    }
+}
+
+impl Drop for EchoOff {
+    fn drop(&mut self) {
+        if let Some(old) = self.0 {
+            unsafe {
+                libc::tcsetattr(0, libc::TCSANOW, &old);
+            }
+        }
+    }
+}
+
+/// Lines from stdin, read on a plain thread so a blocked read never stalls
+/// tokio. `{"cancel":true}` also sets the cancel flag at once, whatever the
+/// CLI is doing.
 #[derive(Clone)]
 pub struct Answers {
     rx: Arc<Mutex<mpsc::UnboundedReceiver<String>>>,
+    pub cancel: Arc<AtomicBool>,
 }
 
 impl Answers {
     pub fn spawn() -> Self {
         let (tx, rx) = mpsc::unbounded_channel();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let c2 = cancel.clone();
         std::thread::spawn(move || {
             let stdin = std::io::stdin();
             let mut line = String::new();
@@ -93,6 +141,9 @@ impl Answers {
                 match stdin.read_line(&mut line) {
                     Ok(0) | Err(_) => break,
                     Ok(_) => {
+                        if matches!(Input::parse(line.trim()), Some(Input::Cancel)) {
+                            c2.store(true, Ordering::SeqCst);
+                        }
                         if tx.send(line.trim_end_matches(['\r', '\n']).to_string()).is_err() {
                             break;
                         }
@@ -100,7 +151,7 @@ impl Answers {
                 }
             }
         });
-        Self { rx: Arc::new(Mutex::new(rx)) }
+        Self { rx: Arc::new(Mutex::new(rx)), cancel }
     }
 
     async fn line(&self) -> Option<String> {
@@ -110,6 +161,8 @@ impl Answers {
     /// Next answer of the expected kind; `None` on EOF. Lines that don't
     /// parse as JSON are read as plain text (human mode).
     pub async fn next(&self, expect: Expect) -> Option<Input> {
+        // 2FA codes are typed hidden; the password is hidden below.
+        let _echo = (expect == Expect::TwoFactor).then(EchoOff::new);
         loop {
             let line = self.line().await?;
             if line.trim().is_empty() && expect != Expect::Revoke {
@@ -136,7 +189,11 @@ impl Answers {
             let t = line.trim().to_string();
             return Some(match expect {
                 Expect::Credentials => {
-                    let password = self.line().await?;
+                    prompt("Password (hidden; empty = use the saved one): ");
+                    let password = {
+                        let _echo = EchoOff::new();
+                        self.line().await?
+                    };
                     Input::Credentials { apple_id: t, password, remember: false }
                 }
                 Expect::TwoFactor => match t.strip_prefix("sms:").and_then(|n| n.parse().ok()) {
@@ -146,5 +203,13 @@ impl Answers {
                 Expect::Revoke => Input::Revoke(if t.is_empty() { vec![] } else { vec![t] }),
             });
         }
+    }
+}
+
+fn prompt(text: &str) {
+    if !json() {
+        let mut out = std::io::stdout().lock();
+        let _ = write!(out, "{text}");
+        let _ = out.flush();
     }
 }

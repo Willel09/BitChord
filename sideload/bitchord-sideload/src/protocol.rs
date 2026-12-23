@@ -42,6 +42,12 @@ pub enum ErrorCode {
     AppIdLimit,
     #[serde(rename = "no_device")]
     NoDevice,
+    /// Several iPhones and no `--udid` (follows a `choose_device` event).
+    #[serde(rename = "choose_device")]
+    ChooseDevice,
+    /// Empty password but no saved Keychain password for that Apple ID.
+    #[serde(rename = "need_credentials")]
+    NeedCredentials,
     #[serde(rename = "untrusted")]
     Untrusted,
     #[serde(rename = "developer_mode_off")]
@@ -63,6 +69,8 @@ impl ErrorCode {
             ErrorCode::AppLimit => "app_limit",
             ErrorCode::AppIdLimit => "app_id_limit",
             ErrorCode::NoDevice => "no_device",
+            ErrorCode::ChooseDevice => "choose_device",
+            ErrorCode::NeedCredentials => "need_credentials",
             ErrorCode::Untrusted => "untrusted",
             ErrorCode::DeveloperModeOff => "developer_mode_off",
             ErrorCode::Anisette => "anisette",
@@ -77,6 +85,16 @@ pub struct CertificateInfo {
     pub serial: String,
     pub name: String,
     pub created: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DeviceInfo {
+    pub udid: String,
+    pub name: String,
+    pub ios: String,
+    pub paired: bool,
+    pub developer_mode: bool,
+    pub connection: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -102,6 +120,14 @@ pub enum Event {
         developer_mode: bool,
         /// "usb" or "wifi" (addition; the setup app may ignore it).
         connection: String,
+    },
+    /// Apple ID remembered in the Keychain (empty string = none).
+    SavedAccount {
+        apple_id: String,
+    },
+    /// Several iPhones and no `--udid`: re-run with `--udid` (no stdin reply).
+    ChooseDevice {
+        devices: Vec<DeviceInfo>,
     },
     NeedCredentials,
     NeedTwoFactor {
@@ -224,6 +250,11 @@ mod tests {
             json!({"event":"step","step":"signin","state":"active","message":"Signing in"})
         );
         assert_eq!(v(&Event::NeedCredentials), json!({"event":"need_credentials"}));
+        assert_eq!(v(&Event::SavedAccount { apple_id: "a@b.c".into() }), json!({"event":"saved_account","apple_id":"a@b.c"}));
+        assert_eq!(
+            v(&Event::ChooseDevice { devices: vec![DeviceInfo { udid: "U".into(), name: "N".into(), ios: "18".into(), paired: false, developer_mode: false, connection: "usb".into() }] }),
+            json!({"event":"choose_device","devices":[{"udid":"U","name":"N","ios":"18","paired":false,"developer_mode":false,"connection":"usb"}]})
+        );
         assert_eq!(
             v(&Event::NeedTwoFactor { method: TwoFactorMethod::Sms, numbers: vec![], last_error: None }),
             json!({"event":"need_two_factor","method":"sms"})
@@ -252,7 +283,7 @@ mod tests {
         );
         for code in [ErrorCode::WrongPassword, ErrorCode::Locked, ErrorCode::AppLimit, ErrorCode::NoDevice,
                      ErrorCode::Untrusted, ErrorCode::DeveloperModeOff, ErrorCode::Anisette, ErrorCode::Network,
-                     ErrorCode::Other, ErrorCode::AppIdLimit, ErrorCode::TwoFactorWrong] {
+                     ErrorCode::Other, ErrorCode::AppIdLimit, ErrorCode::TwoFactorWrong, ErrorCode::ChooseDevice, ErrorCode::NeedCredentials] {
             assert_eq!(serde_json::to_value(code).unwrap(), json!(code.as_str()));
         }
     }

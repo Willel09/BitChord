@@ -22,6 +22,16 @@ pub enum BcError {
     NothingRevoked,
     #[error("iPhone not reachable")]
     NotReachable,
+    #[error("Timed out while {0}")]
+    Timeout(String),
+    #[error("Several iPhones are connected")]
+    ChooseDevice,
+    #[error("No saved password for this Apple ID")]
+    NeedCredentials,
+    #[error("No App Group in the provisioning profile")]
+    MissingAppGroup,
+    #[error("Not a BitChord IPA: {0}")]
+    WrongIpa(String),
     #[error("{0}")]
     Message(String),
 }
@@ -41,6 +51,8 @@ pub const MSG_CERT_INVALID: &str = "The iPhone says the signing certificate isn'
 pub const MSG_CANCELLED: &str = "Apple ID sign-in was cancelled.";
 pub const MSG_NOTHING_REVOKED: &str = "Nothing was revoked, so BitChord wasn't installed. Your Apple ID still has the maximum number of development certificates.";
 pub const MSG_NOT_REACHABLE: &str = "Couldn't reach the iPhone. Make sure WireGuard (or LocalDevVPN) is switched on.";
+pub const MSG_CHOOSE_DEVICE: &str = "Several iPhones are connected. Choose the one to set up.";
+pub const MSG_MISSING_GROUP: &str = "Apple didn't add the App Group to BitChord's provisioning profile, so widgets wouldn't work. Nothing was installed; try again in a few minutes.";
 pub const MSG_2FA_REQUIRED: &str = "Apple wants a two-factor code. Open BitChord to enter it.";
 
 /// Facts pulled out of a report chain.
@@ -89,6 +101,11 @@ pub fn classify_facts(f: &ErrorFacts) -> (ErrorCode, String) {
             BcError::TwoFactorRequired => ok(TwoFactorWrong, MSG_2FA_REQUIRED),
             BcError::NothingRevoked => ok(Other, MSG_NOTHING_REVOKED),
             BcError::NotReachable => ok(NoDevice, MSG_NOT_REACHABLE),
+            BcError::Timeout(what) => (Network, format!("Timed out while {what}. Check the connection and try again.")),
+            BcError::ChooseDevice => ok(ChooseDevice, MSG_CHOOSE_DEVICE),
+            BcError::NeedCredentials => ok(NeedCredentials, "Enter the password for this Apple ID (none is saved on this Mac for it)."),
+            BcError::MissingAppGroup => ok(Other, MSG_MISSING_GROUP),
+            BcError::WrongIpa(why) => (Other, format!("This file isn't the BitChord app ({why}). Download BitChord again.")),
             BcError::Message(m) => (Other, m.clone()),
         };
     }

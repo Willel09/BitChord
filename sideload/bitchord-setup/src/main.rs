@@ -1,8 +1,8 @@
 //! `bitchord-setup` — BitChord iPhone Setup CLI. Protocol: docs/self-sign/CONTRACT.md.
 //!
 //!   bitchord-setup devices [--json]
-//!   bitchord-setup install --ipa PATH [--udid U] [--revoke-serial S] [--json]
-//!   bitchord-setup refresh-usb --ipa PATH [--udid U] [--revoke-serial S] [--json]
+//!   bitchord-setup install --ipa PATH [--ipa-sha256 HEX] [--udid U] [--revoke-serial S] [--json]
+//!   bitchord-setup refresh-usb --ipa PATH [--ipa-sha256 HEX] [--udid U] [--revoke-serial S] [--json]
 //!   bitchord-setup forget [--json]
 
 mod io;
@@ -24,8 +24,9 @@ use bitchord_sideload::{
         dev::certificates::DevelopmentCertificate,
         sideload::builder::MaxCertsBehavior,
     },
-    protocol::{CertificateInfo, ErrorCode, Event, Input, PhoneNumber, Step, StepState, TwoFactorMethod},
-    signer::{self, TargetDevice},
+    guard::Guard,
+    protocol::{CertificateInfo, DeviceInfo, ErrorCode, Event, Input, PhoneNumber, Step, StepState, TwoFactorMethod},
+    signer::{self, SignPolicy, TargetDevice},
     storage::JsonFileStorage,
 };
 use idevice::{
@@ -45,6 +46,7 @@ const HOST_NAME: &str = "BitChord Setup";
 struct Args {
     cmd: String,
     ipa: Option<PathBuf>,
+    ipa_sha256: Option<String>,
     udid: Option<String>,
     revoke_serial: Option<String>,
     json: bool,
@@ -52,18 +54,19 @@ struct Args {
 
 fn usage() -> ! {
     eprintln!(
-        "usage: bitchord-setup <devices|install|refresh-usb|forget> [--ipa PATH] [--udid UDID] [--revoke-serial SERIAL] [--json]"
+        "usage: bitchord-setup <devices|install|refresh-usb|forget> [--ipa PATH] [--ipa-sha256 HEX] [--udid UDID] [--revoke-serial SERIAL] [--json]"
     );
     std::process::exit(2)
 }
 
 fn parse_args() -> Args {
     let mut it = std::env::args().skip(1);
-    let mut a = Args { cmd: String::new(), ipa: None, udid: None, revoke_serial: None, json: false };
+    let mut a = Args { cmd: String::new(), ipa: None, ipa_sha256: None, udid: None, revoke_serial: None, json: false };
     while let Some(arg) = it.next() {
         match arg.as_str() {
             "--json" => a.json = true,
             "--ipa" => a.ipa = Some(it.next().unwrap_or_else(|| usage()).into()),
+            "--ipa-sha256" => a.ipa_sha256 = Some(it.next().unwrap_or_else(|| usage())),
             "--udid" => a.udid = Some(it.next().unwrap_or_else(|| usage())),
             "--revoke-serial" => a.revoke_serial = Some(it.next().unwrap_or_else(|| usage())),
             "-h" | "--help" => usage(),
@@ -111,11 +114,13 @@ async fn main() {
         "devices" => cmd_devices().await,
         "install" => cmd_install(&args, true).await,
         "refresh-usb" => cmd_install(&args, false).await,
-        "forget" => {
-            keychain::forget();
-            step(Step::Finish, StepState::Done, "Forgot the saved Apple ID");
-            0
-        }
+        "forget" => match keychain::forget() {
+            Ok(()) => {
+                step(Step::Finish, StepState::Done, "Forgot the saved Apple ID");
+                0
+            }
+            Err(e) => fail(Step::Finish, ErrorCode::Other, format!("Could not remove the saved Apple ID from the Keychain: {e}")),
+        },
         _ => usage(),
     };
     std::process::exit(code);
@@ -156,12 +161,12 @@ fn conn_name(d: &UsbmuxdDevice) -> &'static str {
 }
 
 /// Read-only: lockdown values, plus a session only when a pair record exists.
-async fn describe(f: &Found) -> Event {
+async fn describe(f: &Found) -> DeviceInfo {
     let (paired, facts) = match device::facts(&f.provider).await {
         Ok(facts) => (true, facts),
         Err(_) => (false, device::public_facts(&f.provider).await.unwrap_or_default()),
     };
-    Event::Device {
+    DeviceInfo {
         udid: f.dev.udid.clone(),
         name: facts.name,
         ios: facts.ios,
@@ -171,12 +176,28 @@ async fn describe(f: &Found) -> Event {
     }
 }
 
+fn device_event(d: DeviceInfo) -> Event {
+    Event::Device {
+        udid: d.udid,
+        name: d.name,
+        ios: d.ios,
+        paired: d.paired,
+        developer_mode: d.developer_mode,
+        connection: d.connection,
+    }
+}
+
+fn emit_saved_account() {
+    emit(&Event::SavedAccount { apple_id: keychain::saved_account().unwrap_or_default() });
+}
+
 async fn cmd_devices() -> i32 {
+    emit_saved_account();
     step(Step::Device, StepState::Active, "Looking for iPhones");
     match list_devices().await {
         Ok(list) => {
             for f in &list {
-                emit(&describe(f).await);
+                emit(&device_event(describe(f).await));
             }
             if list.is_empty() {
                 return fail(Step::Device, ErrorCode::NoDevice, errors::MSG_NO_DEVICE.into());
@@ -195,8 +216,12 @@ async fn cmd_devices() -> i32 {
 
 async fn cmd_install(args: &Args, full_setup: bool) -> i32 {
     let Some(ipa) = args.ipa.clone() else { usage() };
-    if !ipa.exists() {
-        return fail(Step::Install, ErrorCode::Other, format!("{} doesn't exist", ipa.display()));
+    emit_saved_account();
+    if !ipa.is_file() {
+        return fail(Step::Device, ErrorCode::Other, format!("{} doesn't exist", ipa.display()));
+    }
+    if let Err(m) = check_ipa_hash(&ipa, args.ipa_sha256.as_deref()) {
+        return fail(Step::Device, ErrorCode::Other, m);
     }
     let answers = Answers::spawn();
     let current = Arc::new(std::sync::Mutex::new(Step::Device));
@@ -211,6 +236,71 @@ async fn cmd_install(args: &Args, full_setup: bool) -> i32 {
     }
 }
 
+/// `--ipa-sha256` must match. Without it only debug builds or
+/// BITCHORD_ALLOW_UNVERIFIED_IPA=1 proceed.
+fn check_ipa_hash(ipa: &std::path::Path, expected: Option<&str>) -> Result<(), String> {
+    let Some(expected) = expected else {
+        if cfg!(debug_assertions) || std::env::var("BITCHORD_ALLOW_UNVERIFIED_IPA").as_deref() == Ok("1") {
+            tracing::warn!("IPA not verified (no --ipa-sha256)");
+            return Ok(());
+        }
+        return Err("The BitChord app file couldn't be verified (missing --ipa-sha256). Update BitChord iPhone Setup.".into());
+    };
+    let actual = sha256_file(ipa).map_err(|e| format!("Could not read {}: {e}", ipa.display()))?;
+    if actual.eq_ignore_ascii_case(expected.trim()) {
+        Ok(())
+    } else {
+        Err("The BitChord app file is damaged or isn't the expected version (SHA-256 mismatch). Download it again.".into())
+    }
+}
+
+fn sha256_file(path: &std::path::Path) -> std::io::Result<String> {
+    use sha2::{Digest, Sha256};
+    use std::io::Read;
+    let mut f = std::fs::File::open(path)?;
+    let mut h = Sha256::new();
+    let mut buf = vec![0u8; 1 << 16];
+    loop {
+        let n = f.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        h.update(&buf[..n]);
+    }
+    Ok(hex::encode(h.finalize()))
+}
+
+/// Exactly one target: `--udid`, or the only connected iPhone. Several and
+/// no `--udid` → `choose_device` event + error (the GUI re-runs with --udid).
+async fn pick_device(list: Vec<Found>, udid: Option<&str>) -> Result<Found, Report> {
+    if let Some(u) = udid {
+        return list
+            .into_iter()
+            .find(|f| f.dev.udid.eq_ignore_ascii_case(u))
+            .ok_or_else(|| report!(BcError::NoDevice).into_dynamic());
+    }
+    match list.len() {
+        0 => bail!(BcError::NoDevice),
+        1 => Ok(list.into_iter().next().expect("one")),
+        _ => {
+            let mut devices = Vec::new();
+            for f in &list {
+                devices.push(describe(f).await);
+            }
+            emit(&Event::ChooseDevice { devices });
+            bail!(BcError::ChooseDevice)
+        }
+    }
+}
+
+/// Mac-side stage limits (login includes typing the 2FA code).
+const T_PAIR_FACTS: Duration = Duration::from_secs(30);
+const T_LOGIN: Duration = Duration::from_secs(10 * 60);
+const T_CERT: Duration = Duration::from_secs(3 * 60);
+const T_INSTALL: Duration = Duration::from_secs(10 * 60);
+const T_FINISH: Duration = Duration::from_secs(4 * 60);
+const T_OVERALL: Duration = Duration::from_secs(45 * 60);
+
 async fn install(
     args: &Args,
     ipa: PathBuf,
@@ -223,13 +313,12 @@ async fn install(
     // 1. Device ----------------------------------------------------------
     set(Step::Device);
     step(Step::Device, StepState::Active, "Looking for your iPhone");
+    let guard = Guard::new(answers.cancel.clone(), T_OVERALL);
     let list = list_devices().await?;
-    let found = list
-        .into_iter()
-        .find(|f| args.udid.as_deref().is_none_or(|u| f.dev.udid.eq_ignore_ascii_case(u)))
-        .ok_or_else(|| report!(BcError::NoDevice))?;
-    ensure_paired(&found, full_setup).await?;
-    let facts = device::facts(&found.provider).await?;
+    let found = pick_device(list, args.udid.as_deref()).await?;
+    // Pairing waits for the Trust prompt itself (3 min), so only cancel bounds it.
+    guard.stage("pairing with the iPhone", Duration::from_secs(5 * 60), ensure_paired(&found, true)).await?;
+    let facts = guard.stage("reading the iPhone's details", T_PAIR_FACTS, device::facts(&found.provider)).await?;
     emit(&Event::Device {
         udid: found.dev.udid.clone(),
         name: facts.name.clone(),
@@ -250,38 +339,52 @@ async fn install(
     // 2. Sign in ---------------------------------------------------------
     set(Step::Signin);
     step(Step::Signin, StepState::Active, "Signing in with your Apple ID");
-    let (creds, remember, saved) = match keychain::load() {
-        Some(c) => (c, false, true),
-        None => {
-            emit(&Event::NeedCredentials);
-            match answers.next(Expect::Credentials).await {
-                Some(Input::Credentials { apple_id, password, remember }) => {
-                    (Credentials { apple_id, password }, remember, false)
+    emit(&Event::NeedCredentials);
+    let (creds, remember, saved) = match answers.next(Expect::Credentials).await {
+        Some(Input::Credentials { apple_id, password, remember }) => {
+            let apple_id = apple_id.trim().to_string();
+            if password.is_empty() {
+                // Only the password saved for this very Apple ID.
+                match keychain::load(&apple_id) {
+                    Some(c) => (Credentials { apple_id, password: c.password }, false, true),
+                    None => bail!(BcError::NeedCredentials),
                 }
-                _ => bail!(BcError::Cancelled),
+            } else {
+                (Credentials { apple_id, password }, remember, false)
             }
         }
+        _ => bail!(BcError::Cancelled),
     };
-    let storage = signer::shared(JsonFileStorage::open(state_dir().join("state.json")));
+    let storage = signer::shared(JsonFileStorage::open(state_dir().join("state.json"))?);
     let anisette = signer::anisette_url(None);
     let a2 = answers.clone();
     let two_factor = move |p: TwoFactorCallbackParams| {
         let a = a2.clone();
         async move { two_factor_prompt(&a, p).await }
     };
-    let mut dev = match signer::login(&creds.apple_id, &creds.password, &anisette, storage.clone(), two_factor).await {
+    let login = guard.stage(
+        "signing in to Apple",
+        T_LOGIN,
+        signer::login(&creds.apple_id, &creds.password, &anisette, storage.clone(), two_factor),
+    );
+    let mut dev = match login.await {
         Ok(d) => d,
         Err(e) => {
             if saved && errors::classify(&e).0 == ErrorCode::WrongPassword {
-                keychain::forget();
+                // The saved password is stale; failing to delete it isn't fatal here.
+                if let Err(k) = keychain::forget() {
+                    tracing::warn!("could not forget the saved password: {k}");
+                }
             }
             return Err(e);
         }
     };
     if remember {
-        keychain::save(&creds);
+        keychain::save(&creds).map_err(|e| {
+            report!(BcError::Message(format!("Signed in, but saving the Apple ID in the Keychain failed: {e}")))
+        })?;
     }
-    let team = signer::team(&mut dev, None).await?;
+    let team = guard.stage("loading your developer team", signer::T_API, signer::team(&mut dev, None)).await?;
     step(Step::Signin, StepState::Done, "Signed in");
 
     // 3. Install ---------------------------------------------------------
@@ -294,22 +397,38 @@ async fn install(
         let (a, d, p) = (a3.clone(), d3.clone(), p3.clone());
         async move { revoke_prompt(&a, &d, &p, certs).await }
     };
-    let cert = match signer::certificate(&mut dev, &team, &creds.apple_id, &storage, &MaxCertsBehavior::Prompt(prompt)).await {
+    let behavior = MaxCertsBehavior::Prompt(prompt);
+    let cert_fut = signer::certificate(&mut dev, &team, &creds.apple_id, &storage, &behavior);
+    // Includes waiting for the user's revoke choice.
+    let cert = match guard.stage("getting a signing certificate", T_CERT + T_LOGIN, cert_fut).await {
         Ok(c) => c,
         Err(e) if declined.load(Ordering::SeqCst) => return Err(e.context(BcError::NothingRevoked).into_dynamic()),
         Err(e) => return Err(e),
     };
 
     let target = TargetDevice { udid: found.dev.udid.clone(), name: facts.name.clone() };
-    let signed = signer::prepare_and_sign(&mut dev, &team, &cert, ipa, &target, |f, m| progress(f, m)).await?;
-    if !signed.group_ok {
-        tracing::warn!("App Group missing from a profile; widgets may not update");
-    }
-    progress(0.5, "Sending BitChord to the iPhone");
-    bitchord_sideload::isideload::sideload::install::install_app(&found.provider, &signed.bundle_dir, |pct| {
-        progress(0.5 + pct as f64 / 200.0, "Installing");
-    })
+    // Refuses anything but BitChord + widget, and profiles without the App Group.
+    let signed = signer::prepare_and_sign(
+        &mut dev,
+        &team,
+        &cert,
+        ipa,
+        &target,
+        &SignPolicy::ipa(),
+        &guard,
+        |f, m| progress(f, m),
+    )
     .await?;
+    progress(0.5, "Sending BitChord to the iPhone");
+    guard
+        .stage_uncancellable(
+            "installing BitChord",
+            T_INSTALL,
+            bitchord_sideload::isideload::sideload::install::install_app(&found.provider, &signed.bundle_dir, |pct| {
+                progress(0.5 + pct as f64 / 200.0, "Installing");
+            }),
+        )
+        .await?;
     // isideload extracted the IPA to <tmp>/<name>_extracted/Payload/<App>.app.
     if let Some(extracted) = signed
         .bundle_dir
@@ -325,13 +444,14 @@ async fn install(
     // 4. Finish ----------------------------------------------------------
     set(Step::Finish);
     step(Step::Finish, StepState::Active, "Copying what BitChord needs to refresh itself");
+    guard.check()?;
     let mut files: Vec<(String, Vec<u8>)> = Vec::new();
     let (p12, ident) = identity::export(&cert, &team.team_id).await?;
     files.push((format!("{}/identity.p12", ids::SELF_SIGN_DIR), p12));
     files.push((format!("{}/identity.json", ids::SELF_SIGN_DIR), serde_json::to_vec_pretty(&ident)?));
     if full_setup {
         step(Step::Finish, StepState::Active, "Allowing BitChord to reach the iPhone over the network");
-        device::enable_wifi(&found.provider).await?;
+        guard.stage("allowing Wi-Fi access", T_PAIR_FACTS, device::enable_wifi(&found.provider)).await?;
         let pairing = found.provider.get_pairing_file().await.map_err(|e| report!("{e}"))?;
         files.push((format!("{}/pairing.plist", ids::SELF_SIGN_DIR), device::pairing_bytes(pairing, &found.dev.udid)?));
         if let Some(rp) = remote_pairing(&found).await {
@@ -342,7 +462,10 @@ async fn install(
             serde_json::to_vec(&serde_json::json!({"apple_id": creds.apple_id, "password": creds.password}))?,
         ));
     }
-    device::write_documents(&found.provider, &signed.bundle_id, &files).await?;
+    // Only to the one device chosen above (never "the first one found").
+    guard
+        .stage("copying files to BitChord", T_FINISH, device::write_documents(&found.provider, &signed.bundle_id, &files))
+        .await?;
     step(
         Step::Finish,
         StepState::Done,
