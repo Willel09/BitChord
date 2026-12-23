@@ -1210,7 +1210,7 @@ struct DetailView: View {
         HStack(spacing: 14) {
             ArtworkView(url: card.thumbnailUrl, data: nil, side: 72)
                 .clipShape(RoundedRectangle(cornerRadius: DS.Metrics.artRadius, style: .continuous))
-                .shadow(color: .black.opacity(0.4), radius: 8, y: 4)
+                .shapeShadow(RoundedRectangle(cornerRadius: DS.Metrics.artRadius, style: .continuous), color: .black.opacity(0.4), radius: 8, y: 4)
             VStack(alignment: .leading, spacing: 3) {
                 Text("Latest Release")
                     .font(DS.Typeface.micro)

@@ -88,7 +88,7 @@ struct ArtworkView: View {
     private var artwork: some View {
         // Bytes already in hand win: a downloaded track's own artwork, and a remote
         // track's extracted cover once it has arrived.
-        if let bytes = data ?? embedded, let image = Self.image(from: bytes) {
+        if let bytes = data ?? embedded, let image = Self.image(from: bytes, side: side) {
             scaled(image)
         } else if let url, let cached = ArtworkCache.shared.get(url) {
             scaled(cached)
@@ -118,12 +118,44 @@ struct ArtworkView: View {
         #endif
     }
 
-    private static func image(from data: Data) -> PlatformImage? {
+    /// Embedded artwork bytes, decoded once per size.
+    ///
+    /// This runs from `body`. `UIImage(data:)` made a fresh image on every
+    /// evaluation, and each one was decoded again at full size when drawn — a
+    /// downloads list or the mini player re-decoded a 1000+ px sleeve per
+    /// row, per update, on the main thread. Now the bytes are shrunk while
+    /// decoding to the pixels the view draws and the bitmap is kept.
+    private final class Decoded: NSObject { var bySize: [Int: PlatformImage] = [:] }
+    nonisolated(unsafe) private static let decoded: NSCache<NSData, Decoded> = {
+        let cache = NSCache<NSData, Decoded>()
+        cache.countLimit = 120
+        return cache
+    }()
+
+    private static func image(from data: Data, side: CGFloat?) -> PlatformImage? {
+        let pixels = min(2048, max(64, Int(((side ?? 300) * PlatformScale.current).rounded())))
+        let key = data as NSData
+        let entry = decoded.object(forKey: key) ?? {
+            let fresh = Decoded()
+            decoded.setObject(fresh, forKey: key)
+            return fresh
+        }()
+        if let hit = entry.bySize[pixels] { return hit }
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                  kCGImageSourceCreateThumbnailFromImageAlways: true,
+                  kCGImageSourceCreateThumbnailWithTransform: true,
+                  kCGImageSourceThumbnailMaxPixelSize: pixels,
+                  kCGImageSourceShouldCacheImmediately: true,
+              ] as CFDictionary)
+        else { return nil }
         #if os(iOS)
-        return UIImage(data: data)
+        let image = UIImage(cgImage: cg)
         #else
-        return NSImage(data: data)
+        let image = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
         #endif
+        entry.bySize[pixels] = image
+        return image
     }
 
     private var placeholder: some View {

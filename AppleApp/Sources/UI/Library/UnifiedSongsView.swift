@@ -106,7 +106,10 @@ struct UnifiedSongsView: View {
                         }
 
                         if auth.signedIn {
-                            VStack(alignment: .leading, spacing: 8) {
+                            // Lazy: a library can hold thousands of songs, and an
+                            // eager stack builds and lays out every row (and starts
+                            // every artwork load) before the first frame.
+                            LazyVStack(alignment: .leading, spacing: 8) {
                                 Text("Your Songs")
                                     .scaledFont(size: 22, weight: .bold)
                                     .foregroundStyle(DS.Palette.textPrimary)
@@ -146,7 +149,7 @@ struct UnifiedSongsView: View {
                             }
                         }
 
-                        VStack(alignment: .leading, spacing: 8) {
+                        LazyVStack(alignment: .leading, spacing: 8) {
                             Text("On This Device")
                                 .scaledFont(size: 22, weight: .bold)
                                 .foregroundStyle(DS.Palette.textPrimary)

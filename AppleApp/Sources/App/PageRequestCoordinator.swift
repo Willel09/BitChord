@@ -20,7 +20,17 @@ actor PageRequestCoordinator {
     private var flights: [String: Flight] = [:]
     private var revision: UInt64 = 0
     nonisolated static func digest(_ value: String) -> String {
-        SHA256.hash(data: Data(value.utf8)).map { String(format: "%02x", $0) }.joined()
+        // Lowercase hex, byte for byte what `String(format: "%02x")` gave (the
+        // artwork disk cache is keyed on it), without 32 format calls: this
+        // runs for every artwork view's cache lookup, from `body`.
+        let hex: [UInt8] = Array("0123456789abcdef".utf8)
+        var out = [UInt8]()
+        out.reserveCapacity(64)
+        for byte in SHA256.hash(data: Data(value.utf8)) {
+            out.append(hex[Int(byte >> 4)])
+            out.append(hex[Int(byte & 0x0f)])
+        }
+        return String(decoding: out, as: UTF8.self)
     }
     func fetch<T: Sendable>(_ name: String, context: PageContext, force: Bool = false,
                currentGeneration: @escaping @Sendable () -> Int64,

@@ -123,8 +123,17 @@ final class ConnectManager {
     func attach(controller: PlaybackController) {
         guard self.controller == nil else { return }
         self.controller = controller
-        startBrowser()
-        if isDiscoverable { startListener() }
+        // After the first content, not during launch: this runs from
+        // `PlaybackController.init`, before the first frame, and starting the
+        // Bonjour browser and listener there was the largest piece of app
+        // work on the main thread ahead of it. Nothing nearby needs this
+        // device in the first second (LaunchReadiness also falls back at 2 s).
+        Task { @MainActor [weak self] in
+            await LaunchReadiness.shared.waitForContent()
+            guard let self else { return }
+            self.startBrowser()
+            if self.isDiscoverable { self.startListener() }
+        }
         // The state timer runs only while a link is open (`didConnect`): its
         // push needs one, and an always-on 1 Hz timer woke an idle app.
     }
@@ -132,6 +141,7 @@ final class ConnectManager {
     // MARK: Discovery
 
     private func startBrowser() {
+        guard browser == nil else { return }
         let browser = ConnectBrowser()
         browser.onDevicesChanged = { [weak self] devices in
             Task { @MainActor in self?.mergeDiscovered(devices) }
