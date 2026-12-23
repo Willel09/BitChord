@@ -40,7 +40,8 @@ struct ArtworkCarousel: View {
     private typealias Tuning = PlayerArtMotion.Carousel
 
     private var pitch: CGFloat { side + Tuning.gap }
-    private var reduced: Bool { PlayerArtMotion.reduced(reduceMotion, enabled: motionOn) }
+    @Environment(\.visualMotionAllowed) private var motion
+    private var reduced: Bool { !motion || PlayerArtMotion.reduced(reduceMotion, enabled: motionOn) }
 
     private var previousEntry: QueueEntry? {
         let queue = controller.queue, index = controller.playingIndex

@@ -710,6 +710,7 @@ struct ReplayBanner: View {
 }
 
 private struct ReplayStoriesView: View {
+    @Environment(\.visualMotionAllowed) private var motion
     let model: ReplayModel
     let start: ReplayStoryPage
     var onShare: (ReplayStoryPage) -> Void
@@ -744,7 +745,7 @@ private struct ReplayStoriesView: View {
                 // mutating `@State` every 50ms. Same animation, one fewer wake-up
                 // per second, and the bars are smooth because they are redrawn
                 // with the display instead of when SwiftUI re-evaluates.
-                TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: held)) { timeline in
+                TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: held || !motion)) { timeline in
                     let elapsed = pageStartedAt.map { timeline.date.timeIntervalSince($0) } ?? 0
                     let live = min(max(elapsed / Self.pageDurationSeconds, 0), 1)
                     HStack(spacing: 4) {

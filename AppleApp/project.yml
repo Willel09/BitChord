@@ -120,6 +120,7 @@ targets:
         SUFeedURL: https://github.com/Willel09/BitChord/releases/latest/download/appcast.xml
         SUPublicEDKey: dui7dTf/drsHCokcThrz5vOl4s9hc6IG09QbfeElsPw=
         SUEnableAutomaticChecks: true
+        SUScheduledCheckInterval: 86400
         SUAutomaticallyUpdate: false
         SUVerifyUpdateBeforeExtraction: true
         SURequireSignedFeed: true

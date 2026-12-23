@@ -34,7 +34,7 @@ actor AutomixModelLoader {
     /// different one is loaded.
     private var registered: (identity: String, model: BeatThisCoreML)? {
         didSet {
-            let present = registered != nil
+            let present = registered?.model
             Self.acceleratorFlag.withLock { $0 = present }
         }
     }
@@ -48,9 +48,13 @@ actor AutomixModelLoader {
     /// Neural Engine model, Music Understanding's grid still beats the
     /// fallbacks, so it runs.
     nonisolated static var hasNeuralEngineBeatModel: Bool {
-        acceleratorFlag.withLock { $0 }
+        acceleratorFlag.withLock { $0?.available() == true }
     }
-    private static let acceleratorFlag = OSAllocatedUnfairLock(initialState: false)
+    private static let acceleratorFlag = OSAllocatedUnfairLock<BeatThisCoreML?>(initialState: nil)
+
+    nonisolated static var beatFallbackActive: Bool {
+        acceleratorFlag.withLock { $0?.available() == false }
+    }
 
     func configure(beat: String, vocal: String, accelerator: AutomixAccelerator?) async -> Bool {
         let ready = configureAnalyzer(beatModelPath: beat, vocalModelPath: vocal)

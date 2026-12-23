@@ -60,6 +60,7 @@ import AppKit
 /// welcoming screen, not to this view; the wall is purely decorative and is
 /// hidden from accessibility.
 struct WelcomeArtworkWall: View {
+    @Environment(\.visualMotionAllowed) private var motion
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
 
@@ -67,7 +68,7 @@ struct WelcomeArtworkWall: View {
     @State private var artworkURLs: [URL] = []
 
     /// Motion runs only while the wall is actually on screen and allowed.
-    private var drifting: Bool { scenePhase == .active && !reduceMotion }
+    private var drifting: Bool { motion && scenePhase == .active && !reduceMotion }
 
     var body: some View {
         GeometryReader { geo in

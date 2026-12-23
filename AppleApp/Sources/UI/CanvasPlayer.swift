@@ -59,13 +59,14 @@ struct CanvasPlayer: View {
     private static let handoverDuration = 0.25
 
     private var motionAllowed: Bool { !reduceMotion && !lowPower }
+    @Environment(\.playbackMotionAllowed) private var motion
 
     private var desired: CanvasSlot? {
         guard motionAllowed, let url else { return nil }
         return CanvasSlot(url: url, fallback: fallbackURL, token: identityToken)
     }
 
-    private var active: Bool { visible && windowVisible && scenePhase == .active && isPlaying }
+    private var active: Bool { visible && windowVisible && scenePhase == .active && isPlaying && motion }
 
     var body: some View {
         ZStack {
@@ -536,6 +537,7 @@ final class CanvasVideoView: PlatformCanvasView {
         }
         guard !triedFallback, let fallback = configuration?.fallback else {
             player.pause()
+            stopFrameTimer()
             return
         }
         triedFallback = true
@@ -554,6 +556,7 @@ final class CanvasVideoView: PlatformCanvasView {
         guard !ready else { return }
         ready = true
         configuration?.onRendered(true)
+        sampleFrameIfNeeded()
         // The wrapper view owns the visual fade (crossfade/handover), so the
         // layer itself appears without its own animation.
         playerLayer.opacity = 1
@@ -561,14 +564,15 @@ final class CanvasVideoView: PlatformCanvasView {
 
     private func startFrameTimer() {
         guard frameTimer == nil else { return }
-        frameTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
+        frameTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in self?.sampleFrameIfNeeded() }
         }
+        frameTimer?.tolerance = 0.3
     }
 
     private func sampleFrameIfNeeded() {
         guard ready, configuration?.active == true, configuration?.sampleFrames == true,
-              !sampling, CACurrentMediaTime() - lastSampleTime >= 3,
+              !sampling, CACurrentMediaTime() - lastSampleTime >= 2.5,
               let output = videoOutput else { return }
         let time = output.itemTime(forHostTime: CACurrentMediaTime())
         guard output.hasNewPixelBuffer(forItemTime: time),

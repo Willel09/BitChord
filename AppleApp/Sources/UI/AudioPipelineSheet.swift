@@ -17,6 +17,7 @@ import AppKit
 /// connectors hold still — a paused engine must not show motion it does not
 /// have.
 struct AudioPipelineSheet: View {
+    @Environment(\.playbackMotionAllowed) private var motion
     @Environment(PlaybackController.self) private var controller
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showDiagnostics = false
@@ -26,7 +27,7 @@ struct AudioPipelineSheet: View {
     var selectedDetent: Binding<PresentationDetent>? = nil
 
     private var isAnimating: Bool {
-        controller.isPlaying && !reduceMotion
+        motion && controller.isPlaying && !reduceMotion
     }
 
     var body: some View {
@@ -669,6 +670,7 @@ struct AudioPipelineSheet: View {
 /// pipeline stage list. Presented as a medium-detent floating sheet from the
 /// bottom of [AudioPipelineSheet].
 struct PlaybackDiagnosticsSheet: View {
+    @Environment(\.playbackMotionAllowed) private var liveReadouts
     @Environment(PlaybackController.self) private var controller
     @Environment(\.dismiss) private var dismiss
     @State private var captureRunning = false
@@ -678,7 +680,7 @@ struct PlaybackDiagnosticsSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    TimelineView(.periodic(from: .now, by: 1)) { _ in
+                    TimelineView(.animation(minimumInterval: 1, paused: !liveReadouts)) { _ in
                         diagnosticsSection
                     }
                 }
@@ -838,6 +840,7 @@ struct AudioOutputRow: View {
 /// Current outputs, AirPlay, app volume, then a NavigationLink that pushes the
 /// live pipeline inside the same sheet — no nested second modal.
 struct OutputDeviceSheet: View {
+    @Environment(\.playbackMotionAllowed) private var liveReadouts
     @Environment(PlaybackController.self) private var controller
     @Environment(\.dismiss) private var dismiss
     @State private var routeRevision = 0
@@ -851,7 +854,7 @@ struct OutputDeviceSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    TimelineView(.periodic(from: .now, by: 1)) { _ in
+                    TimelineView(.animation(minimumInterval: 1, paused: !liveReadouts)) { _ in
                         ForEach(routeRows) { route in
                             HStack(spacing: 12) {
                                 Image(systemName: route.symbol)
@@ -907,7 +910,7 @@ struct OutputDeviceSheet: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("Audio Pipeline")
                                     .foregroundStyle(.primary)
-                                TimelineView(.periodic(from: .now, by: 1)) { _ in
+                                TimelineView(.animation(minimumInterval: 1, paused: !liveReadouts)) { _ in
                                     Text(pipelineSummary)
                                         .font(.caption)
                                         .foregroundStyle(.secondary)

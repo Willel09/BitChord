@@ -28,6 +28,7 @@ struct MacCardHoverLift: ViewModifier {
 /// A loading placeholder in the design system's surface colour, with the same
 /// opacity pulse as `SkeletonBlock` (and a still fill under Reduce Motion).
 struct HomeSkeletonBlock: View {
+    @Environment(\.visualMotionAllowed) private var motion
     var height: CGFloat
     var cornerRadius: CGFloat = DS.Metrics.artRadius
     @State private var phase = false
@@ -38,8 +39,8 @@ struct HomeSkeletonBlock: View {
             .fill(DS.Palette.highlight)
             .frame(height: height)
             .animation(
-                reduceMotion ? nil : .easeInOut(duration: 0.9).repeatForever(autoreverses: true)
-            ) { $0.opacity(reduceMotion ? 0.75 : (phase ? 0.5 : 0.95)) }
+                !motion || reduceMotion ? nil : .easeInOut(duration: 0.9).repeatForever(autoreverses: true)
+            ) { $0.opacity(!motion || reduceMotion ? 0.75 : (phase ? 0.5 : 0.95)) }
             .onAppear { phase = true }
             .accessibilityHidden(true)
     }

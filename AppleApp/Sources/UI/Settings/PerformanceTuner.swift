@@ -26,13 +26,23 @@ final class PerformanceTuner {
 
     #if os(iOS)
     private var link: CADisplayLink?
+    private var visible = false
+    private var enabled = false
+    private var rate = 60
+
+    func setVisible(_ value: Bool) {
+        visible = value
+        apply(highPerformance: enabled, refreshRateHz: rate)
+    }
     #endif
 
     func apply(highPerformance: Bool, refreshRateHz: Int) {
         #if os(iOS)
         link?.invalidate()
         link = nil
-        guard highPerformance else { return }
+        enabled = highPerformance
+        rate = refreshRateHz
+        guard visible && highPerformance else { return }
         let clamped = min(max(refreshRateHz, 30), 240)
         let link = CADisplayLink(target: self, selector: #selector(tick))
         if #available(iOS 15.0, *) {

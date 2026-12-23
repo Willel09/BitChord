@@ -438,19 +438,31 @@ struct LyricSweepRenderer: TextRenderer {
 /// Reads the clock thirty times a second and reports the focus when it changes.
 /// Draws nothing, so its own updates cost almost nothing.
 struct LyricsFocusTicker: View {
+    @Environment(PlaybackController.self) private var controller
+    @Environment(\.windowOnScreen) private var onScreen
     let document: PreparedLyrics
+    @Environment(\.playbackMotionAllowed) private var motion
     let clock: LyricsClock
     let offsetMs: Int32
     let onChange: (LyricFocusState) -> Void
 
+    private func report(at date: Date) -> some View {
+        let focus = document.timeline.focus(
+            at: clock.lyricMs(at: date, offsetMs: offsetMs), document: ObjectIdentifier(document)
+        )
+        return Color.clear.onChange(of: focus, initial: true) { _, focus in onChange(focus) }
+    }
+
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !clock.playing)) { timeline in
-            let focus = document.timeline.focus(
-                at: clock.lyricMs(at: timeline.date, offsetMs: offsetMs),
-                document: ObjectIdentifier(document)
-            )
-            Color.clear
-                .onChange(of: focus, initial: true) { _, focus in onChange(focus) }
+        Group {
+            if motion && clock.playing {
+                TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
+                    report(at: timeline.date)
+                }
+            } else if onScreen {
+                // Follow the existing playback tick without an animation clock.
+                report(at: controller.positionSampledAt)
+            }
         }
         .frame(width: 0, height: 0)
         .allowsHitTesting(false)
@@ -475,6 +487,7 @@ struct LyricRowView: View, Equatable {
     let picking: Bool
     let tapMode: LyricTapMode
     let offsetMs: Int32
+    @Environment(\.playbackMotionAllowed) private var motion
     let clock: LyricsClock
     let onTap: () -> Void
 
@@ -516,7 +529,7 @@ struct LyricRowView: View, Equatable {
     @ViewBuilder
     private func line(_ plain: String, swept: Text?, size: CGFloat, glow: Bool) -> some View {
         Group {
-            if active, let swept {
+            if active, motion, let swept {
                 TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !clock.playing)) { timeline in
                     swept.textRenderer(LyricSweepRenderer(
                         ms: clock.lyricMs(at: timeline.date, offsetMs: offsetMs),
@@ -543,6 +556,7 @@ struct LyricGapRow: View {
     let open: Bool
     let look: LyricRowLook
     let offsetMs: Int32
+    @Environment(\.playbackMotionAllowed) private var motion
     let clock: LyricsClock
     let onTap: () -> Void
 
@@ -552,7 +566,7 @@ struct LyricGapRow: View {
     var body: some View {
         ZStack(alignment: row.secondVoice ? .trailing : .leading) {
             if open {
-                TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !clock.playing)) { timeline in
+                TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !motion || !clock.playing)) { timeline in
                     dots(through: through(at: timeline.date))
                 }
                 .transition(.opacity.combined(with: .scale(scale: 0.76, anchor: .leading)))

@@ -30,6 +30,37 @@ enum AudioSessionManager {
     private static let sessionQueue = DispatchQueue(label: "app.bitchord.BitChord.audio-session")
     private static let readiness = AudioSessionReadiness()
 
+    #if os(iOS)
+    /// Written only on sessionQueue. Restore the route's previous preference
+    /// on return, even if the player was paused from the Lock Screen.
+    private static var priorBuffer: TimeInterval?
+
+    static func setBackgroundBuffer(_ background: Bool) {
+        sessionQueue.async {
+            let session = AVAudioSession.sharedInstance()
+            let target: TimeInterval
+            if background {
+                guard priorBuffer == nil, isActive,
+                      (44_100...48_000).contains(session.sampleRate),
+                      let port = session.currentRoute.outputs.first?.portType,
+                      [.builtInSpeaker, .headphones, .bluetoothA2DP].contains(port),
+                      session.preferredIOBufferDuration < 0.08 else { return }
+                target = 4096 / session.sampleRate
+            } else if let previous = priorBuffer {
+                target = previous
+            } else { return }
+            let previous = session.preferredIOBufferDuration
+            do {
+                try session.setPreferredIOBufferDuration(target)
+                priorBuffer = background ? max(previous, 0.023) : nil
+                record("IO buffer request=\(target)s actual=\(session.ioBufferDuration)s")
+            } catch {
+                record("IO buffer request rejected (nonfatal): \(error)")
+            }
+        }
+    }
+    #endif
+
     /// Successful activation, invalidated on deactivation/interruption/reset.
     /// A valid hardware format alone does not mean the session is active.
     static var isActive: Bool {

@@ -50,7 +50,13 @@ private final class MarqueeLabel: NSView {
 
     override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: 30) }
     private var marqueeKey: String?
-    private var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+    var scrolling = false {
+        didSet {
+            guard oldValue != scrolling else { return }
+            motionPreferenceChanged()
+        }
+    }
+    private var reduceMotion: Bool { !scrolling || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
     func set(_ text: String, dimmed: Bool) {
         label.textColor = NSColor.white.withAlphaComponent(dimmed ? 0.7 : 1)
@@ -70,6 +76,7 @@ private final class MarqueeLabel: NSView {
 
     /// Re-run layout when the Reduce Motion setting flips.
     func motionPreferenceChanged() {
+        label.layer?.removeAnimation(forKey: "marquee")
         marqueeKey = nil
         needsLayout = true
     }
@@ -434,7 +441,8 @@ final class MacTouchBarController: NSObject, NSTouchBarDelegate {
         guard let c = controller else { return }
         let hasTrack = c.current != nil
         updateOpenLabel()
-        loadArtwork(c.current)
+        if barVisible { loadArtwork(c.current) }
+        else { artTask?.cancel(); artTask = nil; artKey = nil }
         updatePolling()
         if barVisible {
             lyricOffsetMs = LyricsOffsetBridge.offsetMs()
@@ -495,8 +503,13 @@ final class MacTouchBarController: NSObject, NSTouchBarDelegate {
     /// The 4 Hz poll (position and lyric line) runs only while something is
     /// playing and the bar is on screen; visibility changes start and stop it.
     private func updatePolling() {
-        let playing = controller.map { $0.isPlaying || $0.isBuffering } ?? false
-        if playing && barVisible {
+        let visible = barVisible && NSApp.isActive && NSApp.windows.contains {
+            $0.canBecomeMain && $0.occlusionState.contains(.visible)
+        }
+        let running = visible && controller?.isPlaying == true && !ProcessInfo.processInfo.isLowPowerModeEnabled
+            && !PlayerArtMotion.reduced(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, enabled: PlayerArtMotion.enabled)
+        titleLabel.scrolling = running
+        if running {
             guard timer == nil else { return }
             let t = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated {
@@ -504,6 +517,7 @@ final class MacTouchBarController: NSObject, NSTouchBarDelegate {
                     self?.refreshLabel()
                 }
             }
+            t.tolerance = 0.05
             // Common modes: a finger on the bar must not stall the ticks.
             RunLoop.main.add(t, forMode: .common)
             timer = t
@@ -541,6 +555,13 @@ final class MacTouchBarController: NSObject, NSTouchBarDelegate {
                 window.touchBar = bar
             }
         }
+        for name in [NSWindow.didChangeOcclusionStateNotification, NSApplication.didBecomeActiveNotification,
+                     NSApplication.didResignActiveNotification, .NSProcessInfoPowerStateDidChange,
+                     UserDefaults.didChangeNotification] {
+            observers.append(nc.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.updatePolling() }
+            })
+        }
         observers.append(nc.addObserver(forName: NSWindow.didBecomeKeyNotification, object: nil, queue: .main, using: attach))
         observers.append(nc.addObserver(forName: NSWindow.didBecomeMainNotification, object: nil, queue: .main, using: attach))
         observers.append(nc.addObserver(forName: .lyricsOffsetChanged, object: nil, queue: .main) { [weak self] _ in
@@ -553,7 +574,7 @@ final class MacTouchBarController: NSObject, NSTouchBarDelegate {
         observers.append(NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.titleLabel.motionPreferenceChanged() }
+            MainActor.assumeIsolated { self?.titleLabel.motionPreferenceChanged(); self?.updatePolling() }
         })
         for window in NSApp.windows where window.canBecomeMain { window.touchBar = bar }
     }

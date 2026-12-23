@@ -107,6 +107,12 @@ pub fn swap_ipv4(packet: &mut [u8]) -> bool {
 pub const PROBE: &[u8] = b"BITCHORD-PROBE";
 pub const PROBE_REPLY: &[u8] = b"BITCHORD-PONG";
 
+// Keep timer service responsive during a transfer or handshake. Idle peers
+// wake on incoming UDP (including the shutdown probe), or on this backstop.
+const IDLE: Duration = Duration::from_secs(10);
+const ACTIVE: Duration = Duration::from_millis(200);
+pub(crate) static WAKEUPS: AtomicU64 = AtomicU64::new(0);
+
 /// Counters for diagnosing the tunnel ("did WireGuard ever reach us?").
 #[derive(Default)]
 pub struct Stats {
@@ -187,7 +193,7 @@ impl LoopbackProxy {
         }
         // A just-stopped proxy (or a defunct socket) may hold the port briefly.
         let sock = bind_with_retry(addr, 20)?;
-        sock.set_read_timeout(Some(Duration::from_millis(200)))?;
+        sock.set_read_timeout(Some(IDLE))?;
         let local_addr = sock.local_addr()?;
         let stop = Arc::new(AtomicBool::new(false));
         let stats = Arc::new(Stats::default());
@@ -234,6 +240,9 @@ impl LoopbackProxy {
     fn shutdown(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
         if let Some(t) = self.thread.take() {
+            if let Ok(wake) = UdpSocket::bind(SocketAddr::new(self.local_addr.ip(), 0)) {
+                let _ = wake.send_to(PROBE, self.local_addr);
+            }
             let _ = t.join();
         }
     }
@@ -285,13 +294,20 @@ fn run(mut sock: UdpSocket, addr: SocketAddr, stop: Arc<AtomicBool>, stats: Arc<
     let mut last_initiation: Option<Instant> = None;
     let mut session_age: Option<Duration> = None;
 
+    let mut active_since: Option<Instant> = None;
     while !stop.load(Ordering::SeqCst) {
-        match sock.recv_from(&mut rx) {
+        let received = sock.recv_from(&mut rx);
+        WAKEUPS.fetch_add(1, Ordering::Relaxed);
+        match received {
             Ok((_, from)) if !from.ip().is_loopback() => {}
             Ok((n, from)) if &rx[..n] == PROBE => {
                 let _ = sock.send_to(PROBE_REPLY, from);
             }
             Ok((n, from)) => {
+                if active_since.is_none() {
+                    let _ = sock.set_read_timeout(Some(ACTIVE));
+                }
+                active_since = Some(Instant::now());
                 Stats::bump(&stats.datagrams);
                 Stats::set(&stats.last_datagram, Instant::now());
                 let kind = rx[0];
@@ -377,8 +393,9 @@ fn run(mut sock: UdpSocket, addr: SocketAddr, stop: Arc<AtomicBool>, stats: Arc<
                     }
                     std::thread::sleep(Duration::from_millis(250));
                     if let Ok(s) = UdpSocket::bind(addr)
-                        && s.set_read_timeout(Some(Duration::from_millis(200))).is_ok()
+                        && s.set_read_timeout(Some(IDLE)).is_ok()
                     {
+                        active_since = None;
                         sock = s;
                         break;
                     }
@@ -394,6 +411,10 @@ fn run(mut sock: UdpSocket, addr: SocketAddr, stop: Arc<AtomicBool>, stats: Arc<
             let _ = sock.send_to(x, p);
         }
         session_age = tunn.stats().0.or(session_age);
+        if active_since.is_some_and(|t| t.elapsed() >= IDLE) {
+            let _ = sock.set_read_timeout(Some(IDLE));
+            active_since = None;
+        }
     }
 }
 
@@ -411,6 +432,15 @@ fn record_error(stats: &Stats, kind: u8, e: &WireGuardError) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shutdown_wakes_idle_receiver() {
+        let proxy = LoopbackProxy::start("127.0.0.1:0").unwrap();
+        assert!(proxy.is_alive(Duration::from_secs(1)));
+        let start = Instant::now();
+        proxy.stop();
+        assert!(start.elapsed() < Duration::from_secs(2));
+    }
 
     #[test]
     fn loopback_only() {

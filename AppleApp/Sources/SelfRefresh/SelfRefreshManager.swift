@@ -81,7 +81,7 @@ final class SelfRefreshManager {
     var tunnel: SelfSignStore.Tunnel {
         didSet {
             SelfSignStore.tunnel = tunnel
-            if tunnel == .wireGuard { startProxyIfNeeded() } else { stopProxy() }
+            if tunnel != .wireGuard { stopProxy() }
         }
     }
 
@@ -165,7 +165,6 @@ final class SelfRefreshManager {
             }
         }
         if !SelfSignStore.onboardingDone { showOnboarding = true }
-        startProxyIfNeeded()
         Self.scheduleBackgroundRefresh()
     }
 
@@ -180,9 +179,7 @@ final class SelfRefreshManager {
         bootstrap()
         expiry = SelfSignStore.profileExpiry
         Self.scheduleBackgroundRefresh()
-        // iOS may have defuncted the peer's socket while BitChord was suspended
-        // (e.g. while the user switched the tunnel on in WireGuard).
-        startProxyIfNeeded()
+        resumeTunnelPolling()
         guard isAvailable, needsRefresh, !phase.isRunning, prompt == nil, !showOnboarding,
               !promptedExpiringThisLaunch else { return }
         if isPlaybackActive, (timeRemaining ?? 0) > Self.urgentWindow { return }
@@ -194,14 +191,20 @@ final class SelfRefreshManager {
 
     // MARK: Proxy + tunnel
 
-    /// Starts the loopback WireGuard peer, or replaces it when it no longer
-    /// answers (the core probes it). Cheap; called on launch and foreground.
-    private func startProxyIfNeeded() {
-        guard isAvailable, tunnel == .wireGuard else { return }
-        let engine = engine
-        Task.detached(priority: .utility) {
-            _ = Self.ensureProxy(engine)
-        }
+    // Only checks and refreshes need the peer. Serialize teardown with the
+    // next start so a late stop cannot tear down a new refresh's tunnel.
+    @ObservationIgnored private var stopping: Task<Void, Never>?
+    @ObservationIgnored private var pollViews = 0
+    @ObservationIgnored private var checks = 0
+
+    func suspendTunnelPolling() {
+        tunnelPoll?.cancel()
+        tunnelPoll = nil
+        stopIfIdle()
+    }
+
+    private func stopIfIdle() {
+        if tunnelPoll == nil, !phase.isRunning, checks == 0, tunnel == .wireGuard { stopProxy() }
     }
 
     /// Off the main actor. Returns the error text when the peer can't run.
@@ -218,7 +221,11 @@ final class SelfRefreshManager {
 
     private func stopProxy() {
         let engine = engine
-        Task.detached(priority: .utility) { engine.stopLoopbackProxy() }
+        let previous = stopping
+        stopping = Task.detached(priority: .utility) {
+            await previous?.value
+            engine.stopLoopbackProxy()
+        }
     }
 
     /// One reachability check through the tunnel, with the failing stage in
@@ -231,6 +238,9 @@ final class SelfRefreshManager {
         guard SelfSignStore.hasPairingFile else {
             return finishCheck(.pairingFile, detail: SelfSignStore.pairingFile.lastPathComponent + " not found", verbose: verbose)
         }
+        checks += 1
+        defer { checks -= 1; stopIfIdle() }
+        await stopping?.value
         if tunnelState != .reachable { tunnelState = .checking }
         let engine = engine
         let path = SelfSignStore.pairingFile.path
@@ -278,19 +288,24 @@ final class SelfRefreshManager {
 
     /// Live indicator while a view shows the tunnel status.
     func startTunnelPolling() {
-        tunnelPoll?.cancel()
+        pollViews += 1
+        resumeTunnelPolling()
+    }
+
+    private func resumeTunnelPolling() {
+        guard pollViews > 0, tunnelPoll == nil, UIApplication.shared.applicationState == .active else { return }
         tunnelPoll = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
-                if !self.phase.isRunning { await self.checkTunnel() }
-                try? await Task.sleep(for: .seconds(4))
+                if !self.phase.isRunning, self.checks == 0 { await self.checkTunnel() }
+                try? await Task.sleep(for: .seconds(self.tunnelState == .reachable ? 30 : 4), tolerance: .seconds(1))
             }
         }
     }
 
     func stopTunnelPolling() {
-        tunnelPoll?.cancel()
-        tunnelPoll = nil
+        pollViews = max(0, pollViews - 1)
+        if pollViews == 0 { suspendTunnelPolling() }
     }
 
     // MARK: Account
@@ -436,6 +451,7 @@ final class SelfRefreshManager {
             fail(.missingPairing, interactive: interactive)
             return false
         }
+        defer { stopIfIdle() }
         phase = .checkingTunnel
         SelfSignLog.log("refresh start (\(interactive ? "interactive" : "background"), tunnel=\(tunnel.rawValue)\(update.map { ", update to \($0.version)" } ?? ""))")
         guard await checkTunnel(verbose: true) else {

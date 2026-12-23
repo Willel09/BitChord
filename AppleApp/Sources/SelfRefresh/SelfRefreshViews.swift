@@ -17,6 +17,7 @@ struct SelfRefreshHost: ViewModifier {
                 .task { manager.bootstrap() }
                 .onChange(of: scenePhase) { _, phase in
                     if phase == .active { manager.sceneBecameActive() }
+                    else { manager.suspendTunnelPolling() }
                 }
                 .modifier(SelfRefreshAlerts(enabled: !manager.showOnboarding))
                 .sheet(isPresented: $manager.showOnboarding) {

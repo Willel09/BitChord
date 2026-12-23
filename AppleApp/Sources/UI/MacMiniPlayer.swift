@@ -8,6 +8,7 @@ import BitChordShared
 /// on the shared controller, so they stay in step with the main window, the
 /// Now Playing widget and the media keys without any state of their own.
 struct MiniPlayerView: View {
+    @Environment(\.windowOnScreen) private var onScreen
     /// The menu bar version is narrower and has no window chrome to sit in.
     var compact = false
     @AppStorage("mac.closeToTray") private var closeToTray = true
@@ -54,10 +55,10 @@ struct MiniPlayerView: View {
                 // without the words is the one thing they came to the menu bar for
                 // and did not get. On the lyrics pane's clock, so the offset moves
                 // this line with everything else.
-                TimelineView(.animation(minimumInterval: 0.25, paused: !controller.isPlaying)) { timeline in
+                if onScreen {
                     if let line = CurrentLyricLine.line(
                         in: controller.displayedLyrics,
-                        at: controller.livePosition(at: timeline.date),
+                        at: controller.position,
                         offsetMs: LyricsOffsetBridge.offsetMs()
                     ) {
                         Text(line)
@@ -170,30 +171,29 @@ struct MiniPlayerView: View {
     }
 
     private var progress: some View {
-        TimelineView(.animation(minimumInterval: 0.5, paused: !controller.isPlaying)) { _ in
-            let duration = max(controller.duration, 0)
-            VStack(spacing: 2) {
-                Slider(
-                    value: Binding(
-                        get: { min(controller.position, duration) },
-                        set: { controller.seek(to: $0) }
-                    ),
-                    in: 0...max(duration, 1)
-                )
-                .controlSize(.regular)
-                .frame(minHeight: 32)
-                .contentShape(.rect)
-                .tint(DS.Palette.accent)
-                .disabled(duration <= 0)
-                .accessibilityLabel("Playback position")
-                HStack {
-                    Text(Self.clock(controller.position))
-                    Spacer()
-                    Text("-" + Self.clock(max(0, duration - controller.position)))
-                }
-                .font(.caption2.monospacedDigit())
-                .foregroundStyle(DS.Palette.textSubdued)
+        let duration = max(controller.duration, 0)
+        let position = onScreen ? controller.position : 0
+        return VStack(spacing: 2) {
+            Slider(
+                value: Binding(
+                    get: { min(position, duration) },
+                    set: { controller.seek(to: $0) }
+                ),
+                in: 0...max(duration, 1)
+            )
+            .controlSize(.regular)
+            .frame(minHeight: 32)
+            .contentShape(.rect)
+            .tint(DS.Palette.accent)
+            .disabled(duration <= 0)
+            .accessibilityLabel("Playback position")
+            HStack {
+                Text(Self.clock(position))
+                Spacer()
+                Text("-" + Self.clock(max(0, duration - position)))
             }
+            .font(.caption2.monospacedDigit())
+            .foregroundStyle(DS.Palette.textSubdued)
         }
     }
 

@@ -295,6 +295,7 @@ final class VideoSideController {
         let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in self?.tick() }
         }
+        timer.tolerance = 0.025
         // Common mode keeps the clock running while a list is being scrolled.
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer

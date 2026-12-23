@@ -22,7 +22,7 @@ pub const ACCELERATED_WINDOW_SECONDS: f64 = (CHUNK_FRAMES + 4) as f64 / FRAME_RA
 
 /// The head window for the backend that will read it.
 pub fn head_window_seconds() -> f64 {
-    if models::accelerator().is_some() {
+    if models::accelerator().is_some_and(|a| a.available()) {
         ACCELERATED_WINDOW_SECONDS
     } else {
         WINDOW_SECONDS
@@ -242,6 +242,9 @@ fn try_accelerated(
         return None;
     }
     let accelerator = accelerator?;
+    if !accelerator.available() {
+        return None;
+    }
     let inference = infer_accelerated(accelerator, values, frames);
     if inference.is_none() {
         log::warn!(
@@ -726,6 +729,7 @@ mod tests {
     // ---- Accelerated backend ------------------------------------------------
 
     struct FakeAccelerator {
+        available: bool,
         calls: std::sync::atomic::AtomicUsize,
         fail_at: Option<usize>,
     }
@@ -733,6 +737,7 @@ mod tests {
     impl FakeAccelerator {
         fn new(fail_at: Option<usize>) -> Self {
             Self {
+                available: true,
                 calls: std::sync::atomic::AtomicUsize::new(0),
                 fail_at,
             }
@@ -744,6 +749,10 @@ mod tests {
     }
 
     impl BeatAccelerator for FakeAccelerator {
+        fn available(&self) -> bool {
+            self.available
+        }
+
         fn infer(&self, mel: Vec<u8>) -> Option<BeatLogits> {
             let call = self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             assert_eq!(mel.len(), CHUNK_FRAMES * BEAT_SPECTROGRAM_MELS * 4);
@@ -755,6 +764,14 @@ mod tests {
                 downbeat: crate::analyzer::f32_le_bytes(&vec![0.5; CHUNK_FRAMES]),
             })
         }
+    }
+
+    #[test]
+    fn suspended_backend_skips_prediction() {
+        let fake = FakeAccelerator { available: false, ..FakeAccelerator::new(None) };
+        let values = vec![0.0; CHUNK_FRAMES * BEAT_SPECTROGRAM_MELS];
+        assert!(try_accelerated(&values, CHUNK_FRAMES, Some(&fake)).is_none());
+        assert_eq!(fake.calls(), 0);
     }
 
     #[test]

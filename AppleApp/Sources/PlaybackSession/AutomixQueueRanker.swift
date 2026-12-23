@@ -15,7 +15,7 @@ actor AutomixQueueRanker {
     static let shared = AutomixQueueRanker()
     func rank(currentPath: String, candidatePaths: [String], currentText: String,
               candidateTexts: [String], crossfadeSeconds: Double, skipVocals: Bool) -> [UInt32] {
-        guard !Task.isCancelled else { return [] }
+        guard !Task.isCancelled, !AutomixModelLoader.beatFallbackActive else { return [] }
         return rankAutomixCandidates(
             currentPath: currentPath, candidatePaths: candidatePaths,
             currentText: currentText, candidateTexts: candidateTexts,

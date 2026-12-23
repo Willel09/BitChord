@@ -145,10 +145,7 @@ final class DownloadStore {
                 let actions = self.restoreActions; self.restoreActions.removeAll()
                 actions.forEach { $0() }
                 self.refresh()
-                self.timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
-                    Task { @MainActor in self?.pump(); self?.prune() }
-                }
-                self.timer?.tolerance = 0.5
+                self.prune()
                 self.pump()
             }
             return
@@ -166,16 +163,8 @@ final class DownloadStore {
             PlaybackDebugLog.shared.record("download index unavailable: \(error)")
         }
         if writable { reconcileRecoveredJobs() }
-        if startWorker || legacyDirectory != nil { migrateLegacy() }
+        if legacyDirectory != nil { migrateLegacy() }
         refreshDownloadedEntryKeys()
-        if startWorker {
-            refresh()
-            timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
-                Task { @MainActor in self?.pump(); self?.prune() }
-            }
-            timer?.tolerance = 0.5
-            pump()
-        }
     }
 
     func waitUntilReady() async { await restoreTask?.value }
@@ -335,9 +324,10 @@ final class DownloadStore {
         if keys != downloadedEntryKeys { downloadedEntryKeys = keys }
     }
     private func valid(_ asset: Asset) -> Bool {
-        guard let bytes = (try? FileManager.default.attributesOfItem(atPath: asset.path)[.size]) as? NSNumber,
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: asset.path),
+              let bytes = attributes[.size] as? NSNumber,
               bytes.int64Value == asset.bytes else { return false }
-        let modified = ((try? FileManager.default.attributesOfItem(atPath: asset.path)[.modificationDate]) as? Date) ?? .distantPast
+        let modified = (attributes[.modificationDate] as? Date) ?? .distantPast
         if verified[asset.id] == modified { return true }
         guard Self.hashFile(asset.path) == asset.sha256 else { return false }
         verified[asset.id] = modified; return true
@@ -585,6 +575,26 @@ final class DownloadStore {
         persist(); prune(); refresh()
     }
     func clearDownloads() { if afterRestore({ self.clearDownloads() }) { return }; cancelAll(); index.owners = [:]; persist(); prune(); refresh() }
+    // Keep retry polling only while jobs or playback-held deletions need it.
+    private var deferredPrune = false
+    private func updateWorkerTimer() {
+        // Network and settings changes, transfer completions and enqueue all
+        // call pump directly. Offline queues need no polling.
+        let retry = jobs.contains { $0.status == .queued && $0.retryAt != nil }
+        guard workersEnabled, writable, deferredPrune || (retry && NetworkQuality.shared.connected) else {
+            timer?.invalidate(); timer = nil
+            return
+        }
+        guard timer == nil else { return }
+        timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] timer in
+            MainActor.assumeIsolated {
+                guard let self else { timer.invalidate(); return }
+                self.pump()
+                if self.deferredPrune { self.prune() }
+            }
+        }
+        timer?.tolerance = 0.5
+    }
     private func prune() {
         guard writable else { return }
         let requests = Set(index.owners.values.flatMap(\.requests))
@@ -611,11 +621,14 @@ final class DownloadStore {
             removedAsset = true
             index.pendingDeletes?.remove(asset.id)
         }
+        deferredPrune = index.assets.keys.contains { !assets.contains($0) }
+        updateWorkerTimer()
         if removedAsset { refreshDownloadedEntryKeys() }
         if removedAsset || jobs.count != previousJobs || index.bindings.count != previousBindings { persist() }
     }
     func networkPolicyChanged() { pump() }
     private func pump() {
+        defer { updateWorkerTimer() }
         guard writable, workersEnabled else { return }
         guard jobs.contains(where: { $0.status == .queued || $0.status == .running }) else { return }
         let networkAllowed = NetworkQuality.shared.connected && !(NetworkQuality.shared.metered && PlatformSettings.shared.getBoolean(key: "wifi_only_downloads", default: true))
@@ -676,7 +689,9 @@ final class DownloadStore {
                 }
                 guard self.taskVersions[id] == version else { return }
                 self.tasks.removeValue(forKey: id); self.taskVersions[id] = nil
-                self.persist(); self.refresh(); self.pump()
+                // Success already committed the binding before backend.finish.
+                if self.jobs.contains(where: { $0.id == id && $0.status != .done }) { self.persist() }
+                self.refresh(); self.pump()
             }
         }
     }
@@ -778,14 +793,19 @@ final class DownloadStore {
         try Task.checkCancellation()
         writeLyricsSidecar(at: destination, plain: lyrics.plain, synced: lyrics.synced)
         let hash = await Task.detached(priority: .utility) {
-            _ = writeTrackTagsWithLyrics(path: destination.path, title: job.entry.title, artist: job.entry.artist,
-                album: job.entry.albumName ?? "", artwork: artwork.flatMap(OfflineArtworkStore.normalized) ?? Data(),
-                plainLyrics: lyrics.plain, syncedLyrics: lyrics.synced)
+            // Lofty cannot tag WebM. Retain the artwork and lyrics sidecars
+            // without re-encoding a cover for a guaranteed failed write.
+            if ext.lowercased() != "webm" {
+                _ = writeTrackTagsWithLyrics(path: destination.path, title: job.entry.title, artist: job.entry.artist,
+                    album: job.entry.albumName ?? "", artwork: artwork.flatMap(OfflineArtworkStore.normalized) ?? Data(),
+                    plainLyrics: lyrics.plain, syncedLyrics: lyrics.synced)
+            }
             return Self.hashFile(destination.path)
         }.value
         try Task.checkCancellation()
         guard jobs.contains(where: { $0.id == job.id && $0.runID == job.runID && $0.status == .running }) else { return }
-        guard let hash, let bytes = (try FileManager.default.attributesOfItem(atPath: destination.path)[.size]) as? NSNumber else { throw DownloadError("Incomplete asset") }
+        let attributes = try FileManager.default.attributesOfItem(atPath: destination.path)
+        guard let hash, let bytes = attributes[.size] as? NSNumber else { throw DownloadError("Incomplete asset") }
         if let artwork {
             let url = job.entry.thumbnailUrl ?? "embedded:\(job.entry.source)|\(job.entry.id)"
             let headers = LocalArtwork.isReference(url) ? [:] : WebDavBridge.shared.playbackHeaders(fileUrl: url)
@@ -802,6 +822,7 @@ final class DownloadStore {
             index.assets.removeValue(forKey: assetId)
             return
         }
+        verified[assetId] = attributes[.modificationDate] as? Date
         persist()
         backend.finish(id: job.runID)
         if PlatformSettings.shared.getBoolean(key: "export_downloads", default: false) {

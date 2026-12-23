@@ -758,6 +758,7 @@ private struct ListenTogetherLanding: View {
 /// still at its resting brightness, because the light is the welcome and the
 /// movement is only garnish.
 private struct RoseHaloAvatar: View {
+    @Environment(\.visualMotionAllowed) private var motion
     let url: String?
     let name: String
     let size: CGFloat
@@ -792,7 +793,7 @@ private struct RoseHaloAvatar: View {
                 .scaleEffect(breathing ? 1.1 : 0.95)
                 .opacity(breathing ? 1 : 0.8)
                 .animation(
-                    reduceMotion ? nil : .easeInOut(duration: 3.2).repeatForever(autoreverses: true),
+                    !motion || reduceMotion ? nil : .easeInOut(duration: 3.2).repeatForever(autoreverses: true),
                     value: breathing
                 )
             PartyAvatar(url: url, name: name, size: size)
@@ -804,12 +805,14 @@ private struct RoseHaloAvatar: View {
         .opacity(arrived || reduceMotion ? 1 : 0)
         .animation(reduceMotion ? nil : .spring(response: 0.6, dampingFraction: 0.85), value: arrived)
         .onAppear { arrived = true }
-        .task {
+        .task(id: motion) {
+            breathing = false
             // The halo starts breathing only once the face has landed, so the
             // two movements never read as one object throbbing. `.task` rather
             // than a detached Task, so leaving the page stops the wait.
-            guard !reduceMotion else { return }
+            guard motion, !reduceMotion else { return }
             try? await Task.sleep(for: .milliseconds(700))
+            guard !Task.isCancelled else { return }
             breathing = true
         }
         // Decorative: the caption under it carries the name in text.
@@ -821,10 +824,6 @@ private struct RoseHaloAvatar: View {
 
 /// What the party is playing, and where its playhead is right now.
 ///
-/// The position is recomputed on a tick rather than read out of the last frame,
-/// because *that is the feature*: between server updates each device advances the
-/// same anchored position on its own clock, and two devices side by side should show
-/// the same number. A value that only moved when a frame arrived would prove nothing.
 private struct PartyNowPlayingRow: View {
     /// The song, or the sentence that says there is not one.
     let title: String
@@ -835,7 +834,6 @@ private struct PartyNowPlayingRow: View {
     /// same sentences.
     let detail: String
 
-    @State private var tick = Date()
 
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
@@ -855,17 +853,6 @@ private struct PartyNowPlayingRow: View {
             Spacer(minLength: 0)
         }
         .padding(.vertical, 3)
-        .task {
-            // Ticked rather than read once, and the tick is what makes the number
-            // mean anything: between server updates each device advances the same
-            // anchored position on its own clock, and two devices side by side should
-            // show the same number. A value that only moved when a frame arrived would
-            // prove nothing.
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(250))
-                tick = Date()
-            }
-        }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(detail)
     }

@@ -1,7 +1,58 @@
 import SwiftUI
+import Combine
 #if os(macOS)
 import AppKit
 #endif
+
+extension EnvironmentValues {
+    @Entry var visualMotionAllowed = false
+    @Entry var backdropMotionAllowed = false
+    @Entry var playbackMotionAllowed = false
+    @Entry var windowOnScreen = false
+}
+
+/// One set of visibility and power observations per window, shared by rows,
+/// sheets and the player. Loading and onboarding can animate without music.
+struct WindowMotionPolicy: ViewModifier {
+    @Environment(PlaybackController.self) private var controller
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.isLuminanceReduced) private var dimmed
+    @AppStorage(PlayerArtMotion.enabledKey) private var enabled = true
+    @AppStorage("reduce_animation") private var reduceAnimation = false
+    @State private var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+    #if os(macOS)
+    @State private var windowVisible = false
+    @State private var screensAwake = true
+    @State private var sessionActive = true
+    private var visible: Bool { windowVisible && screensAwake && sessionActive }
+    #else
+    private let visible = true
+    #endif
+
+    func body(content: Content) -> some View {
+        let onScreen = visible && phase == .active && !dimmed
+        let motion = onScreen && enabled && !reduced && !reduceAnimation && !lowPower
+        let playing = motion && controller.isPlaying
+        content
+            .environment(\.windowOnScreen, onScreen)
+            .environment(\.backdropMotionAllowed, motion)
+            .environment(\.visualMotionAllowed, motion && controller.state != .paused)
+            .environment(\.playbackMotionAllowed, playing)
+            #if os(macOS)
+            .onWindowVisibilityChange { windowVisible = $0 }
+            .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.screensDidSleepNotification)) { _ in screensAwake = false }
+            .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.screensDidWakeNotification)) { _ in screensAwake = true }
+            .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.sessionDidResignActiveNotification)) { _ in sessionActive = false }
+            .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.sessionDidBecomeActiveNotification)) { _ in sessionActive = true }
+            #endif
+            .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)
+                .receive(on: RunLoop.main)) { _ in lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled }
+            #if os(iOS)
+            .onChange(of: playing, initial: true) { _, allow in PerformanceTuner.shared.setVisible(allow) }
+            #endif
+    }
+}
 
 /// Reports whether any part of the view's window can be seen.
 ///
@@ -43,7 +94,7 @@ private struct WindowVisibilityReader: NSViewRepresentable {
             super.viewDidMoveToWindow()
             if let observer { NotificationCenter.default.removeObserver(observer) }
             observer = nil
-            guard let window else { return }
+            guard let window else { report(); return }
             observer = NotificationCenter.default.addObserver(
                 forName: NSWindow.didChangeOcclusionStateNotification, object: window, queue: .main
             ) { [weak self] _ in
@@ -53,8 +104,7 @@ private struct WindowVisibilityReader: NSViewRepresentable {
         }
 
         private func report() {
-            guard let window else { return }
-            let visible = window.occlusionState.contains(.visible)
+            let visible = window?.occlusionState.contains(.visible) == true
             guard visible != reported else { return }
             reported = visible
             // Off the view-update pass that moved the view into its window.

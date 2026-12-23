@@ -17,6 +17,7 @@ import SwiftUI
 /// during a sheet zoom transition) can never leave an additive animation
 /// sliding the title or artist in from the right.
 struct Marquee<Content: View>: View {
+    @Environment(\.playbackMotionAllowed) private var motion
     var enabled = true
     var startDelay: Double = 0
     var onOverflowChange: (Bool) -> Void = { _ in }
@@ -35,7 +36,7 @@ struct Marquee<Content: View>: View {
     private static var fade: CGFloat { 20 }
 
     private var overflowing: Bool { boxWidth > 0 && contentWidth > boxWidth + 1.0 }
-    private var crawls: Bool { enabled && overflowing }
+    private var crawls: Bool { motion && enabled && overflowing }
     private var travel: CGFloat { contentWidth + Self.gap }
     private var passDuration: Double { max(0.4, Double(travel / Self.speed)) }
 

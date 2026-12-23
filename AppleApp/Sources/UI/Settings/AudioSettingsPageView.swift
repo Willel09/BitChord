@@ -18,6 +18,7 @@ struct AudioSettingsPreferences: DynamicProperty {
 }
 
 struct AudioSettingsPageView: View {
+    @Environment(\.playbackMotionAllowed) private var liveReadouts
     let page: AudioSettingsPage
     var preferences: AudioSettingsPreferences
     var focus: AudioSettingsItem? = nil
@@ -225,7 +226,7 @@ struct AudioSettingsPageView: View {
                 if loaded, let id = controller.current?.id, let decision = controller.sourceDecisionNotes[id] { note(decision) }
             }
         case .device:
-            TimelineView(.periodic(from: .now, by: 1)) { _ in
+            TimelineView(.animation(minimumInterval: 1, paused: !liveReadouts)) { _ in
                 VStack(alignment: .leading, spacing: 6) {
                     valueRow(item.title, AudioRouteState.shared.name)
                     valueRow("Actual PCM Output", outputFormat)
@@ -235,7 +236,7 @@ struct AudioSettingsPageView: View {
                 }
             }
         case .activeProcessing:
-            TimelineView(.periodic(from: .now, by: 1)) { _ in
+            TimelineView(.animation(minimumInterval: 1, paused: !liveReadouts)) { _ in
                 valueRow(item.title, processingStatus)
             }
         case .pipeline:

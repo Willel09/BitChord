@@ -10,6 +10,11 @@ final class ObservationFlag: @unchecked Sendable {
 }
 
 // UI-independent collaborators. DownloadStore itself and QueueEntry are the app sources.
+struct PowerDiagnostics {
+    static let shared = PowerDiagnostics()
+    enum Source { case downloadSaved }
+    func note(_ source: Source) {}
+}
 struct LocalTrack { var path = ""; var title = ""; var artist = ""; var durationSeconds = 0.0; var album = ""; var artwork: Data? }
 @MainActor final class NetworkQuality { static let shared = NetworkQuality(); var connected = true; var metered = false }
 @MainActor enum PageSession { static func generation() -> Int64 { AuthBridge.shared.sessionGeneration() } }

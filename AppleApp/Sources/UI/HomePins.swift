@@ -49,6 +49,7 @@ final class HomePins {
 
     private(set) var pins: [HomePin] = []
     @ObservationIgnored private var refreshing = false
+    @ObservationIgnored private var lastAttempt: [String: Date] = [:]
 
     private init() {
         let raw = PlatformSettings.shared.getString(key: Self.key, default: "")
@@ -138,12 +139,17 @@ final class HomePins {
     func refreshStaleIfNeeded() async {
         guard !refreshing else { return }
         let weekAgo = Date().addingTimeInterval(-7 * 24 * 3600)
-        let stale = pins.filter { $0.artworkUrl == nil || ($0.refreshedAt ?? .distantPast) < weekAgo }
+        let retryBefore = Date().addingTimeInterval(-3600)
+        let stale = pins.filter {
+            ($0.artworkUrl == nil || ($0.refreshedAt ?? .distantPast) < weekAgo)
+                && (lastAttempt[$0.id] ?? .distantPast) < retryBefore
+        }
         guard !stale.isEmpty else { return }
         refreshing = true
         defer { refreshing = false }
         for pin in stale {
             guard !Task.isCancelled else { return }
+            lastAttempt[pin.id] = Date()
             guard let page = try? await InnertubeDetail.shared.browse(browseId: pin.id) else { continue }
             refresh(
                 browseId: pin.id,

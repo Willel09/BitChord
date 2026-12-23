@@ -574,19 +574,27 @@ extension PlaybackController {
                     let incomingSource = resolved.source
                     let incomingHeaders = resolved.headers
                     let rawPlan = await AnalysisTurns.take {
-                        engine.planAutomix(
-                            outgoingPath: currentSource,
-                            incomingPath: incomingSource,
-                            outgoingText: currentText,
-                            incomingText: nextText,
-                            albumSequential: albumSequential,
-                            crossfadeSeconds: fade,
-                            outgoingDurationSeconds: outgoingDuration,
-                            incomingDurationSeconds: incomingDuration,
-                            outgoingHeaders: currentSourceHeaders,
-                            incomingHeaders: incomingHeaders,
-                            allowEffects: allowEffects
-                        )
+                        // A suspended/failed accelerator leaves the synchronous
+                        // CPU planner on the next pair only, below playback QoS.
+                        let plan = { @Sendable in
+                            engine.planAutomix(
+                                outgoingPath: currentSource,
+                                incomingPath: incomingSource,
+                                outgoingText: currentText,
+                                incomingText: nextText,
+                                albumSequential: albumSequential,
+                                crossfadeSeconds: fade,
+                                outgoingDurationSeconds: outgoingDuration,
+                                incomingDurationSeconds: incomingDuration,
+                                outgoingHeaders: currentSourceHeaders,
+                                incomingHeaders: incomingHeaders,
+                                allowEffects: allowEffects
+                            )
+                        }
+                        guard AutomixModelLoader.beatFallbackActive else { return plan() }
+                        return await withCheckedContinuation { continuation in
+                            DispatchQueue.global(qos: .utility).async { continuation.resume(returning: plan()) }
+                        }
                     }
                     // Each plan decodes both tracks whole; hand those pages back now
                     // rather than when the whole preparation ends minutes later.

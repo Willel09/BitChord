@@ -55,7 +55,10 @@ extension PlaybackController {
                         self.sleepSecondsRemaining = whole
                     }
                 }
-                try? await Task.sleep(for: .milliseconds(100), clock: .continuous)
+                // Only the final fade needs 10 Hz. Until then the displayed
+                // countdown changes once per second and the gain stays at 1.
+                let delay = remaining > 6 ? min(1, remaining - 6) : min(0.1, remaining)
+                try? await Task.sleep(for: .seconds(delay), clock: .continuous)
             }
         }
     }
