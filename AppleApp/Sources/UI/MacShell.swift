@@ -846,8 +846,6 @@ private struct MacLyricsInspector: View {
                 fontSize: 24,
                 hasTrack: controller.current != nil,
                 sourceLabel: controller.lyricsSourceLabel,
-                alignmentInProgress: controller.lyricsAligning,
-                alignedLocally: controller.lyricsAlignedLocally,
                 onChooseSource: { showProviderPicker = true },
                 onSeek: { controller.seek(to: $0) },
                 translator: controller.lyricsTranslator,

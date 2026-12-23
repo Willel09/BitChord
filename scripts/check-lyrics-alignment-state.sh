@@ -2,16 +2,10 @@
 set -euo pipefail
 
 repo="$(cd "$(dirname "$0")/.." && pwd)"
-test_dir="$(mktemp -d "${TMPDIR:-/tmp}/bitchord-lyrics-state-tests.XXXXXX")"
-binary="$test_dir/tests"
-trap 'rm -rf "$test_dir"' EXIT
-
-swiftc -parse-as-library \
-  -module-cache-path "$test_dir/module-cache" \
-  "$repo/AppleApp/Sources/PlaybackSession/LyricsAlignmentState.swift" \
-  "$repo/AppleApp/Sources/PlaybackSession/LyricsLocaleCandidates.swift" \
-  "$repo/AppleApp/tests/LyricsAlignmentStateTests.swift" \
-  -o "$binary"
-"$binary"
-
-echo "lyrics alignment state checks passed"
+cd "$repo"
+if git grep -nE 'LyricsAudioAligner|SpeechTranscriber|SFSpeechRecognizer|NSSpeechRecognitionUsageDescription' -- AppleApp/Sources AppleApp/project.yml; then
+  echo "Unexpected on-device speech recognition" >&2
+  exit 1
+fi
+grep -q 'LyricsBridge.shared.fetchWithSourceStates' AppleApp/Sources/PlaybackSession/PlaybackController+Lyrics.swift
+echo "Provider lyrics enabled; no local speech recognition"

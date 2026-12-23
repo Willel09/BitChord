@@ -360,18 +360,10 @@ final class PlaybackController {
     }
 
     var attemptedLyrics = false
-    /// True while local audio analysis is filling in word timings.
-    var lyricsAligning = false
-    /// How many of the playing lyric's untimed lines this app's on-device
-    /// alignment gave word timings to. Nil until a pass finishes; cleared on
-    /// every new fetch; see `alignFetchedLyricsIfNeeded`.
-    var lyricsAlignedLocally: LyricsAudioAligner.Coverage?
-    var lyricsAlignmentState: LyricsAlignmentState = .idle
     /// Re-run a lookup that began before the decoder reported the real duration.
     @ObservationIgnored var lyricsNeedsDurationRefresh = false
     /// A newer retry for the same track must win over an older provider race.
     @ObservationIgnored var lyricsRequestGeneration: UInt64 = 0
-    @ObservationIgnored var lyricsAlignmentTask: Task<Void, Never>?
     var canvasURL: URL?
     var canvasFallbackURL: URL?
     /// Independent square-format motion cover for the square sleeve/header.

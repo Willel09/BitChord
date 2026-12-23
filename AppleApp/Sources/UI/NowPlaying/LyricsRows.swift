@@ -168,8 +168,7 @@ struct LyricWord: Equatable {
 struct LyricRow: Identifiable {
     let id: Int
     let isGap: Bool
-    /// The line has its own timings. False for the rows of a transcript that
-    /// on-device alignment has not reached yet; those stay crisp.
+    /// True when the lyric source supplied timings for this line.
     let timed: Bool
     let secondVoice: Bool
     let rightToLeft: Bool

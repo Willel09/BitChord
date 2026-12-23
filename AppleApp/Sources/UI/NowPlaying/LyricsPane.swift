@@ -26,12 +26,6 @@ struct LyricsPane: View {
     var fontSize: CGFloat = 30
     var hasTrack: Bool
     var sourceLabel: String? = nil
-    var alignmentInProgress: Bool = false
-    /// The word timings were added by this app's on-device alignment, not
-    /// supplied by the provider — the attribution says so.
-    var alignedLocally: LyricsAudioAligner.Coverage? = nil
-    var alignmentState: LyricsAlignmentState = .idle
-    var onRetryAlignment: (() -> Void)? = nil
     /// Opens the per-track provider picker — shown with the no-lyrics state,
     /// where it is most needed and previously unreachable.
     var onChooseSource: (() -> Void)? = nil
@@ -264,22 +258,6 @@ struct LyricsPane: View {
                     if let translator {
                         LyricsTranslationNote(outcome: translator.outcome)
                             .padding(.horizontal, 12)
-                    }
-                    if alignmentState != .idle, let message = alignmentState.message {
-                        HStack(spacing: 10) {
-                            Text(message)
-                                .font(.caption.weight(.medium))
-                                .foregroundStyle(.white.opacity(0.78))
-                                .accessibilityLabel(message)
-                            if alignmentState.canRetry, let onRetryAlignment {
-                                Button("Retry", action: onRetryAlignment)
-                                    .font(.caption.weight(.semibold))
-                                    .buttonStyle(.bordered)
-                                    .tint(.white)
-                            }
-                        }
-                        .padding(.horizontal, 12)
-                        .accessibilityElement(children: .contain)
                     }
                     ScrollViewReader { proxy in
                         let document = cache.document(for: lines)
@@ -673,16 +651,6 @@ struct LyricsPane: View {
 
     private var attribution: String? {
         guard let sourceLabel, !sourceLabel.isEmpty else { return nil }
-        if alignmentInProgress { return "Lyrics by \(sourceLabel) · aligning locally…" }
-        if alignmentState == .complete { return "Lyrics by \(sourceLabel) · fully synced locally by BitChord" }
-        if alignmentState == .partial { return "Lyrics by \(sourceLabel) · partially synced locally by BitChord" }
-        // Claim only what the audio actually timed. "Synced by BitChord" used
-        // to appear when a single line matched; a part-timed lyric now says
-        // how much, and a pass that matched nothing claims nothing.
-        if let coverage = alignedLocally, coverage.timed > 0 {
-            if coverage.fraction >= 0.8 { return "Lyrics by \(sourceLabel) · Synced by BitChord" }
-            return "Lyrics by \(sourceLabel) · BitChord synced \(coverage.timed) of \(coverage.total) lines"
-        }
         let document = cache.document(for: lines)
         guard document.synced else { return "Lyrics by \(sourceLabel) · unsynced" }
         return document.fullyTimed
