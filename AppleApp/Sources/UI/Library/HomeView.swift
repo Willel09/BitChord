@@ -242,8 +242,9 @@ struct HomeView: View {
                 pageHeader
                 if chipState.selected == nil {
                     pinnedGrid
-                    // DJ_LAUNCH_CARD_SLOT: DJLaunchCard() goes on the next line.
-                    // DJLaunchCard()
+                    DJLaunchCard()
+                        .padding(.horizontal, 24)
+                        .padding(.vertical, 16)
                 }
                 if chipState.selected != nil {
                     HomeChipContent(state: chipState)
