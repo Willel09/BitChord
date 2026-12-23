@@ -179,7 +179,7 @@ extension SettingsView {
             SettingsToggleLine(
                 glyph: .musicOnly,
                 title: "Play Alongside Other Apps",
-                subtitle: "Mixes with other apps' audio",
+                subtitle: "Mixes with other apps' audio · hides Lock Screen controls",
                 isOn: Binding(
                     get: { controller.mixWithOtherAudio },
                     set: { controller.setMixWithOtherAudio($0) }
