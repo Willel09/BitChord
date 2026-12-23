@@ -80,32 +80,24 @@ struct PlaybackPill: View {
         dynamicTypeSize.isAccessibilitySize && !isRegularWidth && !inline
     }
 
-    private var openPlayerButton: some View {
-        Button {
-            appModel.nowPlayingPresented = true
-        } label: {
-            HStack(spacing: inline ? 8 : 10) {
-                artwork(side: inline ? 30 : 40, radius: inline ? 6 : DS.Metrics.artRadius)
-                info
-                Spacer(minLength: 4)
-            }
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
+    private var iOSTrackColumn: some View {
+        HStack(spacing: inline ? 8 : 10) {
+            artwork(side: inline ? 30 : 40, radius: inline ? 6 : DS.Metrics.artRadius)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            info
+            Spacer(minLength: 4)
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(miniPlayerAccessibilityLabel)
-        .accessibilityHint("Opens Now Playing")
-        // The horizontal swipe skips, which a screen reader cannot do:
-        // the same skips as named actions on the pill.
-        .accessibilityAction(named: "Previous") { accessibilitySkip(forward: false) }
-        .accessibilityAction(named: "Next") { accessibilitySkip(forward: true) }
+        .frame(minHeight: 44)
+        .background { openPlayerTarget }
+        .accessibilityElement(children: .contain)
     }
 
     @ViewBuilder
     private var iOSPillContent: some View {
         if stacksForLargeText {
             VStack(alignment: .leading, spacing: 2) {
-                openPlayerButton
+                iOSTrackColumn
                 HStack(spacing: 0) {
                     Spacer(minLength: 0)
                     buttons
@@ -116,7 +108,7 @@ struct PlaybackPill: View {
                 if isRegularWidth {
                     padLeadingTransport
                 }
-                openPlayerButton
+                iOSTrackColumn
                 if isRegularWidth {
                     padTrailingControls
                 } else {
@@ -330,22 +322,17 @@ struct PlaybackPill: View {
         .onGeometryChange(for: CGFloat.self, of: { $0.size.width }, action: { pillWidth = $0 })
     }
 
-    /// Sleeve, title and artist (one target that opens the player), then the heart.
+    /// Sleeve and title open the player; the byline opens the artist.
     private func macTrackColumn(showsLike: Bool) -> some View {
         HStack(spacing: 8) {
-            Button {
-                appModel.nowPlayingPresented = true
-            } label: {
-                HStack(spacing: 12) {
-                    artwork(side: 56, radius: DS.Metrics.artRadius)
-                    macInfo
-                }
-                .contentShape(.rect)
+            HStack(spacing: 12) {
+                artwork(side: 56, radius: DS.Metrics.artRadius)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                macInfo
             }
-            .buttonStyle(.plain)
-            .help("Open Now Playing")
-            .accessibilityLabel(miniPlayerAccessibilityLabel)
-            .accessibilityHint("Opens Now Playing")
+            .background { openPlayerTarget }
+            .accessibilityElement(children: .contain)
 
             if showsLike {
                 likeButton(hit: 32)
@@ -364,10 +351,10 @@ struct PlaybackPill: View {
                     ExplicitMark(color: DS.Palette.textSubdued, size: 11)
                 }
             }
-            Text(controller.current?.artist ?? "Music you start appears here")
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            miniArtist(color: DS.Palette.textSubdued)
                 .scaledFont(size: 12)
-                .foregroundStyle(DS.Palette.textSubdued)
-                .lineLimit(1)
         }
     }
 
@@ -682,14 +669,44 @@ struct PlaybackPill: View {
                     ExplicitMark(color: secondary, size: inline ? 11 : 12)
                 }
             }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
             // Inline there is room for the title alone, as in Music.
             if !inline {
-                Text(controller.current?.artist ?? "Music you start appears here")
+                miniArtist(color: secondary)
                     .scaledFont(size: 13, relativeTo: .footnote)
-                    .foregroundStyle(secondary)
-                    .lineLimit(1)
             }
         }
+    }
+
+    @ViewBuilder
+    private func miniArtist(color: Color) -> some View {
+        if let track = controller.current {
+            ArtistCreditText(credit: track.artist, artistId: track.artistId, color: color)
+        } else {
+            Text("Music you start appears here")
+                .foregroundStyle(color)
+                .lineLimit(1)
+                .allowsHitTesting(false)
+        }
+    }
+
+    private var openPlayerTarget: some View {
+        Button {
+            appModel.nowPlayingPresented = true
+        } label: {
+            Color.clear.contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(miniPlayerAccessibilityLabel)
+        .accessibilityHint("Opens Now Playing")
+        .accessibilitySortPriority(1)
+        #if os(macOS)
+        .help("Open Now Playing")
+        #else
+        .accessibilityAction(named: "Previous") { accessibilitySkip(forward: false) }
+        .accessibilityAction(named: "Next") { accessibilitySkip(forward: true) }
+        #endif
     }
 
     private var miniPlayerAccessibilityLabel: String {

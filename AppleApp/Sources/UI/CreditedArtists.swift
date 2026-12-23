@@ -20,18 +20,16 @@ struct ArtistCredit: Hashable {
 enum CreditedArtists {
     /// The marks a byline joins credits with: a comma, " & ", and the words
     /// "x", "and", "feat.", "ft." and "with", each standing between spaces.
-    private static let separatorPattern = #",\s|\s&\s|\s(?:x|and|feat\.?|ft\.?|with)\s"#
+    private static let separator = try? NSRegularExpression(
+        pattern: #",\s|\s&\s|\s(?:x|and|feat\.?|ft\.?|with)\s"#,
+        options: [.caseInsensitive]
+    )
 
     static func split(_ byline: String, primaryArtistId: String?) -> [ArtistCredit] {
         let text = byline.trimmingCharacters(in: .whitespacesAndNewlines)
         if text.isEmpty { return [] }
 
-        guard let regex = try? NSRegularExpression(
-            pattern: separatorPattern, options: [.caseInsensitive]
-        ) else {
-            return [ArtistCredit(name: text, browseId: primaryArtistId)]
-        }
-        let cuts = regex.matches(in: text, range: NSRange(text.startIndex..., in: text))
+        let cuts = separator?.matches(in: text, range: NSRange(text.startIndex..., in: text)) ?? []
         if cuts.isEmpty {
             return [ArtistCredit(name: text, browseId: primaryArtistId)]
         }
@@ -52,7 +50,7 @@ enum CreditedArtists {
         }
         let tail = text[start...].trimmingCharacters(in: .whitespacesAndNewlines)
         if !tail.isEmpty {
-            out.append(ArtistCredit(name: tail, browseId: nil))
+            out.append(ArtistCredit(name: tail, browseId: out.isEmpty ? primaryArtistId : nil))
         }
         if out.isEmpty {
             out.append(ArtistCredit(name: text, browseId: primaryArtistId))

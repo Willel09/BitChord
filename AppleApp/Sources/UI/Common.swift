@@ -780,7 +780,7 @@ struct ArtistCreditText: View {
     let credit: String
     /// The first credited artist's browse id, when the track has one.
     var artistId: String? = nil
-    var font: Font
+    var font: Font? = nil
     var color: Color
     /// A trailing, unlinked part of the line — the album, in the deck's
     /// "artist — album" credit.
@@ -788,19 +788,23 @@ struct ArtistCreditText: View {
     /// Crawl when too long (upstream's `ArtistCreditsMarquee`) rather than
     /// end in an ellipsis; nil keeps a plain one-line truncation.
     var marquee: (enabled: Bool, startDelay: Double)? = nil
+    var maxLines = 1
+    var onOpen: ((ArtistCredit) -> Void)? = nil
     @Environment(AppModel.self) private var appModel
+    #if os(macOS)
+    @Environment(\.macMainWindow) private var inMainWindow
+    @Environment(\.openWindow) private var openWindow
+    #endif
 
-    private var names: [String] {
-        credit.split(whereSeparator: { $0 == "," || $0 == "&" || $0 == "/" })
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty }
+    private var credits: [ArtistCredit] {
+        CreditedArtists.split(credit, primaryArtistId: artistId)
     }
 
     var body: some View {
         if let marquee {
             Marquee(enabled: marquee.enabled, startDelay: marquee.startDelay) { line }
         } else {
-            line.lineLimit(1)
+            line.lineLimit(maxLines)
         }
     }
 
@@ -812,32 +816,43 @@ struct ArtistCreditText: View {
             // a tappable credit, not a row of accent-blue links.
             .tint(color)
             .environment(\.openURL, OpenURLAction { url in
-                let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
                 guard url.scheme == "bitchord", url.host == "artist",
-                      let name = items?.first(where: { $0.name == "name" })?.value else {
+                      let index = Int(url.lastPathComponent), credits.indices.contains(index) else {
                     return .systemAction
                 }
-                let index = items?.first(where: { $0.name == "index" })?.value.flatMap(Int.init) ?? 0
-                appModel.openArtist(named: name, knownId: index == 0 ? artistId : nil)
+                let artist = credits[index]
+                open(artist)
                 return .handled
             })
     }
 
+    private func open(_ artist: ArtistCredit) {
+        if let onOpen {
+            onOpen(artist)
+            return
+        }
+        #if os(macOS)
+        if !inMainWindow {
+            appModel.openArtist(named: artist.name, knownId: artist.browseId) { browseId in
+                let route = browseId.map { MacBrowseWindowRoute.detail(browseId: $0, title: artist.name) }
+                    ?? .search(query: artist.name, scope: .artists, source: .youtube)
+                NSApp.activate()
+                openWindow(id: MacBrowseWindow.sceneID, value: route)
+            }
+            return
+        }
+        #endif
+        appModel.openArtist(named: artist.name, knownId: artist.browseId)
+    }
+
     private var attributed: AttributedString {
-        var out = AttributedString()
-        let parts = names.isEmpty ? [credit] : names
-        for (index, name) in parts.enumerated() {
-            var piece = AttributedString(name)
-            var components = URLComponents()
-            components.scheme = "bitchord"
-            components.host = "artist"
-            components.queryItems = [
-                URLQueryItem(name: "name", value: name),
-                URLQueryItem(name: "index", value: String(index))
-            ]
-            piece.link = components.url
-            out += piece
-            if index < parts.count - 1 { out += AttributedString(", ") }
+        var out = AttributedString(credit)
+        var start = credit.startIndex
+        for (index, artist) in credits.enumerated() {
+            guard let match = credit.range(of: artist.name, range: start..<credit.endIndex),
+                  let range = Range(match, in: out) else { continue }
+            out[range].link = URL(string: "bitchord://artist/\(index)")
+            start = match.upperBound
         }
         if let suffix, !suffix.isEmpty {
             out += AttributedString(suffix)
@@ -980,7 +995,7 @@ struct SongRow: View {
     /// asked for larger text: a row that truncates harder as somebody needs it more
     /// is the opposite of what the setting is for, and this is where that shows
     /// first — a long title is exactly what stops being readable.
-    private var titleLines: Int? { dynamicTypeSize.isAccessibilitySize ? 2 : 1 }
+    private var titleLines: Int { dynamicTypeSize.isAccessibilitySize ? 2 : 1 }
 
     private var active: Bool { isCurrent || controller.current?.id == entry.id }
     #if os(iOS)
@@ -1029,21 +1044,11 @@ struct SongRow: View {
     }
 
     var body: some View {
-        // The row's main content is one VoiceOver element carrying the row's
-        // actions; the "…" menu stays a separate, reachable sibling.
         HStack(spacing: 0) {
+            // The artist links sit above the play target, so activating one
+            // never reaches the row's click or double-click handler.
+            rowContent.background { playTarget }
             #if os(macOS)
-            mainElement(
-                rowContent
-                    .modifier(MacRowInteraction(
-                        id: entry.id,
-                        play: play,
-                        selection: rowSelection
-                    ))
-                    // Tracked here too, so the hover-only controls show for
-                    // keyboard focus on pages that install no shared binding.
-                    .focused($focusedLocally)
-            )
             moreMenu
                 .focused($menuFocused)
                 .accessibilityFocused($menuAccessibilityFocused)
@@ -1054,19 +1059,10 @@ struct SongRow: View {
                 .allowsHitTesting(revealsControls)
                 .padding(.trailing, tableMode ? 8 : 4)
             #else
-            // A phone row is the play button itself: there is no pointer to
-            // select with, and a double click would mean starting it twice.
-            // The "…" sits beside the button, not inside its label, so its
-            // menu opens instead of the tap starting the track.
-            mainElement(
-                Button(action: play) {
-                    rowContent
-                }
-                .buttonStyle(.plain)
-            )
             moreMenu
             #endif
         }
+        .accessibilityElement(children: .contain)
         .background {
             RoundedRectangle(cornerRadius: DS.Metrics.artRadius, style: .continuous)
                 .fill(rowFill)
@@ -1140,12 +1136,26 @@ struct SongRow: View {
         #endif
     }
 
-    /// The row's single VoiceOver element: one sentence, the play press, and
-    /// the everyday actions by name, so none of them is swipe- or hover-only.
+    private var playTarget: some View {
+        #if os(macOS)
+        let target = Color.clear
+            .modifier(MacRowInteraction(id: entry.id, play: play, selection: rowSelection))
+            .focused($focusedLocally)
+        #else
+        let target = Button(action: play) {
+            Color.clear.contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        #endif
+        return mainElement(target)
+    }
+
+    /// The play element keeps the row's spoken summary and named actions.
     private func mainElement<Content: View>(_ content: Content) -> some View {
         content
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(accessibilityLabel)
+            .accessibilitySortPriority(1)
             .accessibilityAddTraits(active || isSelected ? [.isButton, .isSelected] : .isButton)
             .accessibilityAction { play() }
             .accessibilityAction(named: "Play") { play() }
@@ -1165,6 +1175,7 @@ struct SongRow: View {
             #if os(macOS)
             if let index {
                 indexColumn(index)
+                    .allowsHitTesting(false)
             }
             #endif
             ZStack {
@@ -1174,6 +1185,8 @@ struct SongRow: View {
                     ProgressView().controlSize(.small)
                 }
             }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(entry.title)
@@ -1183,16 +1196,21 @@ struct SongRow: View {
                     // The table's number column already carries the bars.
                     if active && !tableMode { PlayingBars(color: activeTint) }
                 }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
                 if !entry.artist.isEmpty || entry.isExplicit == true {
                     HStack(spacing: 5) {
                         if entry.isExplicit == true {
                             ExplicitMark(color: DS.Palette.textSubdued, size: 12)
+                                .allowsHitTesting(false)
+                                .accessibilityHidden(true)
                         }
                         if !entry.artist.isEmpty {
-                            Text(entry.artist)
-                                .scaledFont(size: 13, relativeTo: .subheadline)
-                                .foregroundStyle(DS.Palette.textSubdued)
-                                .lineLimit(titleLines)
+                            ArtistCreditText(
+                                credit: entry.artist, artistId: entry.artistId,
+                                color: DS.Palette.textSubdued, maxLines: titleLines
+                            )
+                            .scaledFont(size: 13, relativeTo: .subheadline)
                         }
                     }
                 }
@@ -1205,6 +1223,8 @@ struct SongRow: View {
                     .foregroundStyle(DS.Palette.textSubdued)
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
             }
             #endif
             if !tableMode {
@@ -1212,19 +1232,23 @@ struct SongRow: View {
             }
             if let activity = DownloadStore.shared.activity(for: entry), activity.phase != .saved {
                 DownloadProgressIndicator(activity: activity)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
             } else if isDownloaded {
                 // Upstream's downloadedTint: the row says the song is already
                 // on the device, so a Download menu row is not a mystery.
                 Image(systemName: "arrow.down.circle.fill")
                     .font(.callout)
                     .foregroundStyle(activeTint)
-                    .accessibilityLabel("Downloaded")
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
             }
             #if os(iOS)
             if isStarred {
                 Image(systemName: "star.fill")
                     .font(.caption2)
                     .foregroundStyle(DS.Palette.textSubdued)
+                    .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
             #endif
@@ -1258,6 +1282,7 @@ struct SongRow: View {
             .foregroundStyle(DS.Palette.textSubdued)
             .opacity(revealsControls ? 1 : 0)
             .allowsHitTesting(revealsControls)
+            .accessibilityHidden(true)
             #endif
             if let text = entry.durationText, !text.isEmpty {
                 Text(text)
@@ -1265,13 +1290,14 @@ struct SongRow: View {
                     .monospacedDigit()
                     .foregroundStyle(DS.Palette.textSubdued)
                     .frame(minWidth: tableMode ? 44 : nil, alignment: .trailing)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
             }
         }
         .padding(.vertical, tableMode ? 8 : 4)
         .padding(.leading, 8)
         .padding(.trailing, 4)
         .frame(minHeight: DS.Metrics.rowHeight)
-        .contentShape(.rect)
     }
 
     #if os(macOS)

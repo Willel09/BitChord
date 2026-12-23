@@ -119,10 +119,12 @@ private struct LockScreenCapsule: View {
                     }
                     .foregroundStyle(.white)
                     .frame(height: 18)
-                    Text(controller.current?.artist ?? "")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.68))
-                        .lineLimit(1)
+                    ArtistCreditText(
+                        credit: controller.current?.artist ?? "",
+                        artistId: controller.current?.artistId,
+                        font: .system(size: 12, weight: .medium),
+                        color: .white.opacity(0.68)
+                    )
                 }
                 .frame(maxWidth: .infinity)
                 if auth.signedIn, let vid = controller.current?.videoId {
@@ -140,6 +142,8 @@ private struct LockScreenCapsule: View {
                     .buttonStyle(DSPressScale(scale: 0.9))
                     .help("Add to Playlist")
                     .accessibilityLabel("Add to Playlist")
+                } else {
+                    Color.clear.frame(width: 32, height: 32)
                 }
             }
 

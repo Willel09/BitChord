@@ -100,16 +100,22 @@ extension NowPlayingView {
                     Text(entry.title)
                         .font(.title2.weight(.bold))
                         .foregroundStyle(.white)
-                    Text(entry.artist)
-                        .font(.headline)
-                        .foregroundStyle(.white.opacity(0.7))
+                        .allowsHitTesting(false)
+                    ArtistCreditText(
+                        credit: entry.artist, artistId: entry.artistId,
+                        font: .headline, color: .white.opacity(0.7)
+                    ) { artist in
+                        closeArtZoom()
+                        appModel.openArtist(named: artist.name, knownId: artist.browseId)
+                    }
                 }
                 .lineLimit(1)
                 .multilineTextAlignment(.center)
                 .frame(width: max(side, 320))
                 .position(x: target.midX, y: target.maxY + 18 + caption / 2 - 8)
                 .opacity(open ? 1 : 0)
-                .allowsHitTesting(false)
+                .allowsHitTesting(open)
+                .accessibilityHidden(!open)
 
                 Button { closeArtZoom() } label: {
                     Image(systemName: "xmark")

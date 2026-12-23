@@ -570,8 +570,8 @@ struct SearchView: View {
                     onSubmit: { Task { await performSearch() } }
                 ))
                 #endif
-                .onChange(of: appModel.pendingSearchQuery) { _, pending in
-                    guard let pending, !pending.isEmpty else { return }
+                .onChange(of: appModel.pendingSearchQuery, initial: true) { _, pending in
+                    guard initialQuery == nil, let pending, !pending.isEmpty else { return }
                     query = pending
                     appModel.pendingSearchQuery = nil
                     Task { await performSearch() }

@@ -61,6 +61,7 @@ struct Marquee<Content: View>: View {
                     HStack(spacing: Self.gap) {
                         content.fixedSize()
                         content.fixedSize()
+                            .accessibilityHidden(true)
                     }
                     .id(trackEpoch)
                     .offset(x: offset)
