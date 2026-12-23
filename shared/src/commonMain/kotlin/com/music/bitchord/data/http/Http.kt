@@ -1,5 +1,7 @@
 package com.music.bitchord.data.http
 
+import kotlinx.serialization.json.*
+
 /**
  * One HTTP seam for the whole app (port of upstream `data/Http.kt` per spec
  * §1.2). The point of it being *one* seam is upstream's, and it is load-bearing:
@@ -212,4 +214,12 @@ data class ProbeResult(
     val bodyArrived: Boolean,
 )
 
-class HttpStatusException(val status: Int) : IllegalStateException("Request failed (HTTP $status)")
+class HttpStatusException(val status: Int, detail: String? = null) :
+    IllegalStateException("Request failed (HTTP $status)" + (detail?.let { ": $it" } ?: ""))
+
+internal fun httpErrorDetail(body: String, description: String): String {
+    val error = runCatching { Json.parseToJsonElement(body).jsonObject["error"] as? JsonObject }.getOrNull()
+    return listOf("message", "status").firstNotNullOfOrNull { key ->
+        (error?.get(key) as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }?.take(256)
+    } ?: description
+}

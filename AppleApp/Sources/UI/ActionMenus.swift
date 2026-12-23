@@ -51,7 +51,7 @@ struct SongActionButtons: View {
                             // message otherwise, so the toast reports whichever came
                             // back rather than assuming the write landed.
                             if let failure = await LibraryActions.removeFromPlaylist(
-                                playlistId: playlistBrowseId, setVideoId: setVideoId, videoId: vid
+                                playlistId: playlistBrowseId, setVideoId: setVideoId, videoId: entry.removedVideoId ?? vid
                             ) {
                                 toast.show("Couldn't remove it — \(failure)", kind: .failure)
                             } else {

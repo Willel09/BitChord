@@ -4,6 +4,7 @@ import BitChordShared
 /// Swift wrappers over `LibraryActionsBridge` (likes, playlists, library save).
 @MainActor
 enum LibraryActions {
+    static let playlistItemRemoved = Notification.Name("playlistItemRemoved")
     static func rate(videoId: String, status: String) async -> String? {
         LikeStore.shared.set(videoId, status)
         return await withCheckedContinuation { cont in
@@ -84,6 +85,9 @@ enum LibraryActions {
     static func removeFromPlaylist(playlistId: String, setVideoId: String, videoId: String) async -> String? {
         await withCheckedContinuation { cont in
             LibraryActionsBridge.shared.removeFromPlaylist(playlistId: playlistId, setVideoId: setVideoId, videoId: videoId, callback: DoneCB { ok, msg in
+                if ok {
+                    NotificationCenter.default.post(name: playlistItemRemoved, object: playlistId, userInfo: ["setVideoId": setVideoId])
+                }
                 cont.resume(returning: ok ? nil : msg)
             })
         }
