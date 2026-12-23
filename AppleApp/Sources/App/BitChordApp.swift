@@ -147,7 +147,13 @@ struct BitChordApp: App {
                     // the update sheet remain available.
                     Task { await WhatsNewCenter.shared.checkAfterLaunch() }
                     #if os(iOS)
-                    Task { await UpdateChecker.shared.pollOnce() }
+                    // After the first content: the poll decodes GitHub's
+                    // release JSON on the main actor, and at launch that
+                    // competed with Home's first feed for the same thread.
+                    Task(priority: .utility) {
+                        await LaunchReadiness.shared.waitForContent()
+                        await UpdateChecker.shared.pollOnce()
+                    }
                     #else
                     _ = MacUpdateManager.shared
                     #endif

@@ -1,5 +1,6 @@
 import SwiftUI
 import CoreGraphics
+import ImageIO
 #if os(iOS)
 import UIKit
 #else
@@ -31,12 +32,35 @@ enum ArtworkPalette {
         ]
     }
 
+    /// Sampled palettes by artwork bytes. `DetailView` asks from its body and
+    /// the player's backdrops ask on every appear and track change, all for
+    /// the same few sleeves; one sample per sleeve is enough.
+    private final class Box: NSObject { let colors: [Color]?; init(_ c: [Color]?) { colors = c } }
+    nonisolated(unsafe) private static let sampled: NSCache<NSData, Box> = {
+        let cache = NSCache<NSData, Box>()
+        cache.countLimit = 64
+        return cache
+    }()
+
     private static func sample(_ data: Data) -> [Color]? {
-#if os(iOS)
-        guard let image = UIImage(data: data)?.cgImage else { return nil }
-#else
-        guard let image = NSImage(data: data)?.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
-#endif
+        let key = data as NSData
+        if let hit = sampled.object(forKey: key) { return hit.colors }
+        let colors = sampleUncached(data)
+        sampled.setObject(Box(colors), forKey: key)
+        return colors
+    }
+
+    private static func sampleUncached(_ data: Data) -> [Color]? {
+        // ImageIO shrinks while decoding (JPEG decodes at a fraction of full
+        // size), so a 1200 px sleeve never becomes a full-size bitmap just to
+        // be drawn into 24 × 24 pixels.
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                  kCGImageSourceCreateThumbnailFromImageAlways: true,
+                  kCGImageSourceCreateThumbnailWithTransform: true,
+                  kCGImageSourceThumbnailMaxPixelSize: 48,
+              ] as CFDictionary)
+        else { return nil }
         let width = min(image.width, 24)
         let height = min(image.height, 24)
         guard width > 0, height > 0 else { return nil }

@@ -895,7 +895,7 @@ struct ShelfCardView: View {
             ZStack(alignment: .topTrailing) {
                 ArtworkView(url: card.thumbnailUrl, data: nil, side: artworkSide)
                     .clipShape(artShape)
-                    .shadow(color: .black.opacity(0.3), radius: 8, y: 4)
+                    .shapeShadow(artShape, color: .black.opacity(0.3), radius: 8, y: 4)
                     .modifier(NowPlayingCardAccent(
                         isCurrent: isCurrentTrack,
                         isPlaying: controller.isPlaying
@@ -1071,7 +1071,7 @@ struct ShelfVideoCard: View {
                 ArtworkView(url: card.thumbnailUrl, data: nil, side: width, fill: true)
                     .frame(width: width, height: artHeight)
                     .clipShape(.rect(cornerRadius: DS.Metrics.artRadius, style: .continuous))
-                    .shadow(color: .black.opacity(0.3), radius: 8, y: 4)
+                    .shapeShadow(.rect(cornerRadius: DS.Metrics.artRadius, style: .continuous), color: .black.opacity(0.3), radius: 8, y: 4)
                     .modifier(NowPlayingCardAccent(
                         isCurrent: isCurrentTrack,
                         isPlaying: controller.isPlaying
@@ -1262,7 +1262,7 @@ struct HeroCard: View {
                 isPlaying: controller.isPlaying
             ))
             .clipShape(.rect(cornerRadius: DS.Metrics.panelRadius, style: .continuous))
-            .shadow(color: .black.opacity(0.3), radius: 8, y: 4)
+            .shapeShadow(.rect(cornerRadius: DS.Metrics.panelRadius, style: .continuous), color: .black.opacity(0.3), radius: 8, y: 4)
             .contentShape(.rect)
             .onHover { hovering = $0 }
             .animation(.easeOut(duration: 0.15), value: hovering)
@@ -1337,18 +1337,26 @@ struct HomeFeedContent: View {
     var body: some View {
         let prefs = HomePrefs.shared
         let natural = naturalSections()
-        let speedDialKey = prefs.speedDialEnabled ? speedDialShelfKey() : nil
+        // Keyed once per body: each section used to re-key every shelf to
+        // find its own, which made a long feed quadratic.
+        let keyed = layoutKeys
+        let byKey = Dictionary(keyed.map { ($0.key, $0.shelf) }, uniquingKeysWith: { first, _ in first })
+        let speedDialKey = prefs.speedDialEnabled ? speedDialShelfKey(keyed) : nil
+        let heroKey = keyed.first { $0.key != HomeLayout.recents }?.key
         let arranged = prefs.layout.withSpeedDialLeading(
             prefs.layout.arrange(natural: natural),
             key: speedDialKey
         )
 
-        VStack(alignment: .leading, spacing: 28) {
+        // Lazy, so only the shelves near the screen are built and laid out:
+        // an eager stack here made the parent LazyVStack's one child the
+        // whole feed, every shelf and its first cards, on the first frame.
+        LazyVStack(alignment: .leading, spacing: 28) {
             if let recap, !recap.isEmpty {
                 HomeRecapFeature(recap: recap)
             }
             ForEach(arranged) { section in
-                sectionView(for: section, speedDialKey: speedDialKey)
+                sectionView(for: section, speedDialKey: speedDialKey, shelf: byKey[section.key], heroKey: heroKey)
             }
         }
     }
@@ -1368,16 +1376,16 @@ struct HomeFeedContent: View {
 
     /// The key of the shelf Speed Dial is drawn from, when the setting is on
     /// and the feed carries one.
-    private func speedDialShelfKey() -> String? {
+    private func speedDialShelfKey(_ keyed: [(key: String, shelf: FeedShelf)]) -> String? {
         guard HomePrefs.shared.speedDialEnabled else { return nil }
         guard let shelf = shelves.first(where: { isSpeedDialSource(title: $0.title) && !$0.items.isEmpty }) else {
             return nil
         }
-        return layoutKeys.first { $0.shelf.id == shelf.id }?.key
+        return keyed.first { $0.shelf.id == shelf.id }?.key
     }
 
     @ViewBuilder
-    private func sectionView(for section: HomeSectionPref, speedDialKey: String?) -> some View {
+    private func sectionView(for section: HomeSectionPref, speedDialKey: String?, shelf found: FeedShelf?, heroKey: String?) -> some View {
         switch section.key {
         case HomeLayout.topPicks:
             if !topPicks.isEmpty {
@@ -1390,12 +1398,12 @@ struct HomeFeedContent: View {
             FindYourMoodShelf(inset: inset).id(feedID)
 
         default:
-            if let shelf = shelf(for: section.key) {
+            if let shelf = found {
                 if section.key == speedDialKey {
                     SpeedDialShelf(shelf: shelf, inset: inset)
                 } else if section.key == HomeLayout.recents {
                     RecentShelf(shelf: shelf)
-                } else if section.key == leadHeroKey && shelf.layout?.uppercased() != "LIST" {
+                } else if section.key == heroKey && shelf.layout?.uppercased() != "LIST" {
                     HeroShelf(shelf: shelf, preferTrack: true, inset: inset)
                 } else {
                     ShelfCarousel(shelf: shelf, preferTrack: true, inset: inset)
@@ -1404,19 +1412,10 @@ struct HomeFeedContent: View {
         }
     }
 
-    /// The lead shelf gets the larger hero pager, unless it is Recents —
-    /// which has its own dedicated list/grid treatment.
-    private var leadHeroKey: String? {
-        layoutKeys.first { $0.key != HomeLayout.recents }?.key
-    }
-
+    /// Every shelf with its section key. The lead shelf (the first that is not
+    /// Recents, which has its own list/grid treatment) gets the hero pager.
     private var layoutKeys: [(key: String, shelf: FeedShelf)] {
         HomeLayout.keyedShelves(shelves, recentsTitle: recentsTitle)
-    }
-
-    /// The feed shelf a section key names, when the feed still carries it.
-    private func shelf(for key: String) -> FeedShelf? {
-        layoutKeys.first { $0.key == key }?.shelf
     }
 }
 
@@ -1433,5 +1432,21 @@ private extension Array {
             index = end
         }
         return out
+    }
+}
+
+
+extension View {
+    /// A drop shadow cast by `shape` instead of by the rendered content.
+    ///
+    /// `.shadow` on an artwork view blurs that view's rendered alpha, which is
+    /// an offscreen pass per card — and a carousel on Home redraws a dozen of
+    /// them every scrolled frame. A shape's own shadow is drawn from its
+    /// outline. The shape is filled under the content, which is opaque here
+    /// (every sleeve has a solid backing), so the result looks the same.
+    func shapeShadow<S: Shape>(_ shape: S, color: Color, radius: CGFloat, x: CGFloat = 0, y: CGFloat = 0) -> some View {
+        background {
+            shape.fill(Color.black).shadow(color: color, radius: radius, x: x, y: y)
+        }
     }
 }
