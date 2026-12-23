@@ -83,6 +83,8 @@ struct NowPlayingView: View {
     /// Upstream `AppSettings.showTotalDuration`: the trailing timestamp shows
     /// the track's total duration rather than the remaining time.
     @AppStorage("show_total_duration") var showTotalDuration = false
+    @AppStorage(NowPlayingStyle.key) var nowPlayingStyleRaw = NowPlayingStyle.defaultStyle.rawValue
+    @AppStorage(NowPlayingStyle.clockKey) var lockClockShown = true
     /// Blur radius for the fullscreen Canvas backdrop behind the lyrics pane.
     @AppStorage("canvas_backdrop_blur") var canvasBackdropBlur: Double = 30
     /// Whether the animated Canvas backdrop is shown behind the lyrics pane.

@@ -72,6 +72,9 @@ final class PowerDiagnostics: @unchecked Sendable {
         /// Living Cover frames drawn, and milliseconds spent animating.
         case coverFXFrame = "coverFxFrames"
         case coverFXActiveMs = "coverFxActiveMs"
+        /// Mac lock-screen backdrop frames drawn, and milliseconds animating.
+        case lockFrame = "lockFxFrames"
+        case lockActiveMs = "lockFxActiveMs"
         case widgetReload = "widgetReloads"
         case downloadSaved = "downloads"
     }

@@ -22,11 +22,32 @@ extension NowPlayingView {
         // that is not wide enough gets the portrait player rather than a
         // two-column layout whose columns cannot hold what they are given.
         GeometryReader { geo in
+            if usesLockScreenPlayer(size: geo.size) {
+                ZStack {
+                    lockScreenPlayer(size: geo.size)
+                    artZoomOverlay(in: geo.size)
+                }
+                .coordinateSpace(.named(Self.artZoomSpace))
+            } else {
+                classicMacPlayer(size: geo.size)
+            }
+        }
+        .toolbar { macPlayerToolbar }
+        .toolbar(removing: .title)
+        .toolbar(removing: .sidebarToggle)
+        .toolbarBackground(.hidden, for: .windowToolbar)
+        .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+        .navigationTitle("")
+        .environment(\.colorScheme, .dark)
+    }
+
+    private func classicMacPlayer(size: CGSize) -> some View {
+        Group {
             ZStack {
                 PlayerBackdrop(entry: controller.current, isPlaying: controller.isPlaying)
                 .ignoresSafeArea()
                 .allowsHitTesting(false)
-                if usesBlurredArtworkBackdrop(width: geo.size.width, height: geo.size.height) {
+                if usesBlurredArtworkBackdrop(width: size.width, height: size.height) {
                     if pane == .lyrics {
                         CanvasBackdrop(
                             entry: controller.current,
@@ -48,23 +69,16 @@ extension NowPlayingView {
                 }
 
                 if PlayerLayout.takesLandscapeShape(
-                    width: geo.size.width, height: geo.size.height
+                    width: size.width, height: size.height
                 ) {
-                    twoColumnPlayer(size: geo.size)
+                    twoColumnPlayer(size: size)
                 } else {
                     portraitPlayer
                 }
-                artZoomOverlay(in: geo.size)
+                artZoomOverlay(in: size)
             }
             .coordinateSpace(.named(Self.artZoomSpace))
         }
-        .toolbar { macPlayerToolbar }
-        .toolbar(removing: .title)
-        .toolbar(removing: .sidebarToggle)
-        .toolbarBackground(.hidden, for: .windowToolbar)
-        .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
-        .navigationTitle("")
-        .environment(\.colorScheme, .dark)
     }
 
     @ToolbarContentBuilder
