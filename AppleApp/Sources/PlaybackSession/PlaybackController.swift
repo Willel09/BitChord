@@ -622,6 +622,9 @@ final class PlaybackController {
         let configuredSing = PlatformSettings.shared.getFloat(key: "sing_level", default: 0)
         singLevel = configuredSing.isFinite ? min(max(configuredSing, 0), 1) : 0
         engine.registerCallback(callback: EngineCallbacks(controller: self))
+        widgetPublisher.progressSource = { [weak self] in
+            (self?.position ?? 0, self?.duration ?? 0, self?.upNextEntry)
+        }
         startAnalysisGovernor()
         ConnectManager.shared.attach(controller: self)
         // `didSet` does not run for the initial value: without this the engine
