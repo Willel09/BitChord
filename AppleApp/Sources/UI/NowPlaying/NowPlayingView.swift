@@ -39,6 +39,13 @@ struct NowPlayingView: View {
     /// The trailing spacer that puts AirPlay as far from the right edge as
     /// Back is from the left.
     @State var trailingInset: CGFloat = 0
+    /// The enlarged cover art (NowPlayingView+ArtZoom): mounted, expanded
+    /// (animated separately so it has a collapsed frame to grow from), and
+    /// where the sleeve it grows out of sits.
+    @State var artZoomShown = false
+    @State var artZoomExpanded = false
+    @State var artZoomSourceFrame: CGRect = .zero
+    @State var artZoomSourceShrinks = true
     #endif
     @State var lyricsControlsOpen = true
     @State var queueControlsOpen = true

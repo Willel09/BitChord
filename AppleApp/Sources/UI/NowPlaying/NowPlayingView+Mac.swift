@@ -58,7 +58,9 @@ extension NowPlayingView {
                 } else {
                     portraitPlayer
                 }
+                artZoomOverlay(in: geo.size)
             }
+            .coordinateSpace(.named(Self.artZoomSpace))
         }
         .toolbar { macPlayerToolbar }
         .toolbar(removing: .title)
@@ -149,7 +151,12 @@ extension NowPlayingView {
 
     private var macBackButton: some View {
         Button {
-            appModel.nowPlayingPresented = false
+            // Esc (this button's shortcut) shrinks the enlarged cover first.
+            if artZoomShown {
+                closeArtZoom()
+            } else {
+                appModel.nowPlayingPresented = false
+            }
         } label: {
             Image(systemName: "chevron.left")
                 // Size the label so the whole visible button receives clicks.

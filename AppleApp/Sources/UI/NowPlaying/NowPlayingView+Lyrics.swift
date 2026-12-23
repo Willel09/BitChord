@@ -21,15 +21,16 @@ extension NowPlayingView {
                 Haptics.play(.tap)
                 pane = .main
             } label: {
-                SleeveArt(
-                    entry: controller.current,
-                    canvasURL: controller.canvasURL,
-                    squareCanvasURL: controller.canvasSquareURL,
-                    fallbackURL: controller.canvasFallbackURL,
-                    isPlaying: controller.isPlaying,
-                    side: PlayerLayout.sleeveCollapsedSide
-                )
-                .id(controller.current?.id)
+                ArtworkSwap(id: controller.current?.id) {
+                    SleeveArt(
+                        entry: controller.current,
+                        canvasURL: controller.canvasURL,
+                        squareCanvasURL: controller.canvasSquareURL,
+                        fallbackURL: controller.canvasFallbackURL,
+                        isPlaying: controller.isPlaying,
+                        side: PlayerLayout.sleeveCollapsedSide
+                    )
+                }
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Back to player")

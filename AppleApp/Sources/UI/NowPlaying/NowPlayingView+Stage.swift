@@ -239,14 +239,15 @@ extension NowPlayingView {
                 Haptics.play(.tap)
                 pane = .main
             } label: {
-                SleeveArt(
-                    entry: controller.current,
-                    canvasURL: controller.canvasURL,
-                    fallbackURL: controller.canvasFallbackURL,
-                    isPlaying: controller.isPlaying,
-                    side: side
-                )
-                .id(controller.current?.id)
+                ArtworkSwap(id: controller.current?.id) {
+                    SleeveArt(
+                        entry: controller.current,
+                        canvasURL: controller.canvasURL,
+                        fallbackURL: controller.canvasFallbackURL,
+                        isPlaying: controller.isPlaying,
+                        side: side
+                    )
+                }
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Back to player")
@@ -255,19 +256,23 @@ extension NowPlayingView {
         } else if hero {
             // Keep the picture and its controls outside the square artwork's fade mask.
             VideoSurface(cornerRadius: 0, announcesLoading: true, presentation: .card) {
-                HeroArtwork(
-                    entry: controller.current,
-                    canvasURL: controller.canvasURL,
-                    fallbackURL: controller.canvasFallbackURL,
-                    isPlaying: controller.isPlaying,
-                    canvasActive: !VideoPlayback.shared.showsVideo,
-                    readabilityScrim: needsReadabilityScrim(width: side)
-                )
-                .id(controller.current?.id)
+                ArtworkSwap(id: controller.current?.id) {
+                    HeroArtwork(
+                        entry: controller.current,
+                        canvasURL: controller.canvasURL,
+                        fallbackURL: controller.canvasFallbackURL,
+                        isPlaying: controller.isPlaying,
+                        canvasActive: !VideoPlayback.shared.showsVideo,
+                        readabilityScrim: needsReadabilityScrim(width: side)
+                    )
+                }
             }
             // Hero size is the actual viewport width, independent of the
             // remaining height above the controls.
             .frame(width: side, height: side)
+            #if os(macOS)
+            .modifier(artZoomSource(shrinksOnPause: false))
+            #endif
             // The playback origin lives in the player header ("PLAYING
             // FROM"), which floats over the banner's top edge on iOS.
             #if os(macOS)
@@ -285,26 +290,34 @@ extension NowPlayingView {
                 BestPartPill()
                     .padding(.bottom, 16)
             }
+            #if os(iOS)
             .accessibilityLabel(controller.current?.title ?? "Nothing playing")
+            #endif
         } else {
             VideoSurface(cornerRadius: PlayerArtStyle.radius, announcesLoading: true, presentation: .card) {
-                SleeveArt(
-                    entry: controller.current,
-                    canvasURL: controller.canvasURL,
-                    fallbackURL: controller.canvasFallbackURL,
-                    isPlaying: controller.isPlaying,
-                    canvasActive: !VideoPlayback.shared.showsVideo,
-                    side: side
-                )
-                .id(controller.current?.id)
+                ArtworkSwap(id: controller.current?.id) {
+                    SleeveArt(
+                        entry: controller.current,
+                        canvasURL: controller.canvasURL,
+                        fallbackURL: controller.canvasFallbackURL,
+                        isPlaying: controller.isPlaying,
+                        canvasActive: !VideoPlayback.shared.showsVideo,
+                        side: side
+                    )
+                }
             }
+            #if os(macOS)
+            .modifier(artZoomSource(shrinksOnPause: true))
+            #endif
             .padding(.top, 12)
             .padding(.bottom, 20)
             .overlay(alignment: .bottom) {
                 BestPartPill()
                     .padding(.bottom, 28)
             }
+            #if os(iOS)
             .accessibilityLabel(controller.current?.title ?? "Nothing playing")
+            #endif
         }
     }
 
