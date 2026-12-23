@@ -993,6 +993,7 @@ struct BrowseActionButtons: View {
                 Button("Open", systemImage: "arrow.up.right.square") {
                     appModel.pendingDetail = .detail(browseId: browseId, title: card.title)
                 }
+                homePinRow(browseId)
             } else {
                 browseRows(browseId)
             }
@@ -1016,12 +1017,13 @@ struct BrowseActionButtons: View {
         if isPlaylist(browseId) {
             let pinned = PlatformSettings.shared.getString(key: "pinned_playlists", default: "")
                 .split(separator: ",").map(String.init)
-            Button(pinned.contains(browseId) ? "Unpin" : "Pin", systemImage: pinned.contains(browseId) ? "pin.slash" : "pin") {
+            Button(pinned.contains(browseId) ? "Unpin from Library" : "Pin to Library", systemImage: pinned.contains(browseId) ? "pin.slash" : "pin") {
                 if !PlaylistPinning.toggle(browseId: browseId) {
                     appModel.pinLimitAlert = true
                 }
             }
         }
+        homePinRow(browseId)
         if auth.signedIn {
             if browseId.hasPrefix("VL") || browseId.hasPrefix("PL") {
                 Button("Rename Playlist…", systemImage: "pencil") {
@@ -1054,6 +1056,14 @@ struct BrowseActionButtons: View {
 
     private func isPlaylist(_ browseId: String) -> Bool {
         browseId.hasPrefix("VL") || browseId.hasPrefix("PL")
+    }
+
+    /// Pin to / Unpin from Home, for playlists, albums and artists.
+    private func homePinRow(_ browseId: String) -> some View {
+        HomePinMenuButton(
+            browseId: browseId, title: card.title,
+            subtitle: card.subtitle, artworkUrl: card.thumbnailUrl
+        )
     }
 
     /// Shared with the release page's overflow — see [CollectionDownloadActions].

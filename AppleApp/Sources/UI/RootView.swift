@@ -648,7 +648,8 @@ struct RootView: View {
                             macPlaylistRow(
                                 id: playlist.browseId,
                                 title: playlist.title,
-                                subtitle: playlist.subtitle.isEmpty ? String(localized: "Playlist") : playlist.subtitle
+                                subtitle: playlist.subtitle.isEmpty ? String(localized: "Playlist") : playlist.subtitle,
+                                artworkUrl: playlist.thumbnailUrl
                             ) {
                                 ArtworkView(url: playlist.thumbnailUrl, data: nil, side: DS.Metrics.rowArt)
                                     .frame(width: DS.Metrics.rowArt, height: DS.Metrics.rowArt)
@@ -754,15 +755,19 @@ struct RootView: View {
     }
 
     @ViewBuilder
-    private func macPlaylistRow<Icon: View>(id: String, title: String, subtitle: String, @ViewBuilder icon: () -> Icon) -> some View {
+    private func macPlaylistRow<Icon: View>(id: String, title: String, subtitle: String, artworkUrl: String? = nil, @ViewBuilder icon: () -> Icon) -> some View {
         let side = MacSide.playlist(id: id, title: title)
         MacSidebarRow(
             isSelected: macSide == side,
             title: Text(title),
             subtitle: Text(subtitle),
-            icon: icon()
+            icon: icon(),
+            pinBrowseId: id
         ) {
             macSideBinding.wrappedValue = side
+        }
+        .contextMenu {
+            HomePinMenuButton(browseId: id, title: title, subtitle: subtitle, artworkUrl: artworkUrl)
         }
     }
 
@@ -1152,6 +1157,8 @@ private struct MacSidebarRow<Icon: View>: View {
     let title: Text
     let subtitle: Text?
     let icon: Icon
+    /// A playlist row's browse id, for the "pinned to Home" badge.
+    var pinBrowseId: String? = nil
     let action: () -> Void
 
     @State private var isHovered = false
@@ -1168,10 +1175,13 @@ private struct MacSidebarRow<Icon: View>: View {
                         .foregroundStyle(DS.Palette.textPrimary)
                         .lineLimit(1)
                     if let subtitle {
-                        subtitle
-                            .scaledFont(size: 13)
-                            .foregroundStyle(DS.Palette.textSubdued)
-                            .lineLimit(1)
+                        HStack(spacing: 4) {
+                            HomePinBadge(browseId: pinBrowseId, size: 10)
+                            subtitle
+                                .scaledFont(size: 13)
+                                .foregroundStyle(DS.Palette.textSubdued)
+                                .lineLimit(1)
+                        }
                     }
                 }
                 Spacer(minLength: 0)
