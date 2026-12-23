@@ -90,6 +90,12 @@ targets:
         embed: true
       - framework: Frameworks/NativeCoreFFI.xcframework
         embed: true
+      # Self-signing core (scripts/build-sideload.sh): static, kernl-style refresh.
+      - framework: Frameworks/SideloadFFI.xcframework
+        embed: false
+      - sdk: Security.framework
+      - sdk: libiconv.tbd
+      - sdk: SystemConfiguration.framework
       - sdk: WebKit.framework
       - sdk: JavaScriptCore.framework
       - sdk: AVKit.framework
