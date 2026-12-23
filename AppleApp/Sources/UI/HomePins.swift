@@ -230,126 +230,216 @@ struct HomePinBadge: View {
     }
 }
 
-// MARK: - Home grid
+// MARK: - Home shortcuts grid
 
-/// The pinned tiles at the top of Home: two columns of compact tiles (three
-/// or four on a wide window), each a 56pt sleeve and the title. Hidden when
-/// nothing is pinned.
+/// One compact tile in Home's shortcut grid: a pin, or a recent play filling
+/// the room pins leave.
+private struct HomeShortcut: Identifiable {
+    enum Source {
+        case pin(HomePin)
+        case recent(ShelfCard)
+    }
+    let id: String
+    let source: Source
+    let title: String
+    let artworkUrl: String?
+    let isArtist: Bool
+    let isPinned: Bool
+}
+
+/// The shortcuts at the top of Home: up to eight compact tiles (56pt sleeve +
+/// title) in two columns, or four on a wide window. Pins lead in their saved
+/// order; recent plays fill the remaining places. Hidden when there is
+/// nothing to show.
 struct HomePinnedGrid: View {
     var inset: CGFloat = 0
+    /// The Recents shelf's cards, used to fill places pins do not take.
+    var recents: [ShelfCard] = []
     @State private var width: CGFloat = 0
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    /// The shortcuts for the current pins and the given recents.
+    private static func shortcuts(recents: [ShelfCard]) -> [HomeShortcut] {
+        var out: [HomeShortcut] = HomePins.shared.pins.map {
+            HomeShortcut(id: $0.id, source: .pin($0), title: $0.title,
+                         artworkUrl: $0.artworkUrl, isArtist: $0.kind == .artist, isPinned: true)
+        }
+        var seen = Set(out.map(\.id))
+        for card in recents where out.count < HomePins.maxPins {
+            guard !card.title.isEmpty, seen.insert(card.id).inserted else { continue }
+            out.append(HomeShortcut(
+                id: card.id, source: .recent(card), title: card.title,
+                artworkUrl: card.thumbnailUrl,
+                isArtist: card.browseId?.hasPrefix("UC") == true && card.videoId == nil,
+                isPinned: false
+            ))
+        }
+        return Array(out.prefix(HomePins.maxPins))
+    }
+
+    /// Ids of the recents the grid draws, so the Recents shelf below can skip
+    /// them and nothing appears twice.
+    static func shownRecentIDs(recents: [ShelfCard]) -> Set<String> {
+        Set(shortcuts(recents: recents).compactMap { item -> String? in
+            if case .recent = item.source { return item.id }
+            return nil
+        })
+    }
+
+    private var shortcuts: [HomeShortcut] { Self.shortcuts(recents: recents) }
+
     var body: some View {
-        let pins = HomePins.shared.pins
-        if !pins.isEmpty {
+        let items = shortcuts
+        if !items.isEmpty {
             LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
-                ForEach(pins) { pin in
-                    HomePinTile(pin: pin)
+                ForEach(items) { item in
+                    HomeShortcutTile(item: item)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .task { await HomePins.shared.refreshStaleIfNeeded() }
             .accessibilityElement(children: .contain)
-            .accessibilityLabel("Pinned")
+            .accessibilityLabel("Shortcuts")
             .padding(.horizontal, inset)
-            .padding(.top, 12)
+            .padding(.top, 8)
         }
     }
 
     private var columns: [GridItem] {
-        let count = width >= 1100 ? 4 : (width >= 720 ? 3 : 2)
+        // Accessibility text sizes get one full-width column: two would
+        // squeeze titles to a word per line.
+        let count = typeSize.isAccessibilitySize ? 1 : (width >= 720 ? 4 : 2)
         return Array(repeating: GridItem(.flexible(), spacing: 8), count: count)
     }
 }
 
-private struct HomePinTile: View {
-    let pin: HomePin
+private struct HomeShortcutTile: View {
+    let item: HomeShortcut
+    @Environment(PlaybackController.self) private var controller
     @State private var hovering = false
     #if os(macOS)
     @State private var dropTargeted = false
     #endif
 
-    private let art: CGFloat = 56
+    @ScaledMetric(relativeTo: .subheadline) private var art: CGFloat = 56
+    private var radius: CGFloat { DS.Metrics.artRadius + 2 }
 
-    var body: some View {
-        PushLink(destination: DetailView(browseId: pin.id, initialTitle: pin.title)) {
-            tileContent
+    private var isCurrent: Bool {
+        if case .recent(let card) = item.source, let id = card.videoId, !id.isEmpty {
+            return controller.current?.id == id
         }
-        .buttonStyle(DSPressScale(scale: 0.98))
-        .contextMenu { menu }
-        #if os(macOS)
-        .draggable(pin.id)
-        .dropDestination(for: String.self) { items, _ in
-            guard let dragged = items.first else { return false }
-            withAnimation(.easeOut(duration: 0.2)) {
-                HomePins.shared.move(dragged, onto: pin.id)
-            }
-            return true
-        } isTargeted: { dropTargeted = $0 }
-        #endif
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: "\(pin.title), \(pin.kind.label)"))
-        .accessibilityHint("Pinned to Home")
-        .accessibilityAddTraits(.isButton)
-        .accessibilityAction(named: "Unpin from Home") { HomePins.shared.unpin(pin.id) }
-        .accessibilityAction(named: "Move Left") { HomePins.shared.move(pin.id, by: -1) }
-        .accessibilityAction(named: "Move Right") { HomePins.shared.move(pin.id, by: 1) }
+        return false
     }
 
-    private var tileContent: some View {
-        HStack(spacing: 10) {
-            ArtworkView(url: pin.artworkUrl, data: nil, side: art)
-                .playlistCover(pin.id)
+    var body: some View {
+        Group {
+            switch item.source {
+            case .pin(let pin):
+                PushLink(destination: DetailView(browseId: pin.id, initialTitle: pin.title)) { tile }
+                    .buttonStyle(DSPressScale(scale: 0.97))
+                    .contextMenu { pinMenu(pin) }
+                    #if os(macOS)
+                    .draggable(pin.id)
+                    .dropDestination(for: String.self) { items, _ in
+                        guard let dragged = items.first else { return false }
+                        withAnimation(.easeOut(duration: 0.2)) {
+                            HomePins.shared.move(dragged, onto: pin.id)
+                        }
+                        return true
+                    } isTargeted: { dropTargeted = $0 }
+                    #endif
+                    .accessibilityAction(named: "Unpin from Home") { HomePins.shared.unpin(pin.id) }
+                    .accessibilityAction(named: "Move Earlier") { HomePins.shared.move(pin.id, by: -1) }
+                    .accessibilityAction(named: "Move Later") { HomePins.shared.move(pin.id, by: 1) }
+            case .recent(let card):
+                if let videoId = card.videoId, !videoId.isEmpty {
+                    Button {
+                        controller.playRadio(QueueEntry.youtube(
+                            videoId: videoId, title: card.title, artist: card.subtitle ?? "",
+                            thumbnailUrl: card.thumbnailUrl, isExplicit: card.isExplicit
+                        ), context: "Recents")
+                    } label: { tile }
+                    .buttonStyle(DSPressScale(scale: 0.97))
+                    .shelfCardContextMenu(card)
+                } else if let browseId = card.browseId, !browseId.isEmpty {
+                    PushLink(destination: DetailView(browseId: browseId, initialTitle: card.title)) { tile }
+                        .buttonStyle(DSPressScale(scale: 0.97))
+                        .shelfCardContextMenu(card, roundArtwork: item.isArtist)
+                } else {
+                    tile
+                }
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: item.title))
+        .accessibilityAddTraits(.isButton)
+    }
+
+    private var tile: some View {
+        HStack(spacing: 0) {
+            ArtworkView(url: item.artworkUrl, data: nil, side: art)
+                .playlistCover(item.id)
                 .frame(width: art, height: art)
-                .clipShape(pin.kind == .artist
+                .clipShape(item.isArtist
                     ? AnyShape(.circle)
                     : AnyShape(.rect(cornerRadius: DS.Metrics.artRadius, style: .continuous)))
-                .padding(.leading, pin.kind == .artist ? 4 : 0)
-            Text(pin.title)
+                .padding(item.isArtist ? 4 : 0)
+            Text(item.title)
                 .scaledFont(size: 13, weight: .bold, relativeTo: .subheadline)
-                .foregroundStyle(DS.Palette.textPrimary)
-                .lineLimit(2)
+                .foregroundStyle(isCurrent ? DS.Palette.accent : DS.Palette.textPrimary)
+                .lineLimit(3)
                 .multilineTextAlignment(.leading)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            Image(systemName: "pin.fill")
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(DS.Palette.accent)
-                .rotationEffect(.degrees(45))
-                .padding(.trailing, 8)
-                .accessibilityHidden(true)
+            if item.isPinned {
+                Image(systemName: "pin.fill")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(DS.Palette.accent)
+                    .rotationEffect(.degrees(45))
+                    .padding(.trailing, 8)
+                    .accessibilityHidden(true)
+            } else if isCurrent {
+                Image(systemName: controller.isPlaying ? "waveform" : "speaker.fill")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(DS.Palette.accent)
+                    .padding(.trailing, 10)
+                    .accessibilityHidden(true)
+            }
         }
         .frame(maxWidth: .infinity, minHeight: max(art, 44), alignment: .leading)
         .background {
-            RoundedRectangle(cornerRadius: DS.Metrics.artRadius, style: .continuous)
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
                 .fill(hovering ? DS.Palette.press : DS.Palette.highlight)
         }
         #if os(macOS)
         .overlay {
             if dropTargeted {
-                RoundedRectangle(cornerRadius: DS.Metrics.artRadius, style: .continuous)
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
                     .strokeBorder(DS.Palette.accent, lineWidth: 2)
             }
         }
         #endif
-        .clipShape(RoundedRectangle(cornerRadius: DS.Metrics.artRadius, style: .continuous))
-        .contentShape(RoundedRectangle(cornerRadius: DS.Metrics.artRadius, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
         .onHover { hovering = $0 }
         .animation(.easeOut(duration: 0.15), value: hovering)
-        .help(pin.title)
+        .help(item.title)
     }
 
     @ViewBuilder
-    private var menu: some View {
+    private func pinMenu(_ pin: HomePin) -> some View {
         let pins = HomePins.shared
         Button("Unpin from Home", systemImage: "pin.slash") {
             withAnimation(.easeOut(duration: 0.2)) { pins.unpin(pin.id) }
         }
-        Button("Move Left", systemImage: "arrow.left") {
+        Button("Move Earlier", systemImage: "arrow.left") {
             withAnimation(.easeOut(duration: 0.2)) { pins.move(pin.id, by: -1) }
         }
         .disabled(!pins.canMove(pin.id, by: -1))
-        Button("Move Right", systemImage: "arrow.right") {
+        Button("Move Later", systemImage: "arrow.right") {
             withAnimation(.easeOut(duration: 0.2)) { pins.move(pin.id, by: 1) }
         }
         .disabled(!pins.canMove(pin.id, by: 1))

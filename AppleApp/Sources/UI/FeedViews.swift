@@ -1334,6 +1334,9 @@ struct HomeFeedContent: View {
     /// YouTube Music's real "Your Recap", when the account has one.
     var recap: RecapPage? = nil
     var inset: CGFloat = 24
+    /// Card ids Home's shortcut grid already shows; the Recents shelf drops
+    /// them, so a recent play appears once and the rest stay reachable.
+    var excludedRecentIDs: Set<String> = []
 
     @Environment(PlaybackController.self) private var controller
 
@@ -1408,7 +1411,18 @@ struct HomeFeedContent: View {
                 if section.key == speedDialKey {
                     SpeedDialShelf(shelf: shelf, inset: inset)
                 } else if section.key == HomeLayout.recents {
-                    RecentShelf(shelf: shelf)
+                    if excludedRecentIDs.isEmpty {
+                        RecentShelf(shelf: shelf)
+                    } else {
+                        let rest = shelf.items.filter { !excludedRecentIDs.contains($0.id) }
+                        if !rest.isEmpty {
+                            RecentShelf(shelf: FeedShelf(
+                                title: shelf.title, items: rest, subtitle: shelf.subtitle,
+                                layout: shelf.layout, moreBrowseId: shelf.moreBrowseId,
+                                moreParams: shelf.moreParams
+                            ))
+                        }
+                    }
                 } else if section.key == heroKey && shelf.layout?.uppercased() != "LIST" {
                     HeroShelf(shelf: shelf, preferTrack: true, inset: inset)
                 } else {
