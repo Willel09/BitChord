@@ -213,6 +213,11 @@ struct BitChordApp: App {
                         }
                         LocalLibrary.shared.restore()
                         DownloadStore.shared.refresh()
+                        DataSaver.sync()
+                        DataUsage.shared.start()
+                        NewReleaseWatcher.shared.install { browseId, title in
+                            appModel.openPage(browseId: browseId, title: title)
+                        }
                         Task.detached(priority: .utility) {
                             let cache = StreamFileCache.shared
                             await cache.trim()
@@ -251,6 +256,7 @@ struct BitChordApp: App {
                         // and serves Automix from its disk cache instead.
                         MusicUnderstandingAnalyzer.noteBackground()
                         controller.persistSession()
+                        DataUsage.shared.persist()
                         // Listening history is written on an interval while
                         // playing; land the newest now, before a suspended or
                         // killed app loses what is still waiting on it.
@@ -292,6 +298,7 @@ struct BitChordApp: App {
                         // failed to send, or queued while the app was away, go
                         // out as soon as there is a living process to send them.
                         ScrobbleRetry.shared.flushAsync()
+                        NewReleaseWatcher.shared.checkIfDue(signedIn: auth.signedIn)
                     }
                 }
                 #if os(macOS)

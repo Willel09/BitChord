@@ -237,4 +237,8 @@ private final class ProxySessionDelegate: NSObject, URLSessionTaskDelegate {
         // original request.
         completionHandler(nil)
     }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics) {
+        DataUsageMetrics.record(metrics, task: task)
+    }
 }

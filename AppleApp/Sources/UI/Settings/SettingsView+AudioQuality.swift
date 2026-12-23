@@ -31,6 +31,7 @@ extension SettingsView {
                 }
             }
         }
+        buildDataSaverRows(&rows)
     }
 
     private func audioLink(page: AudioSettingsPage, focus: AudioSettingsItem? = nil) -> some View {
@@ -39,6 +40,17 @@ extension SettingsView {
         } label: {
             SettingsLine(glyph: page.glyph,
                 title: focus?.title ?? page.title, subtitle: focus == nil ? page.detail : page.title) { EmptyView() }
+        }
+    }
+
+    func buildDataSaverRows(_ rows: inout SettingsRows) {
+        rows.row("Data Saver", "data", "saver", "cellular", "mobile data", "usage", "low data", "bytes", "new release", "notification") {
+            PushLink {
+                DataSaverSettingsView()
+            } label: {
+                SettingsLine(glyph: .cellular, title: "Data Saver",
+                             subtitle: "\(DataSaver.mode.title) · data used by category") { EmptyView() }
+            }
         }
     }
 

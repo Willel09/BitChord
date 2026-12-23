@@ -24,7 +24,7 @@ mod codec;
 pub(crate) mod dsd;
 mod growing_file;
 mod http_source;
-pub use http_source::set_http_proxy;
+pub use http_source::{media_bytes_received, set_http_proxy};
 mod opus;
 mod pcm;
 pub mod resampler;

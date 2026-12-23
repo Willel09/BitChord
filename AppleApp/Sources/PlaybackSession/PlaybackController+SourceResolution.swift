@@ -689,7 +689,7 @@ extension PlaybackController {
         // Not while paused: a restored session must not resolve streams
         // before the user presses Play.
         guard state == .playing || state == .buffering else { return }
-        guard NetworkQuality.shared.connected, !OfflinePlaybackPolicy.isEnabled, repeatMode != .one else {
+        guard NetworkQuality.shared.connected, !OfflinePlaybackPolicy.isEnabled, repeatMode != .one, !DataSaver.isOn else {
             urlPrefetchTask?.cancel(); urlPrefetchFingerprint = nil
             return
         }

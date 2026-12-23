@@ -417,7 +417,9 @@ enum SharedArtwork {
     /// screen cover asked for ~2200 px nobody can tell from 1600.
     static func bucket(_ px: Int) -> Int {
         let steps = [128, 256, 384, 544, 720, 960, 1200, 1600]
-        return steps.first { $0 >= px } ?? steps[steps.count - 1]
+        let index = steps.firstIndex { $0 >= px } ?? steps.count - 1
+        // Data Saver: one size down (a 544 px cover drawn at 720 still looks sharp).
+        return steps[DataSaver.active ? max(0, index - 1) : index]
     }
 
     /// YouTube video thumbnails carry no size in the URL; the parser keeps the

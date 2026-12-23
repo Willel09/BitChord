@@ -158,8 +158,8 @@ final class VideoPlayback: NSObject, AVPictureInPictureControllerDelegate {
     }
 
     func refreshNetworkPolicy() {
-        let allowed = !NetworkQuality.shared.metered ||
-            PlatformSettings.shared.getBoolean(key: "video_over_cellular", default: false)
+        let allowed = !DataSaver.isOn && (!NetworkQuality.shared.metered ||
+            PlatformSettings.shared.getBoolean(key: "video_over_cellular", default: false))
         guard networkAllowed != allowed else { return }
         networkAllowed = allowed
         if !allowed { pictureInPictureController?.stopPictureInPicture() }

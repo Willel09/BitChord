@@ -86,6 +86,7 @@ final class AppleDolbyRenderer {
         try Task.checkCancellation()
         guard preparation == revision else { throw CancellationError() }
         let item = AVPlayerItem(asset: asset)
+        DataUsage.shared.markAudioItem(item)
         if live { item.preferredForwardBufferDuration = 3 }
         let instance = AVPlayer(playerItem: item)
         instance.volume = volume

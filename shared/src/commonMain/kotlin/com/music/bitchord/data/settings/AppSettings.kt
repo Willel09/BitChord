@@ -1491,7 +1491,23 @@ object AppSettings {
     private fun jsonString(s: String): String = JsonPrimitive(s).toString()
 
     fun effectiveAudioQuality(metered: Boolean): AudioQuality =
-        if (metered) audioQualityCellular.value else audioQualityWifi.value
+        capForDataSaver(if (metered) audioQualityCellular.value else audioQualityWifi.value, _dataSaverActive.value)
+
+    /**
+     * Whether the app's Data Saver is in force on the connection in hand. Set
+     * by the host, which owns the setting and knows the network. While on,
+     * streaming is capped at [AudioQuality.LOW] whatever the two quality
+     * settings say; downloads keep their own quality setting.
+     */
+    private val _dataSaverActive = MutableStateFlow(false)
+    val dataSaverActive: StateFlow<Boolean> = _dataSaverActive.asStateFlow()
+
+    fun setDataSaverActive(value: Boolean) {
+        _dataSaverActive.value = value
+    }
+
+    private fun capForDataSaver(quality: AudioQuality, saver: Boolean): AudioQuality =
+        if (saver) AudioQuality.LOW else quality
 
     /**
      * Whether the connection in hand is metered, or null when that is not known.
@@ -1524,8 +1540,8 @@ object AppSettings {
      * Wi-Fi.
      */
     val effectiveAudioQualityFlow: StateFlow<AudioQuality> =
-        combine(_meteredConnection, _audioQualityWifi, _audioQualityCellular) { metered, wifi, cellular ->
-            if (metered == true) cellular else wifi
+        combine(_meteredConnection, _audioQualityWifi, _audioQualityCellular, _dataSaverActive) { metered, wifi, cellular, saver ->
+            capForDataSaver(if (metered == true) cellular else wifi, saver)
         }.stateIn(
             CoroutineScope(SupervisorJob() + Dispatchers.Default),
             SharingStarted.Eagerly,

@@ -28,6 +28,7 @@ final class NetworkQuality {
                 self.metered = expensive; self.connected = path.status == .satisfied
                 StreamDownloadBridge.shared.networkStatus(available: self.connected)
                 AppSettings.shared.setMeteredConnection(value: KotlinBoolean(bool: expensive))
+                DataSaver.sync()
                 DownloadStore.shared.networkPolicyChanged()
                 if let previous = self.pathSignature, previous != signature {
                     self.pathChanges += 1
@@ -47,7 +48,7 @@ final class NetworkQuality {
 
     var canvasAllowed: Bool {
         let enabled = PlatformSettings.shared.getBoolean(key: "animated_canvas", default: true)
-        if !enabled { return false }
+        if !enabled || DataSaver.isOn { return false }
         if metered {
             return PlatformSettings.shared.getBoolean(key: "canvas_over_cellular", default: false)
         }

@@ -232,6 +232,10 @@ final class FileDownloadTransport: NSObject, URLSessionDownloadDelegate, @unchec
         lock.withLock { backgroundCompletion = completion }
         _ = session
     }
+    func urlSession(_ session: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics) {
+        DataUsageMetrics.record(metrics, task: task, download: true)
+    }
+
     func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
         let completion = lock.withLock { () -> (() -> Void)? in
             defer { backgroundCompletion = nil }

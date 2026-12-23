@@ -74,7 +74,8 @@ extension PlaybackController {
         let below = prefs.wantLossless && !outcome.source.lossless
         let youtubeWon = outcome.source.origin == .youtube
         let leftover = outcome.leftover
-        if !outcome.source.isLiveHLS && (youtubeWon || (outcome.source.origin == .substitute && below)) {
+        // Data Saver: the playing copy is the one to keep; no second download.
+        if !outcome.source.isLiveHLS && !DataSaver.isOn && (youtubeWon || (outcome.source.origin == .substitute && below)) {
             let pending = QualityUpgrade.settledForLess(
                 mediaId: entry.id,
                 target: QualityUpgrade.Target(

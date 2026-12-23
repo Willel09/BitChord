@@ -211,8 +211,7 @@ object SourceResolverBridge {
     }
 
     private fun ceiling(metered: Boolean?): AudioQuality =
-        if (metered == true) AppSettings.audioQualityCellular.value
-        else AppSettings.audioQualityWifi.value
+        AppSettings.effectiveAudioQuality(metered == true)
 
     /**
      * Whether a source of [kind] is worth asking at [quality].

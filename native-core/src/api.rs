@@ -169,6 +169,13 @@ pub fn set_http_proxy(proxy_url: Option<String>) {
     crate::decode::set_http_proxy(proxy_url);
 }
 
+/// Media bytes the decoder has fetched over HTTP since launch (data-usage
+/// panel). Local files and the app's own downloads are not included.
+#[uniffi::export]
+pub fn media_bytes_received() -> u64 {
+    crate::decode::media_bytes_received()
+}
+
 /// lofty-backed metadata read for the local library scanner (spec §4).
 #[uniffi::export]
 pub fn read_track_metadata(path: String) -> Option<TrackMetadata> {

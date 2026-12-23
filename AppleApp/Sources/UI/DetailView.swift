@@ -79,6 +79,7 @@ struct DetailView: View {
     /// `onActiveShelfChange`). The pushed grid keeps its own scroll state, and
     /// popping back restores this page's shelf run underneath it.
     @State private var showAllGrid: ShowAllGrid?
+    @State private var discography: DiscographyRequest?
     @State private var artistSignature: ArtistSignature?
     /// The measured page width (Mac: picks the compact header when narrow).
     @State private var pageWidth: CGFloat = 1000
@@ -204,6 +205,9 @@ struct DetailView: View {
         // underneath it (upstream's `parentShelf` restore).
         .navigationDestination(item: $showAllGrid) { grid in
             LibraryGridView(title: grid.title, items: grid.items)
+        }
+        .navigationDestination(item: $discography) { request in
+            ArtistDiscographyView(artist: request.artist, shelves: request.shelves)
         }
     }
 
@@ -332,6 +336,15 @@ struct DetailView: View {
 
                         if !isArtist {
                             aboutSection(page, isArtist: false)
+                        }
+
+                        if isArtist {
+                            let releases = ArtistDiscographyView.releaseShelves(page.sections)
+                            if !releases.isEmpty {
+                                discographyRow(artist: page.title, shelves: releases)
+                                    .padding(.horizontal, pagePadding)
+                                    .padding(.top, 28)
+                            }
                         }
 
                         ForEach(page.sections) { shelf in
@@ -1221,6 +1234,37 @@ struct DetailView: View {
         page.sections.first {
             $0.title.localizedCaseInsensitiveContains("latest release") && !$0.items.isEmpty
         }
+    }
+
+    /// "Discography ›": every album, single and EP, newest first.
+    private func discographyRow(artist: String, shelves: [FeedShelf]) -> some View {
+        Button {
+            discography = DiscographyRequest(artist: artist, shelves: shelves)
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "square.stack.fill")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(DS.Palette.textPrimary)
+                    .frame(width: 44, height: 44)
+                    .background(DS.Palette.highlight, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Discography")
+                        .scaledFont(size: 16, weight: .bold, relativeTo: .headline)
+                        .foregroundStyle(DS.Palette.textPrimary)
+                    Text("Albums, singles and EPs")
+                        .scaledFont(size: 13, relativeTo: .footnote)
+                        .foregroundStyle(DS.Palette.textSubdued)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(DS.Palette.textSubdued)
+            }
+            .frame(minHeight: 52)
+            .contentShape(.rect)
+        }
+        .buttonStyle(DSPressScale())
+        .accessibilityHint("Shows every release by \(artist)")
     }
 
     /// The cards a shelf should draw.

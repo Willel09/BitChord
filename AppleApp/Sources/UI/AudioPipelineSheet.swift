@@ -52,6 +52,8 @@ struct AudioPipelineSheet: View {
                     if let id = controller.current?.id, let note = controller.sourceDecisionNotes[id] {
                         row("Source decision", note)
                     }
+                    row("Data Saver", DataSaver.isOn ? String(localized: "On · Low quality") : DataSaver.mode.title)
+                    row("Data this session", dataThisSession)
                 }
 
                 // Decoder
@@ -500,6 +502,15 @@ struct AudioPipelineSheet: View {
         equalizerEnabled
             || nerd?.activeStages.contains("Normalization") == true
             || (spatial && AudioRouteState.shared.permitsCustomSpatial)
+    }
+
+    /// Streaming audio / everything, since launch (Settings › Data Saver
+    /// has the categories).
+    private var dataThisSession: String {
+        let usage = DataUsage.shared.sessionTotals()
+        let audio = DataSaverSettingsView.bytes(usage[.audio] ?? 0)
+        let all = DataSaverSettingsView.bytes(usage.values.reduce(0, +))
+        return String(localized: "\(audio) audio · \(all) total")
     }
 
     private func row(_ label: String, _ value: String) -> some View {

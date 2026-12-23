@@ -17,6 +17,15 @@ use symphonia::core::io::MediaSource;
 /// the exact bypass the proxy setting exists to prevent.
 static HTTP_PROXY: OnceLock<Mutex<Option<String>>> = OnceLock::new();
 
+/// Media bytes received over HTTP since launch, for the app's data-usage
+/// panel. Relaxed: a running total read now and then, never a sync point.
+static MEDIA_BYTES: AtomicU64 = AtomicU64::new(0);
+
+/// Total media bytes this process has fetched over HTTP.
+pub fn media_bytes_received() -> u64 {
+    MEDIA_BYTES.load(Ordering::Relaxed)
+}
+
 fn proxy_cell() -> &'static Mutex<Option<String>> {
     HTTP_PROXY.get_or_init(|| Mutex::new(None))
 }
@@ -292,6 +301,7 @@ pub(super) fn fetch_loop(
                     break;
                 }
                 got += n as u64;
+                MEDIA_BYTES.fetch_add(n as u64, Ordering::Relaxed);
                 {
                     let mut buf = lock_buf(&state.buffer);
                     buf.data.extend_from_slice(&chunk[..n]);
