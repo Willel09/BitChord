@@ -27,7 +27,10 @@ checks = {
     "played rows are trimmed while previous can rematerialize canonical rows": "queue.removeFirst(removeCount)" in queue and "prependPreviousContextEntry()" in transport,
     "playback owns continuation retries at 2, 5 and 15 seconds": "for (attempt, delay) in [0, 2, 5, 15].enumerated()" in queue,
     "page cancels its request and mirrors the controller snapshot": "loadMoreTask?.cancel()" in detail and "mirrorPlaybackContext()" in detail and "controller.playbackContextRevision" in detail,
-    "page stops requesting more after playback takes ownership": "!controller.ownsPlaybackContextWindow(browseId)" in detail,
+    "page stops requesting more after playback takes ownership": (
+        "guard !mirrorsPlayback, loadMoreTask == nil" in detail
+        and "page?.playlistOwned != true && controller.ownsPlaybackContextWindow(browseId)" in detail
+    ),
     "window state is separate from transition switch functions": "contextWindowEntries" in controller and "func maintainContextWindow()" in queue,
     "cold restore keeps canonical and ordered context plus continuation cursors": all(key in snapshot for key in ["contextEntries", "orderedContextEntries", "contextContinuation", "contextCursor", "contextBaseIndex"]),
     "queue search pill keeps its inset inside a flexible frame": (
@@ -40,11 +43,11 @@ checks = {
     )((root / "AppleApp/Sources/UI/NowPlaying/UpNextPane.swift").read_text()),
     "queue search yields before the fixed title and trailing buttons": (
         lambda src: (
-            ".fixedSize(horizontal: true, vertical: false)" in src
-            and "Spacer(minLength: 0)\n                    .layoutPriority(-1)" in src
-            and "queueSearchPill\n                            .layoutPriority(1)" in src
+            ".fixedSize(horizontal: true, vertical: false) .layoutPriority(2)" in src
+            and "queueTitle Spacer(minLength: 0) .layoutPriority(-1) queueHeaderActions" in src
+            and "queueSearchPill .layoutPriority(1)" in src
         )
-    )((root / "AppleApp/Sources/UI/NowPlaying/UpNextPane.swift").read_text()),
+    )(" ".join((root / "AppleApp/Sources/UI/NowPlaying/UpNextPane.swift").read_text().split())),
 }
 for label, passed in checks.items():
     print(f"{'PASS' if passed else 'FAIL'} {label}")
