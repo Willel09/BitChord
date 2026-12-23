@@ -56,7 +56,7 @@ extension SettingsView {
         rows.row("Cover Art Motion", "motion", "animation", "cover art", "artwork", "swipe", "spring", "backdrop") {
             CoverArtMotionToggle()
         }
-        rows.row("Cover Art Effects", "effects", "lens flare", "flare", "sheen", "ripple", "cover art", "living") {
+        rows.row("Cover Art Effects", "effects", "sheen", "light", "drift", "cover art", "living") {
             CoverArtEffectsPicker()
         }
         rows.row("Legacy Mesh Gradient", "mesh", "gradient", "backdrop", "wash", "background") {
@@ -265,14 +265,14 @@ private struct CoverArtMotionToggle: View {
 }
 
 private struct CoverArtEffectsPicker: View {
-    @AppStorage(CoverFXLevel.key) private var level = CoverFXLevel.lively.rawValue
+    @AppStorage(CoverFXLevel.key) private var level = CoverFXLevel.defaultLevel.rawValue
     @AppStorage(PlayerArtMotion.enabledKey) private var motion = true
 
     var body: some View {
         SettingsLine(
             glyph: .canvas,
             title: "Cover Art Effects",
-            subtitle: "Lens flares, sheens and ripples on still covers"
+            subtitle: "Slow light and drift on still covers"
         ) {
             Picker("Cover Art Effects", selection: $level) {
                 ForEach(CoverFXLevel.allCases) { option in
