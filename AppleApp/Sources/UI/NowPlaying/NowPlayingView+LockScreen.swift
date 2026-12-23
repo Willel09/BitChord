@@ -87,24 +87,46 @@ extension NowPlayingView {
 private struct LockScreenCapsule: View {
     let view: NowPlayingView
     @Environment(PlaybackController.self) private var controller
+    @Environment(AppModel.self) private var appModel
+    @Environment(AuthController.self) private var auth
 
     var body: some View {
         let tint = LockScreenPalette.shared.tint
         VStack(spacing: 8) {
-            VStack(spacing: 1) {
-                Marquee {
-                    Text(controller.current?.title ?? String(localized: "Nothing playing"))
-                        .font(.system(size: 14, weight: .semibold))
+            HStack(spacing: 0) {
+                // Mirrors the plus on the right so the title stays centred.
+                Color.clear.frame(width: 32, height: 32)
+                VStack(spacing: 1) {
+                    Marquee {
+                        Text(controller.current?.title ?? String(localized: "Nothing playing"))
+                            .font(.system(size: 14, weight: .semibold))
+                            .lineLimit(1)
+                    }
+                    .foregroundStyle(.white)
+                    .frame(height: 18)
+                    Text(controller.current?.artist ?? "")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.68))
                         .lineLimit(1)
                 }
-                .foregroundStyle(.white)
-                .frame(height: 18)
-                Text(controller.current?.artist ?? "")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.68))
-                    .lineLimit(1)
+                .frame(maxWidth: .infinity)
+                if auth.signedIn, let vid = controller.current?.videoId {
+                    Button {
+                        appModel.playlistPicker = PlaylistPickerRequest(
+                            videoId: vid, title: controller.current?.title ?? ""
+                        )
+                    } label: {
+                        Image(systemName: "plus")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.92))
+                            .frame(width: 32, height: 32)
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(DSPressScale(scale: 0.9))
+                    .help("Add to Playlist")
+                    .accessibilityLabel("Add to Playlist")
+                }
             }
-            .frame(maxWidth: .infinity)
 
             HStack(spacing: 8) {
                 PlayheadTimestamp(showTotalDuration: nil)
