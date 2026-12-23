@@ -605,25 +605,28 @@ struct MacWindowAccountToolbar: ViewModifier {
 
 // MARK: - Window geometry
 
-/// Reports a view's distance from its window's left edge: when it joins the
-/// window and when the window enters or leaves full screen, the only events
-/// that move a titlebar item next to the traffic lights. Toolbar items are
-/// hosted separately, so SwiftUI's own coordinate spaces cannot compare them.
-struct WindowLeadingReader: NSViewRepresentable {
-    var onChange: (CGFloat) -> Void
+/// Reports window placement when a view joins its window and when that window
+/// enters or leaves full screen. Toolbar items are hosted separately, so
+/// SwiftUI's own coordinate spaces cannot compare their leading edges.
+struct WindowPlacementReader: NSViewRepresentable {
+    var onFullScreenChange: ((Bool) -> Void)? = nil
+    var onLeadingChange: ((CGFloat) -> Void)? = nil
 
     func makeNSView(context: Context) -> ReaderView {
         let view = ReaderView()
-        view.onChange = onChange
+        view.onFullScreenChange = onFullScreenChange
+        view.onLeadingChange = onLeadingChange
         return view
     }
 
     func updateNSView(_ nsView: ReaderView, context: Context) {
-        nsView.onChange = onChange
+        nsView.onFullScreenChange = onFullScreenChange
+        nsView.onLeadingChange = onLeadingChange
     }
 
     final class ReaderView: NSView {
-        var onChange: ((CGFloat) -> Void)?
+        var onFullScreenChange: ((Bool) -> Void)?
+        var onLeadingChange: ((CGFloat) -> Void)?
         private var observers: [NSObjectProtocol] = []
 
         override func viewDidMoveToWindow() {
@@ -644,8 +647,9 @@ struct WindowLeadingReader: NSViewRepresentable {
         /// Read after the titlebar has laid out the new arrangement.
         private func report() {
             DispatchQueue.main.async { [weak self] in
-                guard let self, self.window != nil else { return }
-                self.onChange?(self.convert(self.bounds, to: nil).minX)
+                guard let self, let window = self.window else { return }
+                self.onFullScreenChange?(window.styleMask.contains(.fullScreen))
+                self.onLeadingChange?(self.convert(self.bounds, to: nil).minX)
             }
         }
     }
@@ -774,6 +778,8 @@ struct MacTransportKeys: ViewModifier {
 struct MacInspectorPane: View {
     let kind: MacInspectorKind
     @Environment(PlaybackController.self) private var controller
+    @State private var isFullScreen = false
+    @State private var queueArtworkSide: CGFloat = 144
 
     var body: some View {
         Group {
@@ -781,7 +787,21 @@ struct MacInspectorPane: View {
             case .lyrics:
                 MacLyricsInspector()
             case .queue:
-                UpNextPane()
+                UpNextPane(expandedArtworkSide: isFullScreen ? nil : queueArtworkSide)
+                    .background {
+                        WindowPlacementReader(onFullScreenChange: { isFullScreen = $0 })
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                    .onGeometryChange(for: CGFloat.self) { geometry in
+                        // Leave more room for upcoming rows on shorter windows.
+                        // Discrete sizes also avoid fetching new covers continuously during resize.
+                        switch geometry.size.height {
+                        case ..<560: 144
+                        case ..<700: 192
+                        default: 232
+                        }
+                    } action: { queueArtworkSide = $0 }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
