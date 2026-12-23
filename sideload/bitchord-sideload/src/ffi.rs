@@ -102,15 +102,23 @@ pub fn cancel_refresh() {
 static PROXY: Mutex<Option<wg::LoopbackProxy>> = Mutex::new(None);
 
 /// Starts the loopback WireGuard peer (default bind "127.0.0.1:51820").
-/// Calling it while running is a no-op.
+/// Idempotent, and self-healing: a proxy whose thread died or whose socket
+/// no longer answers a probe (iOS may defunct sockets of a suspended app) is
+/// replaced. Call it on every return to the foreground.
 #[uniffi::export]
 pub fn start_loopback_proxy(bind: String) -> Result<(), SideloadError> {
     let mut g = PROXY.lock().unwrap_or_else(|p| p.into_inner());
-    if g.is_some() {
-        return Ok(());
+    if let Some(p) = g.as_ref() {
+        if p.is_alive(Duration::from_millis(300)) {
+            return Ok(());
+        }
+        tracing::warn!("selfsign: loopback WireGuard peer stopped answering; restarting it");
+    }
+    if let Some(old) = g.take() {
+        old.stop();
     }
     let p = wg::LoopbackProxy::start(&bind)
-        .map_err(|e| SideloadError::Other { message: format!("Could not start the loopback tunnel: {e}") })?;
+        .map_err(|e| SideloadError::Other { message: format!("Could not start the loopback tunnel on {bind}: {e}") })?;
     *g = Some(p);
     Ok(())
 }
@@ -121,6 +129,125 @@ pub fn stop_loopback_proxy() {
     if let Some(p) = p {
         p.stop();
     }
+}
+
+/// What the loopback WireGuard peer has seen (for the tunnel diagnosis).
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct ProxyStatus {
+    /// Started and answering a probe right now.
+    pub running: bool,
+    /// "127.0.0.1:51820" ("" when not running).
+    pub listening: String,
+    /// WireGuard datagrams received (any kind).
+    pub datagrams: u64,
+    /// Sessions established with the WireGuard app.
+    pub handshakes: u64,
+    /// Handshake initiations rejected (other keys).
+    pub handshake_failures: u64,
+    /// Handshakes this peer started after a restart (stale app session).
+    pub initiations_sent: u64,
+    /// Decrypted IP packets from the tunnel.
+    pub tunnel_packets: u64,
+    /// Packets sent back to the iPhone (10.7.0.0 ↔ 10.7.0.1).
+    pub swapped: u64,
+    /// Packets not from 10.7.0.0 to 10.7.0.1 (wrong profile Address).
+    pub dropped: u64,
+    /// Socket rebinds after errors.
+    pub rebinds: u64,
+    pub seconds_since_handshake: Option<u64>,
+    pub seconds_since_datagram: Option<u64>,
+    pub last_error: Option<String>,
+    /// "src -> dst (proto n)" of the last dropped packet.
+    pub last_dropped: Option<String>,
+}
+
+#[uniffi::export]
+pub fn loopback_proxy_status() -> ProxyStatus {
+    let g = PROXY.lock().unwrap_or_else(|p| p.into_inner());
+    let Some(p) = g.as_ref() else {
+        return ProxyStatus {
+            running: false,
+            listening: String::new(),
+            datagrams: 0,
+            handshakes: 0,
+            handshake_failures: 0,
+            initiations_sent: 0,
+            tunnel_packets: 0,
+            swapped: 0,
+            dropped: 0,
+            rebinds: 0,
+            seconds_since_handshake: None,
+            seconds_since_datagram: None,
+            last_error: None,
+            last_dropped: None,
+        };
+    };
+    let s = p.status();
+    ProxyStatus {
+        running: p.is_alive(Duration::from_millis(300)),
+        listening: s.listening,
+        datagrams: s.datagrams,
+        handshakes: s.handshakes,
+        handshake_failures: s.handshake_failures,
+        initiations_sent: s.initiations_sent,
+        tunnel_packets: s.tunnel_packets,
+        swapped: s.swapped,
+        dropped: s.dropped,
+        rebinds: s.rebinds,
+        seconds_since_handshake: s.seconds_since_handshake,
+        seconds_since_datagram: s.seconds_since_datagram,
+        last_error: s.last_error,
+        last_dropped: s.last_dropped,
+    }
+}
+
+/// Where a connection to lockdownd through the tunnel stopped.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum TunnelStage {
+    Ok,
+    PairingFile,
+    Connect,
+    Lockdown,
+    Session,
+    WrongDevice,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct TunnelDiagnosis {
+    pub stage: TunnelStage,
+    /// English detail for logs ("no answer from 10.7.0.1:62078 within 3000 ms").
+    pub detail: String,
+    pub elapsed_ms: u64,
+}
+
+/// `device_reachable` with the reason. Never panics.
+#[uniffi::export]
+pub fn diagnose_tunnel(pairing_plist_path: String, host: String, timeout_ms: u32) -> TunnelDiagnosis {
+    let fail = |stage, detail: String| TunnelDiagnosis { stage, detail, elapsed_ms: 0 };
+    catch_unwind(AssertUnwindSafe(|| {
+        let pairing = crate::device::load_pairing(&pairing_plist_path).map_err(|e| format!("{e}"));
+        let host = match refresh::parse_host(&host) {
+            Ok(h) => h,
+            Err(e) => return fail(TunnelStage::Connect, format!("{e}")),
+        };
+        let Some(rt) = runtime() else { return fail(TunnelStage::Connect, "no runtime".into()) };
+        let t = Duration::from_millis(timeout_ms.clamp(100, 60_000) as u64);
+        let d = rt.block_on(crate::device::diagnose(host, pairing, t));
+        use crate::device::Stage as S;
+        let stage = match d.stage {
+            S::Ok => TunnelStage::Ok,
+            S::PairingFile => TunnelStage::PairingFile,
+            S::Connect => TunnelStage::Connect,
+            S::Lockdown => TunnelStage::Lockdown,
+            S::Session => TunnelStage::Session,
+            S::WrongDevice => TunnelStage::WrongDevice,
+        };
+        if stage != TunnelStage::Ok {
+            tracing::warn!("selfsign: tunnel check {stage:?} after {} ms: {}", d.elapsed_ms, d.detail);
+        }
+        TunnelDiagnosis { stage, detail: d.detail, elapsed_ms: d.elapsed_ms }
+    }))
+    .unwrap_or_else(|_| fail(TunnelStage::Connect, "the tunnel check crashed".into()))
 }
 
 /// Fixed key pair the WireGuard tunnel config must use with this proxy.
@@ -139,15 +266,7 @@ pub fn wireguard_config() -> String {
 /// True when lockdownd at `host` (normally "10.7.0.1") accepts the pairing file.
 #[uniffi::export]
 pub fn device_reachable(pairing_plist_path: String, host: String, timeout_ms: u32) -> bool {
-    // Never panics across the FFI (a bad pairing file / TLS setup is just "no").
-    catch_unwind(AssertUnwindSafe(|| {
-        let Ok(pairing) = crate::device::load_pairing(&pairing_plist_path) else { return false };
-        let Ok(host) = refresh::parse_host(&host) else { return false };
-        let Some(rt) = runtime() else { return false };
-        let t = Duration::from_millis(timeout_ms.clamp(100, 60_000) as u64);
-        rt.block_on(crate::device::reachable(host, pairing, t))
-    }))
-    .unwrap_or(false)
+    diagnose_tunnel(pairing_plist_path, host, timeout_ms).stage == TunnelStage::Ok
 }
 
 struct ListenerAdapter(Box<dyn RefreshListener>);

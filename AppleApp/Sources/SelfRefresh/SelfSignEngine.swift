@@ -23,6 +23,12 @@ protocol SelfSignEngine: Sendable {
     /// Can lockdownd be reached through the tunnel with the pairing file?
     func deviceReachable(pairingPlistPath: String, host: String, timeoutMs: UInt32) -> Bool
 
+    /// The same check, with the stage it stopped at.
+    func diagnoseTunnel(pairingPlistPath: String, host: String, timeoutMs: UInt32) -> LockdownCheck
+
+    /// What the loopback WireGuard peer has seen; `.stopped` when not running.
+    func proxyStatus() -> TunnelProxyStatus
+
     /// Signs in, re-signs the running bundle and installs it over the tunnel.
     /// Returns the new profile's expiry. The OS normally kills this process
     /// when the install replaces it, so a return is not guaranteed.
@@ -63,6 +69,8 @@ struct TunnelKeys: Sendable, Equatable {
 /// Every way a refresh can end badly, in the words the user sees.
 enum SelfSignFailure: Error, Equatable, Sendable {
     case notReachable
+    /// The tunnel check failed at a known stage; `detail` is the core's English detail.
+    case tunnel(TunnelProblem, detail: String)
     case wrongPassword
     case twoFactor
     case appLimit
@@ -75,10 +83,21 @@ enum SelfSignFailure: Error, Equatable, Sendable {
     case backupExclusion(String)
     case other(String)
 
+    /// Either tunnel failure (offer "Try again").
+    var isTunnel: Bool {
+        switch self {
+        case .notReachable, .tunnel: return true
+        default: return false
+        }
+    }
+
     var message: String {
         switch self {
         case .notReachable:
             return String(localized: "BitChord can’t reach this iPhone through the tunnel. Switch on WireGuard (or LocalDevVPN), then try again.")
+        case .tunnel(let problem, let detail):
+            let lead = String(localized: "BitChord can’t reach this iPhone through the tunnel (\(problem.stage)).")
+            return "\(lead) \(problem.title)" + (detail.isEmpty ? "" : "\n\n\(detail)")
         case .wrongPassword:
             return String(localized: "Apple didn’t accept the password. Re-enter your Apple ID password to keep BitChord signed.")
         case .twoFactor:
@@ -125,6 +144,10 @@ struct UnavailableSelfSignEngine: SelfSignEngine {
     func startLoopbackProxy(bind: String) throws {}
     func stopLoopbackProxy() {}
     func deviceReachable(pairingPlistPath: String, host: String, timeoutMs: UInt32) -> Bool { false }
+    func diagnoseTunnel(pairingPlistPath: String, host: String, timeoutMs: UInt32) -> LockdownCheck {
+        LockdownCheck(stage: .connect, detail: "no signing core in this build", elapsedMs: 0)
+    }
+    func proxyStatus() -> TunnelProxyStatus { .stopped }
     func refreshSelf(
         _ request: SelfRefreshRequest,
         progress: @escaping @Sendable (Double, String) -> Void,

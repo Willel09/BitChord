@@ -91,6 +91,13 @@ fn cancel_refresh()                           // stop refresh_self at the next s
 fn wireguard_keys() -> WireguardKeys          // fixed pair this proxy expects (base64)
 fn wireguard_config() -> String               // complete .conf text using those keys
 fn device_reachable(pairing_plist_path: String, host: String /* "10.7.0.1" */, timeout_ms: u32) -> bool
+fn diagnose_tunnel(pairing_plist_path, host, timeout_ms: u32) -> TunnelDiagnosis   // device_reachable with the stage
+fn loopback_proxy_status() -> ProxyStatus                                          // what the WireGuard peer saw
+record TunnelDiagnosis { stage: TunnelStage, detail: String /* English */, elapsed_ms: u64 }
+enum TunnelStage { Ok, PairingFile, Connect, Lockdown, Session, WrongDevice }
+record ProxyStatus { running, listening, datagrams, handshakes, handshake_failures, initiations_sent,
+                     tunnel_packets, swapped, dropped, rebinds, seconds_since_handshake: Option<u64>,
+                     seconds_since_datagram: Option<u64>, last_error: Option<String>, last_dropped: Option<String> }
 fn refresh_self(req: RefreshRequest, listener: Box<dyn RefreshListener>) -> Result<RefreshResult, SideloadError>
 record RefreshRequest { app_bundle_path, documents_dir /* app Documents; reads SelfSign/… */, apple_id, password, host, anisette_url: Option<String>,
                         ipa_path: Option<String> = None, ipa_sha256: Option<String> = None /* self-update */ }
@@ -217,3 +224,25 @@ end-to-end with the user.
   `https://github.com/Willel09/BitChord/releases/download/<tag>/…` and follows
   redirects only to `objects.githubusercontent.com` /
   `release-assets.githubusercontent.com` (https, no credentials, port 443).
+
+## Tunnel lifecycle and diagnosis (WireGuard mode)
+- The WireGuard peer lives in BitChord's process, so it only works while
+  BitChord runs (foreground, or a background task). iOS may defunct its UDP
+  socket while the app is suspended: the peer rebinds on socket errors, and
+  `start_loopback_proxy` is idempotent and self-healing (it probes the
+  socket with a `BITCHORD-PROBE` datagram and restarts a dead peer). The app
+  calls it at launch, on every foreground and before every tunnel check.
+- After BitChord (and so the peer) restarted, the WireGuard app still holds
+  the old session and would wait 15 s+ before re-handshaking; the peer now
+  answers a data packet for an unknown session by starting the handshake
+  itself (rate-limited to 1/s).
+- `diagnose_tunnel` stages: PairingFile → Connect (TCP to host:62078;
+  timeout vs refused) → Lockdown (plain GetValue) → WrongDevice (UDID) →
+  Session (StartSession + pinned TLS). The app combines it with the
+  `loopback_proxy_status` counters taken before/after the check into:
+  proxy not running / no WireGuard traffic / handshake rejected (keys) /
+  wrong tunnel address / lockdownd timeout / connection refused / lockdown
+  query failed / pairing/TLS rejected / wrong iPhone. Each failure is
+  logged as a `selfsign:` line (unified log subsystem app.bitchord category
+  selfsign, DebugLog, and the exportable diagnostic log) and shown in
+  Settings › Self-signing › Tunnel.

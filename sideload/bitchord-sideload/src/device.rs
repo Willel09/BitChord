@@ -148,8 +148,91 @@ pub fn load_pairing(path: impl AsRef<Path>) -> Result<PairingFile, Report> {
 
 /// True when lockdownd at `host` answers and accepts the pairing file.
 pub async fn reachable(host: IpAddr, pairing: PairingFile, timeout: Duration) -> bool {
-    let p = tcp_provider(host, pairing);
-    matches!(tokio::time::timeout(timeout, session(&p)).await, Ok(Ok(_)))
+    diagnose(host, Ok(pairing), timeout).await.stage == Stage::Ok
+}
+
+/// How far a connection to lockdownd through the tunnel got.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stage {
+    Ok,
+    /// pairing.plist missing or unreadable.
+    PairingFile,
+    /// No TCP connection to host:62078 (timeout: packets go nowhere;
+    /// refused: lockdownd isn't listening on the network).
+    Connect,
+    /// TCP connected, but lockdownd didn't answer a plain query.
+    Lockdown,
+    /// lockdownd refused the pairing record or the TLS session failed.
+    Session,
+    /// A different iPhone than the pairing file's answered.
+    WrongDevice,
+}
+
+#[derive(Debug, Clone)]
+pub struct Diagnosis {
+    pub stage: Stage,
+    pub detail: String,
+    pub elapsed_ms: u64,
+}
+
+pub const LOCKDOWN_PORT: u16 = 62078;
+
+/// Walks connect → lockdown query → TLS session → UDID, stopping at the
+/// first stage that fails, all within `timeout`.
+pub async fn diagnose(host: IpAddr, pairing: Result<PairingFile, String>, timeout: Duration) -> Diagnosis {
+    diagnose_at(host, LOCKDOWN_PORT, pairing, timeout).await
+}
+
+pub async fn diagnose_at(host: IpAddr, port: u16, pairing: Result<PairingFile, String>, timeout: Duration) -> Diagnosis {
+    let started = std::time::Instant::now();
+    let deadline = tokio::time::Instant::now() + timeout;
+    let done = |stage: Stage, detail: String| Diagnosis { stage, detail, elapsed_ms: started.elapsed().as_millis() as u64 };
+    let pairing = match pairing {
+        Ok(p) => p,
+        Err(e) => return done(Stage::PairingFile, e),
+    };
+    let left = || deadline.saturating_duration_since(tokio::time::Instant::now());
+
+    let stream = match tokio::time::timeout(left(), tokio::net::TcpStream::connect((host, port))).await {
+        Err(_) => {
+            return done(Stage::Connect, format!("no answer from {host}:{port} within {} ms", timeout.as_millis()));
+        }
+        Ok(Err(e)) => {
+            let hint = match e.kind() {
+                std::io::ErrorKind::ConnectionRefused => " (lockdownd isn't accepting network connections; run BitChord iPhone Setup on the Mac again)",
+                std::io::ErrorKind::PermissionDenied => " (blocked: check Settings › Privacy & Security › Local Network › BitChord)",
+                _ => "",
+            };
+            return done(Stage::Connect, format!("{host}:{port}: {e}{hint}"));
+        }
+        Ok(Ok(s)) => s,
+    };
+    let _ = stream.set_nodelay(true);
+    let mut l = LockdownClient::new(idevice::Idevice::new(Box::new(stream), LABEL));
+    let public_udid = match tokio::time::timeout(left(), l.get_value(Some("UniqueDeviceID"), None)).await {
+        Err(_) => return done(Stage::Lockdown, "lockdownd didn't answer a query in time".into()),
+        Ok(Err(e)) => return done(Stage::Lockdown, format!("lockdownd query failed: {e}")),
+        Ok(Ok(v)) => v.as_string().unwrap_or_default().to_string(),
+    };
+    if let Some(expected) = pairing.udid.as_deref().filter(|u| !u.is_empty())
+        && !public_udid.is_empty()
+        && !public_udid.eq_ignore_ascii_case(expected)
+    {
+        return done(Stage::WrongDevice, format!("{public_udid} answered, the pairing file is for {expected}"));
+    }
+    match tokio::time::timeout(left(), l.start_session(&pairing)).await {
+        Err(_) => return done(Stage::Session, "the TLS session didn't complete in time".into()),
+        Ok(Err(e)) => {
+            let hint = match &e {
+                idevice::IdeviceError::InvalidHostID => " (the iPhone no longer trusts this pairing: Trust settings were reset or the Mac re-paired; run BitChord iPhone Setup again)",
+                _ if e.to_string().to_lowercase().contains("certificate") => " (the iPhone's TLS certificate doesn't match the pairing file)",
+                _ => "",
+            };
+            return done(Stage::Session, format!("lockdownd refused the pairing/TLS session: {e}{hint}"));
+        }
+        Ok(Ok(_)) => {}
+    }
+    done(Stage::Ok, format!("lockdownd at {host} accepted the pairing file ({public_udid})"))
 }
 
 /// Serializes a pairing file and stamps the device UDID into it (the phone
@@ -159,4 +242,114 @@ pub fn pairing_bytes(mut p: PairingFile, udid: &str) -> Result<Vec<u8>, Report> 
         p.udid = Some(udid.to_string());
     }
     p.serialize().map_err(|e| report!("Could not save the pairing file: {e}").into_dynamic())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    fn pairing() -> PairingFile {
+        let cert = rcgen::generate_simple_self_signed(vec!["Device".into()]).unwrap();
+        let der = cert.cert.der().clone();
+        PairingFile {
+            device_certificate: der.clone(),
+            host_private_key: cert.signing_key.serialize_pem().into_bytes(),
+            host_certificate: der.clone(),
+            root_private_key: cert.signing_key.serialize_pem().into_bytes(),
+            root_certificate: der,
+            system_buid: "BUID".into(),
+            host_id: "HOST".into(),
+            escrow_bag: None,
+            wifi_mac_address: "00:00:00:00:00:00".into(),
+            udid: Some("00008110-TEST".into()),
+        }
+    }
+
+    async fn read_plist(s: &mut tokio::net::TcpStream) -> Option<plist::Dictionary> {
+        let mut len = [0u8; 4];
+        s.read_exact(&mut len).await.ok()?;
+        let mut b = vec![0u8; u32::from_be_bytes(len) as usize];
+        s.read_exact(&mut b).await.ok()?;
+        plist::from_bytes(&b).ok()
+    }
+
+    async fn write_plist(s: &mut tokio::net::TcpStream, d: plist::Dictionary) {
+        let mut b = Vec::new();
+        plist::to_writer_xml(&mut b, &d).unwrap();
+        s.write_all(&(b.len() as u32).to_be_bytes()).await.unwrap();
+        s.write_all(&b).await.unwrap();
+    }
+
+    /// A fake lockdownd: answers GetValue with `udid`, StartSession with `session_error`.
+    async fn fake_lockdownd(udid: &'static str, session_error: &'static str) -> u16 {
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = l.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            let (mut s, _) = l.accept().await.unwrap();
+            while let Some(req) = read_plist(&mut s).await {
+                let mut d = plist::Dictionary::new();
+                match req.get("Request").and_then(|v| v.as_string()) {
+                    Some("GetValue") => {
+                        let key = req.get("Key").and_then(|v| v.as_string()).unwrap_or("");
+                        d.insert("Request".into(), "GetValue".into());
+                        d.insert("Value".into(), if key == "ProductVersion" { "27.2.1" } else { udid }.into());
+                    }
+                    Some("StartSession") => {
+                        assert_eq!(req.get("HostID").and_then(|v| v.as_string()), Some("HOST"));
+                        d.insert("Request".into(), "StartSession".into());
+                        d.insert("Error".into(), session_error.into());
+                    }
+                    _ => break,
+                }
+                write_plist(&mut s, d).await;
+            }
+        });
+        port
+    }
+
+    const LO: IpAddr = IpAddr::V4(std::net::Ipv4Addr::LOCALHOST);
+    const T: Duration = Duration::from_secs(3);
+
+    #[tokio::test]
+    async fn stages() {
+        let d = diagnose_at(LO, 1, Err("missing".into()), T).await;
+        assert_eq!(d.stage, Stage::PairingFile);
+
+        // Nothing listening: refused.
+        let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let d = diagnose_at(LO, free, Ok(pairing()), T).await;
+        assert_eq!(d.stage, Stage::Connect);
+        assert!(d.detail.contains("refused") || d.detail.contains("Connection refused"), "{}", d.detail);
+
+        // Accepts, then hangs up: lockdown stage.
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = l.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            let (s, _) = l.accept().await.unwrap();
+            drop(s);
+        });
+        let d = diagnose_at(LO, port, Ok(pairing()), T).await;
+        assert_eq!(d.stage, Stage::Lockdown, "{}", d.detail);
+
+        // Accepts, never answers: lockdown timeout within the budget.
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = l.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            let (_s, _) = l.accept().await.unwrap();
+            tokio::time::sleep(Duration::from_secs(10)).await;
+        });
+        let d = diagnose_at(LO, port, Ok(pairing()), Duration::from_millis(500)).await;
+        assert_eq!(d.stage, Stage::Lockdown);
+        assert!(d.elapsed_ms < 1500);
+
+        let port = fake_lockdownd("00008110-OTHER", "InvalidHostID").await;
+        let d = diagnose_at(LO, port, Ok(pairing()), T).await;
+        assert_eq!(d.stage, Stage::WrongDevice, "{}", d.detail);
+
+        let port = fake_lockdownd("00008110-TEST", "InvalidHostID").await;
+        let d = diagnose_at(LO, port, Ok(pairing()), T).await;
+        assert_eq!(d.stage, Stage::Session, "{}", d.detail);
+        assert!(d.detail.contains("no longer trusts"), "{}", d.detail);
+    }
 }
