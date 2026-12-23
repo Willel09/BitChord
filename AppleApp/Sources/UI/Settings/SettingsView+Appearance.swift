@@ -56,6 +56,9 @@ extension SettingsView {
         rows.row("Cover Art Motion", "motion", "animation", "cover art", "artwork", "swipe", "spring", "backdrop") {
             CoverArtMotionToggle()
         }
+        rows.row("Cover Art Effects", "effects", "lens flare", "flare", "sheen", "ripple", "cover art", "living") {
+            CoverArtEffectsPicker()
+        }
         rows.row("Legacy Mesh Gradient", "mesh", "gradient", "backdrop", "wash", "background") {
             SettingsToggleLine(
                 glyph: .mesh,
@@ -258,5 +261,29 @@ private struct CoverArtMotionToggle: View {
             subtitle: "Springs, slides and a moving backdrop in the player",
             isOn: $enabled
         )
+    }
+}
+
+private struct CoverArtEffectsPicker: View {
+    @AppStorage(CoverFXLevel.key) private var level = CoverFXLevel.lively.rawValue
+    @AppStorage(PlayerArtMotion.enabledKey) private var motion = true
+
+    var body: some View {
+        SettingsLine(
+            glyph: .canvas,
+            title: "Cover Art Effects",
+            subtitle: "Lens flares, sheens and ripples on still covers"
+        ) {
+            Picker("Cover Art Effects", selection: $level) {
+                ForEach(CoverFXLevel.allCases) { option in
+                    Text(option.title).tag(option.rawValue)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+            .fixedSize()
+        }
+        .disabled(!motion)
+        .opacity(motion ? 1 : 0.5)
     }
 }

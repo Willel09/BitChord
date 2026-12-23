@@ -69,6 +69,9 @@ final class PowerDiagnostics: @unchecked Sendable {
         case rankedCandidates = "rankedCands"
         case sessionWrite = "sessionWrites"
         case backdropFrame = "backdropFrames"
+        /// Living Cover frames drawn, and milliseconds spent animating.
+        case coverFXFrame = "coverFxFrames"
+        case coverFXActiveMs = "coverFxActiveMs"
         case widgetReload = "widgetReloads"
         case downloadSaved = "downloads"
     }

@@ -61,7 +61,12 @@ struct SleeveArt: View {
 
     var body: some View {
         ZStack {
-            ArtworkView(entry: entry, side: side)
+            // Still covers get the Living Cover layer; a cover with a motion
+            // canvas (or a playing video) already moves and is left alone.
+            LivingCover(
+                entry: entry, side: side, isPlaying: isPlaying,
+                still: effectiveCanvasURL == nil && !VideoPlayback.shared.showsVideo
+            )
             // Always present so the handover can fade the previous track's
             // clip out to the still art instead of flashing it away.
             CanvasPlayer(
@@ -149,6 +154,8 @@ struct HeroArtwork: View {
     var readabilityScrim = false
 
     private let fadeFraction: CGFloat = 0.42
+    @AppStorage(CoverFXLevel.key) private var coverFXLevel = CoverFXLevel.lively.rawValue
+    private var coverFXOn: Bool { coverFXLevel != CoverFXLevel.off.rawValue }
 
     private var canvasToken: String? {
         canvasIdentityToken(for: entry)
@@ -157,12 +164,16 @@ struct HeroArtwork: View {
     var body: some View {
         GeometryReader { geo in
             ZStack {
-                ArtworkView(entry: entry, side: max(geo.size.width, geo.size.height))
+                LivingCover(
+                    entry: entry, side: max(geo.size.width, geo.size.height), isPlaying: isPlaying,
+                    still: canvasURL == nil && canvasActive
+                )
                     .frame(width: geo.size.width, height: geo.size.height)
                     .clipped()
                     // Upward drift and a >1 scale only, so the banner's edges
-                    // never come into view; off under a canvas or video.
-                    .ambientArtBreathing(isPlaying && canvasActive && canvasURL == nil)
+                    // never come into view; off under a canvas or video, and
+                    // replaced by the Living Cover's own slow zoom when on.
+                    .ambientArtBreathing(isPlaying && canvasActive && canvasURL == nil && !coverFXOn)
                     .allowsHitTesting(false)
                 CanvasPlayer(
                     url: canvasURL,
