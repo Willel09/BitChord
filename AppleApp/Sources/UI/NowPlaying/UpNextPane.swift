@@ -1010,7 +1010,7 @@ struct UpNextPane: View {
                         .lineLimit(3)
                         .fixedSize(horizontal: false, vertical: true)
                         .help(current.title)
-                    if current.isExplicit {
+                    if current.isExplicit == true {
                         ExplicitMark(color: DS.Palette.textSubdued, size: 13)
                     }
                 }
