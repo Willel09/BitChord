@@ -306,8 +306,6 @@ final class PlaybackController {
         didSet { syncSkipMixEnabled() }
     }
     var shuffleEnabled = false
-    /// The playing track the next repeat-all cycle was already reshuffled for.
-    @ObservationIgnored var cycleShuffleMark: String?
     /// AutoPlay tail removed while repeat-all is on, put back when it ends —
     /// upstream `repeatAllStash`. Taken once per stretch of ALL so OFF→ALL→ONE
     /// does not overwrite a full stash with the empty tail the first step left.

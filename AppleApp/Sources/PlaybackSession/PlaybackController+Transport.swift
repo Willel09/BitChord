@@ -269,8 +269,6 @@ extension PlaybackController {
             // Asked for by name: a stepped-over track still gets its ask.
             target = playingIndex + 1
         } else if repeatMode == .all {
-            reshuffleRepeatAllCycleIfNeeded()
-            cycleShuffleMark = nil
             target = 0
         } else {
             return
@@ -394,7 +392,32 @@ extension PlaybackController {
 
     /// Reorders only list slots. Played tracks, manual additions and the separate
     /// recommendation tail keep their places when playback mode changes.
+    /// Queues longer than this are shuffled off the main actor.
+    static var offMainShuffleThreshold: Int { 1000 }
+
     func applyListOrder() {
+        // A very long queue is shuffled off the main actor on a snapshot, and
+        // applied only if nothing edited the queue or changed mode meanwhile.
+        if shuffleEnabled, !automixSequencingEnabled, queue.count > Self.offMainShuffleThreshold {
+            let snapshot = queue
+            let index = playingIndex
+            let revision = queueEditRevision
+            Task.detached(priority: .userInitiated) { [weak self] in
+                let ordered = PlaybackQueuePolicy.orderList(
+                    snapshot, after: index, automix: false, shuffle: true, scores: []
+                )
+                await MainActor.run {
+                    guard let self, self.queueEditRevision == revision, self.shuffleEnabled,
+                          !self.automixSequencingEnabled, self.playingIndex == index else { return }
+                    self.queue = ordered
+                    self.queueEditRevision &+= 1
+                    self.persistSession()
+                    self.syncEngineQueueNext()
+                    self.scheduleSequencing()
+                }
+            }
+            return
+        }
         queue = PlaybackQueuePolicy.orderList(
             queue, after: playingIndex, automix: automixSequencingEnabled,
             shuffle: shuffleEnabled, scores: tasteScores(queue)

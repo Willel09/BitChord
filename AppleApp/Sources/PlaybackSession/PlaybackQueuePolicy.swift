@@ -125,7 +125,10 @@ enum PlaybackQueuePolicy {
         let played = queue.indices.contains(index) ? Array(queue[...index]) : []
         let recent = Set(played.map(\.id))
         let rows = positions.map { ShuffleRow(queue[$0], recent: recent.contains(queue[$0].id)) }
-        let before = played.suffix(4).map { ShuffleRow($0) }
+        // Whatever is fixed directly ahead of the first shuffled slot: the playing
+        // track and any Play Next / manual rows queued after it.
+        let ahead = positions.first.map { Array(queue[..<$0]) } ?? played
+        let before = ahead.suffix(4).map { ShuffleRow($0) }
         return shuffled(positions, rows: rows, before: before)
     }
 
