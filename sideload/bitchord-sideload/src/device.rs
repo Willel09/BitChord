@@ -105,13 +105,21 @@ pub async fn write_documents(
     bundle_id: &str,
     files: &[(String, Vec<u8>)],
 ) -> Result<(), Report> {
+    // VendContainer works for any developer-signed (get-task-allow) app and
+    // keeps the secrets out of the Files app; VendDocuments only works for
+    // apps with UIFileSharingEnabled, so it is just the fallback.
     let ha = HouseArrestClient::connect(provider)
         .await
         .context("Could not open BitChord's Documents folder on the iPhone")?;
-    let mut afc = ha
-        .vend_documents(bundle_id)
-        .await
-        .context("Could not open BitChord's Documents folder on the iPhone")?;
+    let mut afc = match ha.vend_container(bundle_id).await {
+        Ok(afc) => afc,
+        Err(_) => HouseArrestClient::connect(provider)
+            .await
+            .context("Could not open BitChord's Documents folder on the iPhone")?
+            .vend_documents(bundle_id)
+            .await
+            .context("Could not open BitChord's Documents folder on the iPhone")?,
+    };
     for (rel, bytes) in files {
         let path = format!("/Documents/{}", rel.trim_start_matches('/'));
         if let Some(parent) = Path::new(&path).parent() {
