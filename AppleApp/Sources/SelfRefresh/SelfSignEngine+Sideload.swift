@@ -58,9 +58,7 @@ struct SideloadSelfSignEngine: SelfSignEngine {
     }
 
     func cancelRefresh() {
-        // TODO cancelRefresh: the core is adding `cancel_refresh()`; not in the
-        // generated bindings yet. Replace with `Sideload_cancelRefresh()` once
-        // AppleApp/Generated/Sideload.swift exports `cancelRefresh()`.
+        Sideload_cancelRefresh()
     }
 
     /// `SideloadError` → the app's failure. Matched on the case name rather
@@ -118,5 +116,6 @@ private func Sideload_refreshSelf(req: RefreshRequest, listener: RefreshListener
     try refreshSelf(req: req, listener: listener)
 }
 private func Sideload_wireguardKeys() -> WireguardKeys { wireguardKeys() }
+private func Sideload_cancelRefresh() { cancelRefresh() }
 #endif
 #endif
