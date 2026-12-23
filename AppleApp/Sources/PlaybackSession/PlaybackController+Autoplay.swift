@@ -14,7 +14,8 @@ import AppKit
 extension PlaybackController {
     /// Fill ahead in small batches without delaying playback or changing the saved playlist.
     func fillSmartShuffle() {
-        guard smartShuffleEnabled, smartShuffleTask == nil, NetworkQuality.shared.connected,
+        guard !DJSet.ownsContext(playbackContextID), !OfflinePlaybackPolicy.isEnabled,
+              smartShuffleEnabled, smartShuffleTask == nil, NetworkQuality.shared.connected,
               queue.indices.contains(playingIndex) else { return }
         let ahead = queue.dropFirst(playingIndex)
         guard ahead.filter({ $0.smartSuggestion == true }).count < 3 else { return }

@@ -460,7 +460,6 @@ extension PlaybackController {
     }
 
     func toggleShuffle() {
-        guard !DJSet.ownsContext(playbackContextID) else { return }
         LoadingMonitor.shared.noteAction(#function)
         setShuffle(enabled: !shuffleEnabled)
     }

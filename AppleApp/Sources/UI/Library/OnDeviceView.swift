@@ -627,12 +627,9 @@ struct LocalArtistDetailView: View {
                     .clipShape(Capsule())
 
                     Button {
-                        controller.play(
-                            group.tracks.map(QueueEntry.from), context: group.name, contextID: contextID,
-                            shuffleRequested: true, shuffleStart: true
-                        )
+                        controller.toggleShuffle()
                     } label: {
-                        Label("Shuffle", systemImage: "shuffle")
+                        Label(controller.shuffleLabel, systemImage: controller.shuffleSymbol)
                             .font(.subheadline.weight(.semibold))
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 8)

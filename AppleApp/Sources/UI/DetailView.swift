@@ -701,7 +701,6 @@ struct DetailView: View {
         isArtist: Bool
     ) -> some View {
         let isPlaying = controller.isPlaybackContextPlaying(browseId)
-        let shuffling = isPlaying && controller.shuffleEnabled
         return HStack(spacing: isWide ? 20 : 8) {
             if isArtist {
                 DSPlayButton(isPlaying: isPlaying, size: 56) {
@@ -714,13 +713,7 @@ struct DetailView: View {
                 }
                 .help(isPlaying ? "Pause" : "Play")
 
-                CircleIconButton(icon: Image(.bchShuffle), label: "Shuffle", active: shuffling) {
-                    controller.play(
-                        page.songs.map { toEntry($0, fallbackArt: fallbackArt(page)) },
-                        context: page.title, contextID: browseId, shuffleRequested: true, shuffleStart: true,
-                        boundedContext: true, continuationToken: handoffContinuation(page)
-                    )
-                }
+                shuffleControl
 
                 // A guest sees Subscribe dimmed rather than missing, so the row
                 // keeps its shape (upstream's disabled star).

@@ -376,12 +376,9 @@ struct LocalGroupPage: View {
                     .clipShape(Capsule())
 
                     Button {
-                        controller.play(
-                            tracks.map(QueueEntry.from), context: title, contextID: contextID,
-                            shuffleRequested: true, shuffleStart: true
-                        )
+                        controller.toggleShuffle()
                     } label: {
-                        Label("Shuffle", systemImage: "shuffle")
+                        Label(controller.shuffleLabel, systemImage: controller.shuffleSymbol)
                             .font(.subheadline.weight(.semibold))
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 8)
