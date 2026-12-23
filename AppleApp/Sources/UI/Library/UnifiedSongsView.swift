@@ -97,8 +97,23 @@ struct UnifiedSongsView: View {
                                         .background(Capsule().fill(DS.Palette.highlight))
                                         .contentShape(Capsule())
                                 }
-                                .contextMenu { SmartShuffleToggle(controller: controller) }
                                 .buttonStyle(DSPressScale())
+
+                                // Its own button, as on album and playlist pages.
+                                Button {
+                                    controller.toggleSmartShuffle()
+                                } label: {
+                                    Image(systemName: "sparkles")
+                                        .scaledFont(size: 15, weight: .semibold)
+                                        .foregroundStyle(controller.smartShuffleEnabled ? DS.Palette.accent : DS.Palette.textPrimary)
+                                        .frame(width: 44, height: 44)
+                                        .background(Circle().fill(DS.Palette.highlight))
+                                        .contentShape(Circle())
+                                }
+                                .buttonStyle(DSPressScale())
+                                .accessibilityLabel(controller.smartShuffleLabel)
+                                .accessibilityAddTraits(controller.smartShuffleEnabled ? .isSelected : [])
+                                .help(controller.smartShuffleLabel)
                             }
                             .padding(.horizontal, inset)
                         }

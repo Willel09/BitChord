@@ -21,6 +21,9 @@ import UIKit
 struct BackupSettingsView: View {
     @State private var deviceName = BackupSettingsStore.shared.deviceName
     @State private var exportPresented = false
+    /// Built when Create Snapshot is tapped: as an inline argument it was
+    /// rebuilt (all listening history serialized) on every redraw.
+    @State private var exportDocument = BackupDocument(text: "{}")
     @State private var pickingFolder = false
     @State private var pickingFile = false
     @State private var snapshots: [BackupSnapshotInfo] = []
@@ -39,6 +42,8 @@ struct BackupSettingsView: View {
             Section {
                 TextField("Device name", text: $deviceName)
                     .onSubmit { saveDeviceName() }
+                    // Leaving the page without Return still keeps the name.
+                    .onDisappear { saveDeviceName() }
                     .accessibilityLabel("Device name")
                     .accessibilityHint("The name stamped on snapshots this device creates.")
                 LabeledContent("Device ID") {
@@ -55,7 +60,11 @@ struct BackupSettingsView: View {
             }
 
             Section {
-                Button("Create Snapshot…") { exportPresented = true }
+                Button("Create Snapshot…") {
+                    saveDeviceName()
+                    exportDocument = BackupDocument(text: BackupStore.makeSnapshotText())
+                    exportPresented = true
+                }
                     .accessibilityLabel("Create Snapshot")
                     .accessibilityHint("Opens the save panel to write a backup file.")
                 if let lastExport {
@@ -150,7 +159,7 @@ struct BackupSettingsView: View {
         .navigationTitle("Backup & Restore")
         .fileExporter(
             isPresented: $exportPresented,
-            document: BackupDocument(text: BackupStore.makeSnapshotText()),
+            document: exportDocument,
             contentType: .json,
             defaultFilename: BackupStore.suggestedFilename()
         ) { result in
