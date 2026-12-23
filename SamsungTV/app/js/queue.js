@@ -138,10 +138,12 @@
 
   Queue.prototype.move = function (from, to) {
     if (from < 0 || from >= this.items.length || to < 0 || to >= this.items.length || from === to) { return false; }
-    var cur = this.current();
     var item = this.items.splice(from, 1)[0];
     this.items.splice(to, 0, item);
-    this.index = this.items.indexOf(cur);
+    // By position, not indexOf: the same track can be queued twice.
+    if (from === this.index) { this.index = to; }
+    else if (from < this.index && to >= this.index) { this.index -= 1; }
+    else if (from > this.index && to <= this.index) { this.index += 1; }
     return true;
   };
 

@@ -341,6 +341,27 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(conn.getresponse().status, 400)
         conn.close()
 
+    def test_negative_length_and_non_json_bodies_are_refused(self):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        conn.request("POST", "/api/pair", body=b"", headers={"Content-Length": "-1"})
+        self.assertEqual(conn.getresponse().status, 400)
+        conn.close()
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        # What a web page can send cross-site without a preflight.
+        conn.request("POST", "/api/pair", body=b'{"pin":"123456"}', headers={"Content-Type": "text/plain"})
+        self.assertEqual(conn.getresponse().status, 400)
+        conn.close()
+
+    def test_web_page_origins_and_rebound_hosts_are_refused(self):
+        for headers in ({"Origin": "http://evil.example"}, {"Origin": "https://192.168.1.9"},
+                        {"Host": "rebind.evil.example:8765"}):
+            status = self.call("GET", "/api/info", raw=True, headers=headers)[0]
+            self.assertEqual(status, 403, headers)
+        for headers in ({"Origin": "null"}, {"Origin": "file://"}, {"Host": "192.168.1.20:8765"},
+                        {"Host": "studio.local:8765"}, {"Origin": "http://localhost:8000"}):
+            status = self.call("GET", "/api/info", raw=True, headers=headers)[0]
+            self.assertEqual(status, 200, headers)
+
     def test_cors_preflight(self):
         status, _, hdrs = self.call("OPTIONS", "/api/library", raw=True)
         self.assertEqual(status, 204)

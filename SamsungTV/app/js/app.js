@@ -361,9 +361,12 @@
       var target = key ? main.querySelector('[data-key="' + key + '"]') : null;
       if (opts.focusRail) { target = null; }
       if (!target && !opts.focusRail) { target = main.querySelector('.focusable'); }
-      if (target && !opts.focusRail) { focus.focus(target, { noScroll: !!view.scroll }); }
+      // A page that finishes late must not pull focus from an open player
+      // or menu: OK would then press a hidden button behind it.
+      var covered = app.layer && app.layer !== 'shell';
+      if (target && !opts.focusRail && !covered) { focus.focus(target, { noScroll: !!view.scroll }); }
       if (view.scroll) { main.scrollTop = view.scroll; }
-      if (!target) { focus.ensure(); }
+      if (!target && !covered) { focus.ensure(); }
     }, function (err) {
       if (token !== app.navToken) { return; }
       if (err && err.status === 401) { return; }
@@ -439,6 +442,8 @@
       status.textContent = 'Pairing with ' + info.host + '…';
       return probe.pair($('setup-pin').value, deviceName());
     }).then(function () {
+      // Another companion: the old queue's track ids mean nothing there.
+      if (settings.get('host') && settings.get('host') !== base) { player.clear(); }
       settings.set('host', base);
       settings.set('token', probe.token);
       api.base = base;
@@ -569,8 +574,11 @@
   function queueEdit(action, index) {
     if (action === 'remove') {
       var removingCurrent = index === queue.index;
+      // Removing the playing last song stops on the one before it instead of
+      // replaying that one.
+      var wasLast = index === queue.items.length - 1;
       queue.remove(index);
-      if (removingCurrent) { if (queue.current()) { player._load(player.state === 'playing'); } else { player.clear(); } }
+      if (removingCurrent) { if (queue.current()) { player._load(!wasLast && player.state === 'playing'); } else { player.clear(); } }
     } else if (action === 'up') {
       queue.move(index, index - 1);
     } else if (action === 'down') {
@@ -660,8 +668,25 @@
     for (var i = 0; i < rows.length; i++) { rows[i].classList.toggle('playing', rows[i].getAttribute('data-track') === id); }
   }
 
+  // Keep the TV's screen saver away while music plays (it would dim the
+  // Now Playing screen); give it back when paused.
+  var screenSaverOff = null;
+  function syncScreenSaver() {
+    var off = player.state === 'playing';
+    if (off === screenSaverOff) { return; }
+    screenSaverOff = off;
+    try {
+      var common = root.webapis && root.webapis.appcommon;
+      if (common && common.setScreenSaver) {
+        common.setScreenSaver(off ? common.AppCommonScreenSaverState.SCREEN_SAVER_OFF
+                                  : common.AppCommonScreenSaverState.SCREEN_SAVER_ON);
+      }
+    } catch (e) { /* not on a TV */ }
+  }
+
   player.on(function (kind) {
     if (kind === 'time') { renderTime(); return; }
+    if (kind === 'state') { syncScreenSaver(); }
     renderPlayer();
     if (kind === 'state' && player.state === 'error' && player.error) { toast(player.error); }
     if (kind === 'queue' && app.view && app.view.name === 'queue' && app.layer === 'shell') { refreshQueueViews(); }
@@ -838,6 +863,11 @@
     doc.addEventListener('keydown', onKey, true);
     doc.addEventListener('click', onClick);
     doc.addEventListener('mouseover', onPointer);
+    // Samsung's app rules: media pauses when the app is hidden (another app,
+    // the Home screen). It stays paused on return; Play resumes.
+    doc.addEventListener('visibilitychange', function () {
+      if (doc.hidden && player.state === 'playing') { player.pause(); }
+    });
     api.onUnauthorized = function () {
       settings.set('token', null);
       api.token = null;

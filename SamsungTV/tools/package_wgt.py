@@ -69,6 +69,9 @@ def check():
         with open(os.path.join(APP, content.get("src")), encoding="utf-8") as fh:
             html = fh.read()
         for ref in re.findall(r'(?:src|href)="([^"#:]+)"', html):
+            # $WEBAPIS/... is provided by the TV's runtime, not the package.
+            if ref.startswith("$WEBAPIS/"):
+                continue
             if not os.path.isfile(os.path.join(APP, ref)):
                 problems.append("index.html references missing " + ref)
     return problems

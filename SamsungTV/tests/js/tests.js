@@ -130,6 +130,18 @@ test('queue: play next, append, remove, move', function () {
   ok(!q.remove(99));
 });
 
+test('queue: moving keeps the playing row when a song is queued twice', function () {
+  var q = new BC.Queue();
+  var same = track('s');
+  q.setTracks([track('a'), same, track('b'), same], 3);
+  q.move(0, 2);
+  eq(q.index, 3, 'a row moved past others leaves the current one in place');
+  q.move(3, 0);
+  eq(q.index, 0, 'the current row follows its own move');
+  q.move(2, 0);
+  eq(q.index, 1, 'a row moved in front shifts the current one down');
+});
+
 test('queue: append to an empty queue selects the first track', function () {
   var q = new BC.Queue();
   eq(q.current(), null);
@@ -380,6 +392,19 @@ test('player: a newer selection wins over a slow earlier load', function () {
   return Promise.all([p1, p2]).then(function () {
     ok(h.audio.src.indexOf('/media/stream/t2') > 0);
     eq(h.player.current().id, 't2');
+  });
+});
+
+test('player: Play/Pause while a track loads decides for that track', function () {
+  var list = tracks(2);
+  var h = playerWith(list);
+  var loading = h.player.playList(list, 0);
+  eq(h.player.state, 'loading');
+  h.player.toggle();
+  return loading.then(function () {
+    drainMicrotasks();
+    eq(h.player.state, 'paused', 'paused before the URL arrived stays paused');
+    ok(h.audio.paused);
   });
 });
 

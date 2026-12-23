@@ -16,6 +16,7 @@
     this.state = 'idle'; // idle | loading | playing | paused | error
     this.error = null;
     this.loadToken = 0;
+    this.wantPlay = false;
     this.retried = {};
     this.skipped = 0;
     var self = this;
@@ -80,6 +81,10 @@
       this._set('idle');
       return Promise.resolve(null);
     }
+    // Stop the previous track now: while the new URL is fetched, play/pause
+    // must not resume the old one.
+    this.audio.pause();
+    this.wantPlay = !!autoplay;
     this._set('loading');
     this._emit('track');
     return this.api.source(track.id).then(function (src) {
@@ -90,7 +95,8 @@
       self.source = src;
       self.audio.src = src.url;
       if (self.audio.load) { self.audio.load(); }
-      if (autoplay) { return self._play(); }
+      // Play/Pause pressed during the fetch changes wantPlay.
+      if (self.wantPlay) { return self._play(); }
       self._set('paused');
       return src;
     }).then(null, function (err) {
@@ -133,7 +139,10 @@
       this.retried[track.id] = true;
       var at = this.audio.currentTime || 0;
       var self = this;
-      return this._load(true).then(function () {
+      // Resume only if it was playing: an expired link noticed while paused
+      // must not start the music by itself.
+      var resume = this.state === 'playing' || this.state === 'loading';
+      return this._load(resume).then(function () {
         if (at > 1) { try { self.audio.currentTime = at; } catch (e) { /* not seekable yet */ } }
       });
     }
@@ -158,6 +167,12 @@
 
   Player.prototype.toggle = function () {
     if (this.state === 'playing') { this.pause(); return; }
+    if (this.state === 'loading') {
+      // Decide for the track being fetched instead of the previous one.
+      this.wantPlay = !this.wantPlay;
+      this._emit('state');
+      return;
+    }
     this.resume();
   };
 

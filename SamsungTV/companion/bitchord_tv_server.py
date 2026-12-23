@@ -56,6 +56,9 @@ IMAGE_TYPES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png",
 PIN_LIFETIME = 600
 PIN_MAX_FAILURES = 5
 PIN_COOLDOWN = 30
+# After this many lockouts in one run no new PIN is offered until a restart,
+# so a guesser on the network cannot keep pairing open forever.
+PIN_MAX_LOCKOUTS = 3
 STREAM_URL_LIFETIME = 6 * 3600
 ART_URL_LIFETIME = 7 * 24 * 3600
 MAX_BODY = 4096
@@ -677,6 +680,7 @@ class Auth:
         self.pin_expires = 0
         self.failures = 0
         self.locked_until = 0
+        self.lockouts = 0
 
     def _load_secret(self):
         path = os.path.join(self.state_dir, "secret.key")
@@ -745,6 +749,7 @@ class Auth:
                     if self.failures >= PIN_MAX_FAILURES:
                         self.pin = None
                         self.locked_until = now + PIN_COOLDOWN
+                        self.lockouts += 1
         if ok:
             self.announce("Paired %s (client %s)." % (name, client_id))
             self.new_pin()
@@ -752,8 +757,11 @@ class Auth:
         if expired:
             raise PermissionError("expired")
         if self.pin is None:
-            self.announce("Too many wrong PINs. A new PIN follows in %d seconds." % PIN_COOLDOWN)
-            threading.Timer(PIN_COOLDOWN, self.new_pin).start()
+            if self.lockouts >= PIN_MAX_LOCKOUTS:
+                self.announce("Too many wrong PINs. Pairing is off; restart the companion to pair a TV.")
+            else:
+                self.announce("Too many wrong PINs. A new PIN follows in %d seconds." % PIN_COOLDOWN)
+                threading.Timer(PIN_COOLDOWN, self.new_pin).start()
             raise PermissionError("locked")
         raise PermissionError("wrong")
 
@@ -830,9 +838,51 @@ def parse_range(header, size):
     return start, end
 
 
+def _is_ip_literal(host):
+    try:
+        ipaddress.ip_address(host.strip("[]"))
+        return True
+    except ValueError:
+        return False
+
+
+def host_header_ok(host):
+    """The Host header names this machine by IP, localhost or a .local name.
+
+    Anything else is a DNS name pointing here from outside (DNS rebinding):
+    a web page would get its own origin for requests to this server."""
+    if not host:
+        return True  # HTTP/1.0 clients; browsers always send one
+    name = host.strip()
+    if name.startswith("["):
+        name = name[:name.find("]") + 1]
+    elif name.count(":") == 1:
+        name = name.split(":", 1)[0]
+    name = name.rstrip(".").lower()
+    if _is_ip_literal(name) or name == "localhost" or name.endswith(".local"):
+        return True
+    return name == socket.gethostname().lower()
+
+
+def origin_ok(origin):
+    """The TV app runs from its package (Origin "null" or file://). A web page
+    in some browser on the network sends its http(s) origin: refused, so it
+    can neither guess PINs nor read a token. Loopback origins stay allowed
+    for local development."""
+    if not origin or origin in ("null", "file://"):
+        return True
+    lowered = origin.lower()
+    if not (lowered.startswith("http://") or lowered.startswith("https://")):
+        return True  # app:// and other packaged schemes
+    host = urlsplit(lowered).hostname or ""
+    return host in ("localhost", "127.0.0.1", "::1")
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "BitChordTV/" + VERSION
     protocol_version = "HTTP/1.1"
+    # A stalled or slow client must not hold a thread forever.
+    timeout = 30
 
     # -- plumbing ---------------------------------------------------------
     def log_message(self, fmt, *args):
@@ -862,7 +912,9 @@ class Handler(BaseHTTPRequestHandler):
         self._json(status, {"error": code, "message": message})
 
     def _guard(self):
-        if not allowed_client(self.client_address[0]):
+        if not allowed_client(self.client_address[0]) \
+                or not host_header_ok(self.headers.get("Host", "")) \
+                or not origin_ok(self.headers.get("Origin", "")):
             self.send_response(403)
             self.send_header("Content-Length", "0")
             self.send_header("Connection", "close")
@@ -878,8 +930,13 @@ class Handler(BaseHTTPRequestHandler):
 
     def _body(self):
         length = int(self.headers.get("Content-Length") or 0)
-        if length > MAX_BODY:
-            raise ValueError("too large")
+        if length < 0 or length > MAX_BODY:
+            raise ValueError("bad length")
+        # A body must be declared JSON: a browser cannot send that cross-site
+        # without a preflight, which origin_ok refuses.
+        ctype = (self.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
+        if length and ctype != "application/json":
+            raise ValueError("JSON expected")
         raw = self.rfile.read(length) if length else b"{}"
         data = json.loads(raw.decode("utf-8") or "{}")
         if not isinstance(data, dict):
@@ -938,7 +995,7 @@ class Handler(BaseHTTPRequestHandler):
             except PermissionError as exc:
                 messages = {
                     "wrong": "That PIN is not right. Check the companion window.",
-                    "expired": "The PIN expired. Restart pairing on the companion with --pair.",
+                    "expired": "The PIN expired. Restart the companion for a new PIN.",
                     "locked": "Too many wrong PINs. Wait for the new PIN.",
                 }
                 return self._error(403, "pairing_" + str(exc), messages.get(str(exc), "Pairing failed."))
