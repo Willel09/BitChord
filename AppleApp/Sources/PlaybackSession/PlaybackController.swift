@@ -438,7 +438,16 @@ final class PlaybackController {
     var sleepAfterTrack = false
     var autoplayEnabled = PlatformSettings.shared.getBoolean(key: "autoplay", default: true)
     var automixEnabled = PlatformSettings.shared.getBoolean(key: "smart_fade_enabled", default: true)
-    var automixOnSkipEnabled = PlatformSettings.shared.getBoolean(key: "automix_on_skip", default: false)
+    /// On by default since skip-mix landed (beat-quantized DJ transition from
+    /// the playhead). Reset once for installs that saved the old default.
+    var automixOnSkipEnabled: Bool = {
+        let settings = PlatformSettings.shared
+        if !settings.getBoolean(key: "automix_on_skip_default_v2", default: false) {
+            settings.putBoolean(key: "automix_on_skip", value: true)
+            settings.putBoolean(key: "automix_on_skip_default_v2", value: true)
+        }
+        return settings.getBoolean(key: "automix_on_skip", default: true)
+    }()
     /// Whether the Automix planner may choose a LoopMix transition (beat-matched
     /// instrumental loop mix). On by default, matching the engine's own default,
     /// so existing sessions keep their behaviour until the listener says otherwise.
