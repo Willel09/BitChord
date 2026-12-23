@@ -612,6 +612,10 @@ struct UpNextPane: View {
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
+            .help(controller.smartSuggestionReason(item.entry) ?? "")
+            if !selectionActive, item.entry.smartSuggestion == true {
+                SmartSuggestionActions(entry: item.entry, compact: true)
+            }
             if !selectionActive {
                 Image(systemName: "line.3.horizontal")
                     .font(.body.weight(.medium))
@@ -653,6 +657,7 @@ struct UpNextPane: View {
                     Button("Move Later") { moveRow(to: index + 1) }
                 }
                 Button("Remove") { controller.removeQueueItemWithUndo(at: item.index) }
+                SmartSuggestionMenuItems(entry: item.entry)
             }
         }
         .accessibilityAction(named: Text("Move Earlier")) {

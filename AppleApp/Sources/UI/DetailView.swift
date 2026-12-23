@@ -1335,6 +1335,8 @@ struct DetailView: View {
                         controller.playQueueItem(at: position)
                     }
                 })
+                .help(controller.smartSuggestionReason(entry) ?? "")
+                SmartSuggestionActions(entry: entry)
             }
         }
     }
@@ -1780,6 +1782,9 @@ struct DetailView: View {
         }
         guard generation == PageSession.generation(), pageRequestID == request, !Task.isCancelled else { return }
         loading = false
+        if let page, kind(of: page) == .playlist {
+            OwnedPlaylistContexts.mark(browseId, owned: page.playlistOwned == true)
+        }
         mirrorPlaybackContext()
         if error == nil { await DownloadStore.shared.syncIfOwned(browseId: browseId) }
         fillRadioSuggestionsIfNeeded()

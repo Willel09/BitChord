@@ -480,6 +480,7 @@ extension PlaybackController {
         if !smartShuffleEnabled && !suggestedIDs.isEmpty {
             queue = PlaybackQueuePolicy.withoutSuggestions(queue, after: playingIndex)
             suggestedIDs.removeAll()
+            smartSuggestionSeeds.removeAll()
             queueUndoManager.invalidate()
             removedSuggestions = true
         }

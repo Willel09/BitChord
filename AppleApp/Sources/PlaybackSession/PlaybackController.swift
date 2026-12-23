@@ -314,6 +314,9 @@ final class PlaybackController {
     var smartShuffleEnabled = false
     @ObservationIgnored var smartShuffleTask: Task<Void, Never>?
     @ObservationIgnored var suggestedIDs = Set<String>()
+    /// Smart Shuffle row id → the playlist song its radio was seeded from
+    /// ("Because of …"). Session only.
+    var smartSuggestionSeeds: [String: SmartSuggestionSeed] = [:]
     /// AutoPlay tail removed while repeat-all is on, put back when it ends —
     /// upstream `repeatAllStash`. Taken once per stretch of ALL so OFF→ALL→ONE
     /// does not overwrite a full stash with the empty tail the first step left.

@@ -129,6 +129,7 @@ extension PlaybackController {
         smartShuffleTask?.cancel()
         smartShuffleTask = nil
         suggestedIDs.removeAll()
+        smartSuggestionSeeds.removeAll()
         queueEditRevision &+= 1
         queueUndoManager.invalidate()
         autoplayRefresh.invalidate()

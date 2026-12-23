@@ -22,7 +22,9 @@ extension PlaybackController {
         let last = ahead.lastIndex { $0.smartSuggestion == true }
         let originals = ahead[(last.map { $0 + 1 } ?? playingIndex)...].filter { $0.contextOrder != nil }
         guard originals.count >= 3,
-              let seed = originals.lazy.compactMap({ self.youtubeVideoID(for: $0) }).first else { return }
+              let seedEntry = originals.first(where: { self.youtubeVideoID(for: $0) != nil }),
+              let seed = self.youtubeVideoID(for: seedEntry) else { return }
+        let because = SmartSuggestionSeed(title: seedEntry.title, artist: seedEntry.artist)
         let session = PageSession.generation()
         let generation = contextWindowGeneration
         smartShuffleTask = Task { [weak self] in
@@ -36,7 +38,9 @@ extension PlaybackController {
             let mixed = PlaybackQueuePolicy.interleaved(self.queue, from: self.playingIndex,
                                                        candidates: candidates, excluding: self.playbackContextEntries)
             guard mixed.count > self.queue.count else { return }
-            self.suggestedIDs.formUnion(mixed.filter { $0.smartSuggestion == true }.map(\.id))
+            let added = mixed.filter { $0.smartSuggestion == true && !self.suggestedIDs.contains($0.id) }.map(\.id)
+            for id in added where self.smartSuggestionSeeds[id] == nil { self.smartSuggestionSeeds[id] = because }
+            self.suggestedIDs.formUnion(added)
             self.queue = mixed
             self.queueEditRevision &+= 1
             self.queueUndoManager.invalidate()
