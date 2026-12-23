@@ -460,6 +460,7 @@ extension PlaybackController {
     }
 
     func toggleShuffle() {
+        guard !DJSet.ownsContext(playbackContextID) else { return }
         LoadingMonitor.shared.noteAction(#function)
         shuffleEnabled.toggle()
         applyListOrder()
@@ -468,6 +469,7 @@ extension PlaybackController {
     /// Reorders only list slots. Played tracks, manual additions and the separate
     /// recommendation tail keep their places when playback mode changes.
     func applyListOrder() {
+        guard !DJSet.ownsContext(playbackContextID) else { return }
         pendingPlayOrder?.cancel()
         let snapshot = queue
         let index = playingIndex

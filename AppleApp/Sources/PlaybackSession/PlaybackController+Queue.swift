@@ -42,7 +42,8 @@ extension PlaybackController {
            state == .buffering || state == .playing {
             return
         }
-        let useShuffle = shuffleRequested ?? shuffleEnabled
+        let useShuffle = !DJSet.ownsContext(contextID) && (shuffleRequested ?? shuffleEnabled)
+        let automix = automixSequencingEnabled(for: contextID)
         let canonicalEntries = entries.enumerated().map { offset, value in
             var value = value
             value.contextOrder = offset
@@ -51,11 +52,10 @@ extension PlaybackController {
         }
         var entries = canonicalEntries
         var index = index
-        if shuffleStart, useShuffle, !automixSequencingEnabled {
+        if shuffleStart, useShuffle, !automix {
             entries = PlaybackQueuePolicy.startingWith(entries, seed: Int.random(in: entries.indices))
             index = 0
         }
-        let automix = automixSequencingEnabled
         let install = { [weak self, index] (ordered: [QueueEntry]) in
             self?.installQueue(ordered, canonicalEntries: canonicalEntries, index: index, context: context,
                                contextID: contextID, useShuffle: useShuffle, boundedContext: boundedContext,
@@ -146,7 +146,13 @@ extension PlaybackController {
     }
 
     var automixSequencingEnabled: Bool {
-        automixEnabled && PlatformSettings.shared.getBoolean(key: "automix_smart_sequence", default: true)
+        automixSequencingEnabled(for: playbackContextID)
+    }
+
+    private func automixSequencingEnabled(for contextID: String?) -> Bool {
+        // DJ sets are already sequenced into chapters. The engine can still mix every pair.
+        !DJSet.ownsContext(contextID) && automixEnabled
+            && PlatformSettings.shared.getBoolean(key: "automix_smart_sequence", default: true)
     }
 
     func isPlaybackContextActive(_ contextID: String) -> Bool {
