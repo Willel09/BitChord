@@ -6,6 +6,9 @@ local.properties
 
 # Rust
 native-core/target/
+sideload/target/
+sideload/bindings/
+sideload/build-xcframework/
 native-core/bindings/
 native-core/build-xcframework/
 

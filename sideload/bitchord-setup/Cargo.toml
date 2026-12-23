@@ -1,0 +1,22 @@
+[package]
+name = "bitchord-setup"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+description = "BitChord iPhone Setup CLI (JSON-lines protocol, see docs/self-sign/CONTRACT.md)"
+
+[dependencies]
+bitchord-sideload = { path = "../bitchord-sideload" }
+isideload = { git = "https://github.com/nab138/isideload", rev = "aa13fec", default-features = false, features = ["install", "tokio-mt"] }
+idevice = { version = "0.1.68", default-features = false, features = ["ring", "usbmuxd", "tcp", "installation_proxy", "afc", "house_arrest", "pair", "rsd", "remote_pairing", "amfi"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "io-util", "io-std", "sync", "time"] }
+rootcause = "0.13.0"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "env-filter"] }
+plist = "1.10"
+rand = "0.8.5"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = "3"
