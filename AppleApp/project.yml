@@ -26,6 +26,10 @@ settings:
     # Stable unless a release script overrides it; the app reads this stamp to
     # decide which update channel a build belongs to by default.
     BITCHORD_UPDATE_CHANNEL: "stable"
+    # Identity knobs: scripts/install-iphone.sh overrides these so a free
+    # (personal) Apple ID team can sign its own copy under unique IDs.
+    BITCHORD_BUNDLE_ID: app.bitchord.BitChord
+    BITCHORD_APP_GROUP: group.app.bitchord.BitChord
     # Typed asset symbols (Image(.bchHome)) — Xcode 15+ asset codegen.
     ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS: "YES"
     # String Catalog localization (upstream ships 19 locales; translations
@@ -50,7 +54,7 @@ targets:
     supportedDestinations: [iOS, macOS]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: app.bitchord.BitChord
+        PRODUCT_BUNDLE_IDENTIFIER: $(BITCHORD_BUNDLE_ID)
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS: YES
         # The Mac executable lives in Contents/MacOS while embedded frameworks
@@ -104,6 +108,7 @@ targets:
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         BitChordRevision: "$(BITCHORD_BUILD_REVISION)"
+        BitChordAppGroup: "$(BITCHORD_APP_GROUP)"
         BitChordUpdateChannel: "$(BITCHORD_UPDATE_CHANNEL)"
         LSApplicationCategoryType: public.app-category.music
         SUFeedURL: https://raw.githubusercontent.com/bagumamartin/BitChord/main/appcast.xml
@@ -152,7 +157,7 @@ targets:
         com.apple.security.network.client: true
         com.apple.security.files.user-selected.read-write: true
         com.apple.security.application-groups:
-          - group.app.bitchord.BitChord
+          - $(BITCHORD_APP_GROUP)
         # iCloud key-value store: syncs the per-song lyrics provider choice (O1).
         com.apple.developer.ubiquity-kvstore-identifier: $(TeamIdentifierPrefix)$(CFBundleIdentifier)
   BitChordWidget:
@@ -160,7 +165,7 @@ targets:
     supportedDestinations: [iOS, macOS]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: app.bitchord.BitChord.widget
+        PRODUCT_BUNDLE_IDENTIFIER: $(BITCHORD_BUNDLE_ID).widget
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) WIDGET_EXTENSION"
     sources:
       - Sources/Widget
@@ -172,6 +177,7 @@ targets:
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         BitChordRevision: "$(BITCHORD_BUILD_REVISION)"
+        BitChordAppGroup: "$(BITCHORD_APP_GROUP)"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     entitlements:
@@ -179,4 +185,4 @@ targets:
       properties:
         com.apple.security.app-sandbox: true
         com.apple.security.application-groups:
-          - group.app.bitchord.BitChord
+          - $(BITCHORD_APP_GROUP)

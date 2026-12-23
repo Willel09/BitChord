@@ -82,7 +82,7 @@ extension PlaybackController {
 
     /// Opened once: the poll runs four times a second, and a fresh suite per
     /// tick re-resolved the app-group container every time.
-    private static let widgetDefaults = UserDefaults(suiteName: "group.app.bitchord.BitChord")
+    private static let widgetDefaults = UserDefaults(suiteName: BitChordAppGroup.id)
 
     func pollWidgetCommands() {
         guard let defaults = Self.widgetDefaults,
