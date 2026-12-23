@@ -266,7 +266,9 @@ struct HomePinnedGrid: View {
                          artworkUrl: $0.artworkUrl, isArtist: $0.kind == .artist, isPinned: true)
         }
         var seen = Set(out.map(\.id))
-        for card in recents where out.count < HomePins.maxPins {
+        for card in recents {
+            if out.count == HomePins.maxPins { break }
+            guard card.videoId?.isEmpty == false || card.browseId?.isEmpty == false else { continue }
             guard !card.title.isEmpty, seen.insert(card.id).inserted else { continue }
             out.append(HomeShortcut(
                 id: card.id, source: .recent(card), title: card.title,
@@ -281,10 +283,7 @@ struct HomePinnedGrid: View {
     /// Ids of the recents the grid draws, so the Recents shelf below can skip
     /// them and nothing appears twice.
     static func shownRecentIDs(recents: [ShelfCard]) -> Set<String> {
-        Set(shortcuts(recents: recents).compactMap { item -> String? in
-            if case .recent = item.source { return item.id }
-            return nil
-        })
+        Set(shortcuts(recents: recents).map(\.id))
     }
 
     private var shortcuts: [HomeShortcut] { Self.shortcuts(recents: recents) }

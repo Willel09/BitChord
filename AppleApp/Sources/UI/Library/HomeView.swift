@@ -196,7 +196,7 @@ struct HomeView: View {
     /// The feed's Recents shelf cards, which fill the shortcut grid's free places.
     private var recentCards: [ShelfCard] {
         guard case .loaded(let shelves) = feed.phase else { return [] }
-        return shelves.first { $0.title.lowercased() == "recents" }?.items ?? []
+        return shelves.first { HomeLayout.keyForShelf(title: $0.title) == HomeLayout.recents }?.items ?? []
     }
 
     /// The soft grey-to-page gradient behind the top of Home.
