@@ -625,15 +625,26 @@ final class AppModel {
     /// watched the player close onto whatever page it covered, then the artist
     /// arrive — and back led to that covered page, never to the player.
     @MainActor
-    func openArtist(named name: String, knownId: String?) {
+    func openArtist(named name: String, knownId: String?, onResolved: ((String?) -> Void)? = nil) {
+        guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        let startedInPlayer = nowPlayingPresented
+        let startingDetail = pendingDetail
         Task { @MainActor in
-            var browseId = knownId
-            if browseId == nil {
+            let browseId: String?
+            if let knownId, !knownId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                browseId = knownId
+            } else {
                 let hits = (try? await InnertubeSearch.shared.search(name, scope: "artists")) ?? []
                 browseId = Self.artistMatch(name, in: hits)?.browseId
             }
+            if let onResolved {
+                onResolved(browseId)
+                return
+            }
+            guard nowPlayingPresented == startedInPlayer, pendingDetail == startingDetail else { return }
             guard let browseId else {
                 nowPlayingPresented = false
+                pendingDetail = nil
                 pendingSearchQuery = name
                 requestedTab = .search
                 focusSearch = true

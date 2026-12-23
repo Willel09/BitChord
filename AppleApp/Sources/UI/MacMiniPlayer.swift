@@ -30,10 +30,18 @@ struct MiniPlayerView: View {
                             ExplicitMark(color: DS.Palette.textSubdued, size: 12)
                         }
                     }
-                    Text(controller.current?.artist ?? "Pick something to play")
+                    if let track = controller.current {
+                        ArtistCreditText(
+                            credit: track.artist, artistId: track.artistId,
+                            color: DS.Palette.textSubdued
+                        )
                         .scaledFont(size: 12)
-                        .foregroundStyle(DS.Palette.textSubdued)
-                        .lineLimit(1)
+                    } else {
+                        Text("Pick something to play")
+                            .scaledFont(size: 12)
+                            .foregroundStyle(DS.Palette.textSubdued)
+                            .lineLimit(1)
+                    }
                 }
                 Spacer(minLength: 0)
                 if controller.current != nil {
