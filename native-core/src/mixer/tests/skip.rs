@@ -135,9 +135,15 @@ fn tempos_outside_the_stretch_band_get_the_filter_fade() {
 
 #[test]
 fn albums_and_podcasts_keep_a_short_plain_crossfade() {
-    for style in [TransitionStyle::EqualPower, TransitionStyle::Gapless] {
+    // An album in order (gapless) and spoken material (`spoken:`): a plain
+    // crossfade even with trusted grids. Not a cut, and not a DJ move.
+    for (style, reason) in [
+        (TransitionStyle::Gapless, String::new()),
+        (TransitionStyle::EqualPower, crate::analyzer::SPOKEN_REASON.to_string()),
+    ] {
         let mut c = ctx(60.3, 120.0, 120.0, 0.9);
         c.natural.style = style;
+        c.natural.reason = reason;
         let plan = plan_skip(&c);
         assert_eq!(plan.kind, SkipKind::Crossfade);
         assert!((plan.fade_seconds - SKIP_CROSSFADE_SECONDS).abs() < 1e-9);
@@ -296,4 +302,121 @@ fn the_outgoing_top_moves_within_the_first_300_ms() {
         assert!(skip_out_low_pass(0.0, fade) > 19_000.0);
         assert!(skip_out_low_pass(1.0, fade) < 800.0);
     }
+}
+
+#[test]
+fn a_skip_before_analysis_lands_gets_the_filter_fade_not_the_album_crossfade() {
+    // The safety overlap Swift queues before analysis is an equal-power plan;
+    // it is music, so the skip sweeps rather than plainly crossfading.
+    let mut c = ctx(30.0, 120.0, 120.0, 0.9);
+    c.out_grid = None;
+    c.in_grid = None;
+    c.natural = TransitionPlan {
+        style: TransitionStyle::EqualPower,
+        fade_seconds: 8.0,
+        reason: "safety:".into(),
+        ..TransitionPlan::default()
+    };
+    let plan = plan_skip(&c);
+    assert_eq!(plan.kind, SkipKind::Filter);
+    assert!((plan.fade_seconds - SKIP_FILTER_SECONDS).abs() < 1e-9);
+    // The analyzer's plain no-grid fallback is music as well.
+    c.natural.reason = String::new();
+    assert_eq!(plan_skip(&c).kind, SkipKind::Filter);
+}
+
+#[test]
+fn spoken_material_keeps_an_audible_plain_crossfade() {
+    let mut c = ctx(30.0, 120.0, 120.0, 0.9);
+    c.natural = TransitionPlan {
+        style: TransitionStyle::EqualPower,
+        reason: format!("{} podcast", crate::analyzer::SPOKEN_REASON),
+        ..TransitionPlan::default()
+    };
+    let plan = plan_skip(&c);
+    assert_eq!(plan.kind, SkipKind::Crossfade);
+    assert!(plan.fade_seconds >= 1.5, "{:.2}s is not heard as a mix", plan.fade_seconds);
+}
+
+#[test]
+fn every_mixed_skip_kind_is_at_least_one_and_a_half_seconds() {
+    assert!(SKIP_CROSSFADE_SECONDS >= 1.5);
+    assert!(SKIP_FILTER_SECONDS >= 1.5);
+    assert!(SKIP_RAPID_SECONDS >= 1.5);
+}
+
+fn load(harness: &SwapHarness, path: &std::path::Path, title: &str) {
+    let (reply, loaded) = crossbeam_channel::bounded(1);
+    harness
+        .tx
+        .send(Command::Load {
+            request: SwapHarness::source(path, title, 96),
+            reply,
+        })
+        .unwrap();
+    loaded.recv_timeout(Duration::from_secs(5)).unwrap().unwrap();
+}
+
+fn load_mixed(harness: &SwapHarness, path: &std::path::Path, title: &str, on: bool) -> TrackInfo {
+    let (reply, loaded) = crossbeam_channel::bounded(1);
+    harness
+        .tx
+        .send(Command::LoadMixed {
+            request: SwapHarness::source(path, title, 320),
+            skip_mix_enabled: on,
+            reply,
+        })
+        .unwrap();
+    loaded.recv_timeout(Duration::from_secs(10)).unwrap().unwrap()
+}
+
+fn skip_mode(harness: &SwapHarness) -> String {
+    harness.nerd.lock().unwrap().last_skip_mode.clone()
+}
+
+#[test]
+fn a_next_to_an_unarmed_track_mixes_from_the_playhead() {
+    let (mut harness, first, second) = SwapHarness::new("load-mixed");
+    load(&harness, &first, "First");
+    drain_frames(&mut harness.consumer, &harness.buffered, 44_100);
+    let info = load_mixed(&harness, &second, "Second", true);
+    assert_eq!(info.title, "Second");
+    let mode = skip_mode(&harness);
+    // No analysis for the fixtures: the fast filter fade, never a cut.
+    assert!(mode.starts_with("filter-fade"), "{mode}");
+    assert!(harness.events.handoffs.lock().unwrap().contains(&"Second".to_string()));
+    harness.finish();
+}
+
+#[test]
+fn a_next_with_skip_mix_off_still_loads_by_cutting() {
+    let (harness, first, second) = SwapHarness::new("load-mixed-off");
+    load(&harness, &first, "First");
+    let info = load_mixed(&harness, &second, "Second", false);
+    assert_eq!(info.title, "Second");
+    assert!(skip_mode(&harness).starts_with("cut (automix on skip off)"));
+    harness.finish();
+}
+
+#[test]
+fn rapid_unarmed_nexts_fade_to_the_newest_target_without_stacking() {
+    let (harness, first, second) = SwapHarness::new("load-mixed-rapid");
+    load(&harness, &first, "First");
+    load_mixed(&harness, &second, "Second", true);
+    // A second Next while the first mix still sounds.
+    let info = load_mixed(&harness, &first, "Third", true);
+    assert_eq!(info.title, "Third");
+    let mode = skip_mode(&harness);
+    assert!(mode.starts_with("rapid-fade"), "{mode}");
+    harness.finish();
+}
+
+#[test]
+fn a_next_with_nothing_playing_is_an_ordinary_load() {
+    let (harness, _, second) = SwapHarness::new("load-mixed-cold");
+    let info = load_mixed(&harness, &second, "Second", true);
+    assert_eq!(info.title, "Second");
+    let mode = skip_mode(&harness);
+    assert!(mode.starts_with("cut (paused)") || mode.starts_with("cut (nothing playing)"), "{mode}");
+    harness.finish();
 }

@@ -141,12 +141,26 @@ extension PlaybackController {
         syncSkipMixEnabled()
     }
 
-    func syncSkipMixEnabled() {
-        let enabled = automixEnabled
+    /// Whether a manual Next should mix rather than cut (settings only; the
+    /// engine still declines when paused or in bit-perfect output).
+    var skipMixWanted: Bool {
+        automixEnabled
             && automixOnSkipEnabled
             && !PartyStore.shared.inParty
             && repeatMode != .one
-        engine.setSkipMixEnabled(enabled: enabled)
+    }
+
+    /// Why a manual Next would cut on settings alone, for the diagnostics log.
+    var skipMixOffReason: String? {
+        if !automixEnabled { return "automix off" }
+        if !automixOnSkipEnabled { return "automix on skip off" }
+        if PartyStore.shared.inParty { return "listening party" }
+        if repeatMode == .one { return "repeat one" }
+        return nil
+    }
+
+    func syncSkipMixEnabled() {
+        engine.setSkipMixEnabled(enabled: skipMixWanted)
     }
 
     func authoriseLastFm() {

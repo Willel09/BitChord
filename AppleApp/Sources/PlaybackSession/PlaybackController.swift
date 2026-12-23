@@ -249,6 +249,9 @@ final class PlaybackController {
     var settledAutoplayIds: Set<String> = []
     /// The selection whose load is in flight, cleared once it lands or fails.
     var loadingGeneration: UInt64?
+    /// The selection whose skip-mix is resolving while the previous track
+    /// keeps playing; nil once it loaded, failed or its 1.5 s cutoff fired.
+    var mixedSkipGeneration: UInt64?
     var isBuffering: Bool { state == .buffering }
 #if os(iOS)
     private(set) var mixWithOtherAudio = AudioSessionManager.mixWithOtherAudio

@@ -285,7 +285,10 @@ fn plan_analyzed<A: std::ops::Deref<Target = Analysis>>(
     // equal-power crossfade, anchored on the outgoing content end so it does
     // not wait out the trailing silence and then cut.
     if request.blocked {
-        return plain_fallback(fade, out);
+        return TransitionPlan {
+            reason: super::SPOKEN_REASON.into(),
+            ..plain_fallback(fade, out)
+        };
     }
 
     // Upstream gapless path (TransitionPlanner.kt:893-905): an album played
