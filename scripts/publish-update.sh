@@ -97,7 +97,7 @@ assets=("$out/appcast/appcast.xml" "$out/appcast/$mac_zip" "$out/BitChord-$versi
         "$out/BitChord-$version-ios.ipa.sha256" "$out/BitChord-iPhone-Setup-Mac.zip")
 if [[ $dry -eq 1 ]]; then
   echo "== Dry run: built into $out (nothing pushed)"; printf '  %s\n' "${assets[@]}"
-  git reset -q --soft HEAD~1 && git checkout -q -- "$yml"
+  git reset -q --hard HEAD~1
   exit 0
 fi
 
