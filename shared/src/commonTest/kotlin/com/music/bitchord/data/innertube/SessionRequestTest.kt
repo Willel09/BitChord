@@ -2,6 +2,7 @@ package com.music.bitchord.data.innertube
 
 import com.music.bitchord.data.DebugLog
 import com.music.bitchord.data.http.HttpStatusException
+import com.music.bitchord.data.http.httpErrorDetail
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -9,6 +10,58 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlin.test.*
 
 class SessionRequestTest {
+    @Test fun playlistEditsUseRowCommandsAndSelectedSession() = runTest {
+        fixture {
+            signedIn()
+            fun row(data: String) = """{"musicResponsiveListItemRenderer":{
+                "flexColumns":[{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Track"}]}}}],
+                $data}}"""
+            val first = row(""""playlistItemData":{"videoId":"play","playlistSetVideoId":"first"}""")
+            val second = row(""""playlistItemData":{"videoId":"play","playlistSetVideoId":"fallback"},
+                "menu":{"menuRenderer":{"items":[{"menuServiceItemRenderer":{"serviceEndpoint":{
+                    "playlistEditEndpoint":{"actions":[{"action":"ACTION_REMOVE_VIDEO","setVideoId":"second","removedVideoId":"original"}]}
+                }}}]}}""")
+            val suggestion = row(""""playlistItemData":{"videoId":"play"}""")
+            val rows = """[$suggestion,$first,$second,$second]"""
+            for (page in listOf(
+                """{"contents":{"twoColumnBrowseResultsRenderer":{"secondaryContents":{"musicPlaylistShelfRenderer":{"contents":$rows}}}}}""",
+                """{"continuationContents":{"musicPlaylistShelfContinuation":{"contents":$rows}}}""",
+                """{"onResponseReceivedActions":[{"appendContinuationItemsAction":{"continuationItems":$rows}}]}"""
+            )) {
+                val shelf = assertNotNull(InnertubeParser.parsePlaylistShelf(Json.parseToJsonElement(page)))
+                assertEquals(listOf("first", "second"), shelf.songs.map { it.setVideoId })
+                assertEquals("play", shelf.songs.last().videoId)
+                assertEquals("original", shelf.songs.last().removedVideoId)
+                assertNull(shelf.suggested.single().setVideoId)
+            }
+            val requests = mutableListOf<Innertube.MusicRequest>()
+            Innertube.musicTransport = { requests.add(it); """{"status":"STATUS_SUCCEEDED"}""" }
+            Innertube.removeFromPlaylist("VLPLid", listOf("second" to "original"))
+            Innertube.movePlaylistItem("PLid", "second", "first")
+            Innertube.movePlaylistItem("VLPLid", "first", null)
+            val actions = listOf(
+                """{"setVideoId":"second","removedVideoId":"original","action":"ACTION_REMOVE_VIDEO"}""",
+                """{"setVideoId":"second","movedSetVideoIdSuccessor":"first","action":"ACTION_MOVE_VIDEO_BEFORE"}""",
+                """{"setVideoId":"first","action":"ACTION_MOVE_VIDEO_BEFORE"}""",
+            )
+            assertEquals(actions.size, requests.size)
+            requests.zip(actions).forEach { (request, action) ->
+                assertEquals("https://music.youtube.com/youtubei/v1/browse/edit_playlist", request.url)
+                assertEquals("https://music.youtube.com", request.headers["Origin"])
+                assertEquals("3", request.headers["X-Goog-AuthUser"])
+                assertEquals(Json.parseToJsonElement("""{"context":{
+                    "client":{"clientName":"WEB_REMIX","clientVersion":"live-version","hl":"en","gl":"US","visitorData":"visitor"},
+                    "user":{"lockedSafetyMode":false,"onBehalfOfUser":"selected-sync"},"request":{"useSsl":true}},
+                    "playlistId":"PLid","actions":[$action]}"""), Json.parseToJsonElement(request.body))
+            }
+        }
+    }
+
+    @Test fun httpFailureUsesOnlyStructuredErrorOrReasonPhrase() {
+        assertEquals("Wrong item", httpErrorDetail("""{"error":{"message":"Wrong item"}}""", "Bad Request"))
+        assertEquals("INVALID_ARGUMENT", httpErrorDetail("""{"error":{"status":"INVALID_ARGUMENT"}}""", "Bad Request"))
+        assertEquals("Bad Request", httpErrorDetail("<html>private</html>", "Bad Request"))
+    }
     private fun signedIn() {
         Innertube.cookie = "SAPISID=synthetic"
         Innertube.adoptSessionScope("default-page", "default-sync", "2", "visitor", "live-version", true)

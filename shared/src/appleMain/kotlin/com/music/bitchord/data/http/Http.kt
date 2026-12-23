@@ -146,10 +146,11 @@ actual object Http {
         hasProviderCookieForHost(runCatching { io.ktor.http.Url(url).host }.getOrNull())
 
     /** Throws for a non-2xx, standing in for what `expectSuccess = true` would. */
-    private fun HttpResponse.requireSuccess(what: String) {
+    private suspend fun HttpResponse.requireSuccess() {
         val code = status.value
         if (code !in 200..299) {
-            throw HttpStatusException(code)
+            val text = runCatching { bodyAsText() }.getOrDefault("")
+            throw HttpStatusException(code, httpErrorDetail(text, status.description))
         }
     }
 
@@ -180,7 +181,7 @@ actual object Http {
         }
         headers.forEach { (key, value) -> header(key, value) }
         query.forEach { (key, value) -> parameter(key, value) }
-    }.also { it.requireSuccess("POST $url") }.bodyAsText()
+    }.also { it.requireSuccess() }.bodyAsText()
 
     @Throws(Exception::class)
     actual suspend fun getText(
@@ -199,7 +200,7 @@ actual object Http {
             currentHeaders.forEach { (key, value) -> header(key, value) }
             currentQuery.forEach { (key, value) -> parameter(key, value) }
         }
-    }.also { it.requireSuccess("GET $url") }.bodyAsText()
+    }.also { it.requireSuccess() }.bodyAsText()
 
     @Throws(Exception::class)
     actual suspend fun getStatus(
@@ -235,7 +236,7 @@ actual object Http {
             }
             currentHeaders.forEach { (key, value) -> header(key, value) }
         }
-    }.also { it.requireSuccess("GET $url") }.bodyAsBytes()
+    }.also { it.requireSuccess() }.bodyAsBytes()
 
     @Throws(Exception::class)
     actual suspend fun postForm(

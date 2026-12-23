@@ -25,6 +25,7 @@ struct QueueEntry: Identifiable, Hashable, Sendable, Codable {
     var artistId: String? = nil
     var albumId: String? = nil
     var setVideoId: String? = nil
+    var removedVideoId: String? = nil
     /// Original position in the list that started this queue. Manual additions have none.
     var contextOrder: Int? = nil
 

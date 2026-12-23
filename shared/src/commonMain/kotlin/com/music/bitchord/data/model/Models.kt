@@ -38,6 +38,8 @@ data class Song(
     /** File path for local device tracks (Apple: a plain path or bookmark-resolved URL). */
     val localPath: String? = null,
     val sourceQuality: String? = null,
+    /** The playlist edit command may target a different recording than playback. */
+    val removedVideoId: String? = null,
 )
 
 /**

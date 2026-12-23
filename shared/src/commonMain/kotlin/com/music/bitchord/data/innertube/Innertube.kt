@@ -966,6 +966,8 @@ object Innertube {
     }
 
     suspend fun removeFromPlaylist(playlistId: String, entries: List<Pair<String, String>>) {
+        DebugLog.d("playlist remove: rows=${entries.size}, browsePrefix=${playlistId.startsWith("VL")}, " +
+            "distinctSetIds=${entries.distinctBy { it.first }.size}")
         editPlaylist(playlistId) {
             entries.forEach { (setVideoId, videoId) ->
                 addJsonObject {
@@ -1005,7 +1007,7 @@ object Innertube {
     ) {
         editPlaylist(playlistId) {
             addJsonObject {
-                put("action", "ACTION_MOVE_VIDEO_AFTER")
+                put("action", "ACTION_MOVE_VIDEO_BEFORE")
                 put("setVideoId", setVideoId)
                 if (!successorSetVideoId.isNullOrBlank()) {
                     put("movedSetVideoIdSuccessor", successorSetVideoId)
@@ -1181,6 +1183,7 @@ object Innertube {
                 query + ("prettyPrint" to "false")))
         }
         } catch (error: HttpStatusException) {
+            if (endpoint == "browse/edit_playlist") DebugLog.w("playlist edit failed: HTTP ${error.status}")
             if (error.status == 401 && session.cookie != null) {
                 if (safeRead && refreshAllowed) {
                     checkSession(generation)

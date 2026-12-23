@@ -167,11 +167,21 @@ object InnertubeParser {
         fallback: Credits = Credits(),
     ): Song? {
         if (renderer == null) return null
-        val videoId = renderer.o("playlistItemData").s("videoId")
+        val item = renderer.o("playlistItemData")
+        val remove = renderer.o("menu").o("menuRenderer").a("items").orEmpty()
+            .firstNotNullOfOrNull { menuItem ->
+                menuItem.o("menuServiceItemRenderer").o("serviceEndpoint")
+                    .o("playlistEditEndpoint").a("actions")?.firstOrNull {
+                        it.s("action") == "ACTION_REMOVE_VIDEO" && !it.s("setVideoId").isNullOrBlank()
+                    }
+            }
+        val removedVideoId = remove.s("removedVideoId")?.takeIf { it.isNotBlank() }
+        val videoId = item.s("videoId")?.takeIf { it.isNotBlank() }
             ?: renderer.o("overlay")
                 .o("musicItemThumbnailOverlayRenderer").o("content")
                 .o("musicPlayButtonRenderer").o("playNavigationEndpoint")
                 .o("watchEndpoint").s("videoId")
+            ?: removedVideoId
             ?: return null
 
         val columns = renderer.a("flexColumns").orEmpty()
@@ -230,8 +240,8 @@ object InnertubeParser {
             artistId = credits.artistId ?: fallback.artistId,
             albumId = credits.albumId ?: fallback.albumId,
             albumName = credits.albumName ?: fallback.albumName,
-            // Only playlist rows carry one — absent on an album or search hit.
-            setVideoId = renderer.o("playlistItemData").s("playlistSetVideoId"),
+            setVideoId = remove.s("setVideoId") ?: item.s("playlistSetVideoId")?.takeIf { it.isNotBlank() },
+            removedVideoId = removedVideoId,
             isVideo = rowType == "video" || (videoType ?: thumbnails.isNotSquare()),
             isExplicit = renderer.hasExplicitBadge(),
         )
@@ -1046,26 +1056,29 @@ object InnertubeParser {
 
     /**
      * A playlist page's own track list, scoped rather than walked: only a row
-     * carrying a `playlistSetVideoId` inside `playlistItemData` is actually
+     * carrying a set ID in the remove command or `playlistItemData` is actually
      * in the playlist — the suggestion rows YouTube offers alongside are
      * structurally identical otherwise. Returns null off a page with nothing
      * playlist-shaped in scope (an album), so callers fall back to the
      * generic walk.
      */
     fun parsePlaylistShelf(root: JsonElement): PlaylistShelfPage? {
+        val append = root.a("onResponseReceivedActions") ?: root.a("onResponseReceivedEndpoints")
         val scope: JsonElement = root.o("continuationContents")
             ?: root.o("contents").o("twoColumnBrowseResultsRenderer").o("secondaryContents")
+            ?: root.o("contents").o("singleColumnBrowseResultsRenderer")
+            ?: append
             ?: return null
         val looksLikePlaylist = collectRenderers(scope, "musicPlaylistShelfRenderer").isNotEmpty() ||
             scope.o("musicPlaylistShelfContinuation") != null
-        if (!looksLikePlaylist) return null
+        if (!looksLikePlaylist && scope !== append) return null
 
         val pageCredit = pageCredit(root)
         val parsed = collectRenderers(scope, "musicResponsiveListItemRenderer")
             .mapNotNull { parseResponsiveListItem(it, pageCredit) }
-            .distinctBy { it.videoId }
-        val songs = parsed.filter { it.setVideoId != null }
-        val suggested = parsed.filter { it.setVideoId == null }
+        val songs = parsed.filter { it.setVideoId != null }.distinctBy { it.setVideoId }
+        if (!looksLikePlaylist && songs.isEmpty()) return null
+        val suggested = parsed.filter { it.setVideoId == null }.distinctBy { it.videoId }
         val token = continuationToken(scope)
         return PlaylistShelfPage(songs, token, suggested)
     }

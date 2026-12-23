@@ -156,6 +156,10 @@ struct DetailView: View {
             await load()
         }
         .onAppear { mirrorPlaybackContext() }
+        .onReceive(NotificationCenter.default.publisher(for: LibraryActions.playlistItemRemoved)) { note in
+            guard note.object as? String == browseId, let id = note.userInfo?["setVideoId"] as? String else { return }
+            page?.songs.removeAll { $0.setVideoId == id }
+        }
         .onChange(of: controller.playbackContextRevision) { _, _ in mirrorPlaybackContext() }
         .task(id: signatureLookupKey) {
             await loadArtistSignature()
@@ -1309,13 +1313,13 @@ struct DetailView: View {
         } else if owned {
                 tableHeader(showsAlbum: kind(of: page) == .playlist)
                 List {
-                    ForEach(Array(songs.enumerated()), id: \.offset) { index, song in
+                    ForEach(Array(songs.enumerated()), id: \.element.rowID) { index, song in
                         SongRow(
                             entry: toEntry(song, fallbackArt: fallback),
                             play: {
                                 controller.play(
                                     page.songs.map { toEntry($0, fallbackArt: fallback) },
-                                    at: page.songs.firstIndex(where: { $0.videoId == song.videoId }) ?? index,
+                                    at: index,
                                     context: page.title, contextID: browseId,
                                     shuffleRequested: controller.shuffleEnabled,
                                     boundedContext: true, continuationToken: handoffContinuation(page)
@@ -1331,7 +1335,7 @@ struct DetailView: View {
                         .listRowInsets(EdgeInsets(top: 2, leading: 0, bottom: 2, trailing: 0))
                         .listRowBackground(Color.clear)
                         .onAppear {
-                            if song.videoId == songs.last?.videoId {
+                            if song.rowID == songs.last?.rowID {
                                 requestMoreIfNeeded()
                             }
                         }
@@ -1374,13 +1378,13 @@ struct DetailView: View {
             } else {
                 tableHeader(showsAlbum: kind(of: page) == .playlist)
                 LazyVStack(spacing: 0) {
-                    ForEach(Array(songs.enumerated()), id: \.element.videoId) { index, song in
+                    ForEach(Array(songs.enumerated()), id: \.element.rowID) { index, song in
                         SongRow(
                             entry: toEntry(song, fallbackArt: fallback),
                             play: {
                                 controller.play(
                                     page.songs.map { toEntry($0, fallbackArt: fallback) },
-                                    at: page.songs.firstIndex(where: { $0.videoId == song.videoId }) ?? index,
+                                    at: page.songs.firstIndex(where: { $0.rowID == song.rowID }) ?? index,
                                     context: page.title, contextID: browseId,
                                     shuffleRequested: controller.shuffleEnabled,
                                     boundedContext: true, continuationToken: handoffContinuation(page)
@@ -1394,7 +1398,7 @@ struct DetailView: View {
                             showsAlbum: kind(of: page) == .playlist
                         )
                         .onAppear {
-                            if song.videoId == songs.last?.videoId {
+                            if song.rowID == songs.last?.rowID {
                                 requestMoreIfNeeded()
                             }
                         }
@@ -1708,7 +1712,7 @@ struct DetailView: View {
         // retry and the "12+ songs" count both read. Clearing it before the await
         // made a slow page — and a failed one for ever — look like the end of the
         // playlist. `loadingMore` is what stops the last row asking twice.
-        guard !loadingMore, !controller.ownsPlaybackContextWindow(browseId),
+        guard !loadingMore, !mirrorsPlayback,
               let token = continuation, !token.isEmpty else { return }
         loadingMore = true
         defer { loadingMore = false }
@@ -1716,9 +1720,9 @@ struct DetailView: View {
         let request = pageRequestID
         guard let extra = try? await InnertubeDetail.shared.more(token: token),
               generation == PageSession.generation(), !Task.isCancelled,
-              pageRequestID == request, !controller.ownsPlaybackContextWindow(browseId), var page else { return }
-        var known = Set(page.songs.map(\.videoId))
-        let additions = extra.songs.filter { known.insert($0.videoId).inserted }
+              pageRequestID == request, !mirrorsPlayback, var page else { return }
+        var known = Set(page.songs.map(\.rowID))
+        let additions = extra.songs.filter { known.insert($0.rowID).inserted }
         page.songs.append(contentsOf: additions)
         suggested.append(contentsOf: extra.suggestedSongs)
         continuation = extra.continuation == token || additions.isEmpty ? nil : extra.continuation
@@ -1730,25 +1734,30 @@ struct DetailView: View {
     }
 
     private func requestMoreIfNeeded() {
-        guard !controller.ownsPlaybackContextWindow(browseId), loadMoreTask == nil else { return }
+        guard !mirrorsPlayback, loadMoreTask == nil else { return }
         loadMoreTask = Task { @MainActor in
             await loadMore()
             loadMoreTask = nil
         }
     }
 
-    /// Playback becomes the sole owner of paging once this page starts a
-    /// context. Cancelling an in-flight view request leaves the token intact;
-    /// the controller takes that token and mirrors completed pages back here.
+    /// Only read-only pages hand paging over to the playback snapshot.
     private func handoffContinuation(_ page: DetailPageModel) -> String? {
+        if page.playlistOwned == true { return continuation }
         loadMoreTask?.cancel()
         loadMoreTask = nil
         loadingMore = false
         return continuation
     }
 
+    // The queue is a snapshot. Replaying it over an editable page restores
+    // deleted rows and can replace the original playlist IDs with playback IDs.
+    private var mirrorsPlayback: Bool {
+        page?.playlistOwned != true && controller.ownsPlaybackContextWindow(browseId)
+    }
+
     private func mirrorPlaybackContext() {
-        guard controller.ownsPlaybackContextWindow(browseId), var page else { return }
+        guard mirrorsPlayback, var page else { return }
         page.songs = controller.playbackContextEntries.compactMap { entry in
             guard let videoId = entry.videoId else { return nil }
             return DetailPageModel.SongPayload(
@@ -1846,29 +1855,28 @@ struct DetailView: View {
         let generation = PageSession.generation()
         let pairs = page.songs.compactMap { song -> (setVideoId: String, videoId: String)? in
             guard let setVideoId = song.setVideoId else { return nil }
-            return (setVideoId, song.videoId)
+            return (setVideoId, song.removedVideoId ?? song.videoId)
         }
         let failure = await LibraryActions.removeDuplicates(playlistId: browseId, songs: pairs)
-        guard generation == PageSession.generation(), !Task.isCancelled, failure == nil else { return }
-        var seen = Set<String>()
-        var kept: [DetailPageModel.SongPayload] = []
-        for song in page.songs {
-            if seen.insert(song.videoId).inserted { kept.append(song) }
-        }
-        var next = page
-        next.songs = kept
-        self.page = next
+        guard generation == PageSession.generation(), !Task.isCancelled else { return }
+        if let failure { toast.show(failure, kind: .failure) }
     }
 
     private func reorder(from source: IndexSet, to dest: Int) async {
-        guard var page else { return }
+        guard var page, source.count == 1, let from = source.first,
+              page.songs.indices.contains(from), let setVideoId = page.songs[from].setVideoId else { return }
         page.songs.move(fromOffsets: source, toOffset: dest)
-        self.page = page
-        guard let from = source.first else { return }
         let movedIndex = dest > from ? dest - 1 : dest
-        guard page.songs.indices.contains(movedIndex), let setVideoId = page.songs[movedIndex].setVideoId else { return }
+        guard movedIndex != from else { return }
         let successor = page.songs.indices.contains(movedIndex + 1) ? page.songs[movedIndex + 1].setVideoId : nil
-        _ = await LibraryActions.movePlaylistItem(playlistId: browseId, setVideoId: setVideoId, successorSetVideoId: successor)
+        guard successor != nil || movedIndex == page.songs.count - 1 else { return }
+        self.page = page
+        let generation = PageSession.generation()
+        if let failure = await LibraryActions.movePlaylistItem(playlistId: browseId, setVideoId: setVideoId, successorSetVideoId: successor),
+           generation == PageSession.generation() {
+            toast.show(failure, kind: .failure)
+            await load(force: true)
+        }
     }
 
     private func loadCanvas(_ page: DetailPageModel) async {

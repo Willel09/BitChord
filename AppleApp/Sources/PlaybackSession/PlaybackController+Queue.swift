@@ -220,10 +220,10 @@ extension PlaybackController {
                     guard !Task.isCancelled, self.contextWindowGeneration == generation,
                           self.playbackContextID == contextID,
                           self.playbackContextContinuation == token else { return }
-                    var known = Set(self.playbackContextEntries.map(\.id))
+                    var known = Set(self.playbackContextEntries.map { $0.setVideoId ?? $0.id })
                     let fallbackArt = self.playbackContextEntries.first?.thumbnailUrl
                     var additions = page.songs.map { $0.asEntry(fallbackArt: fallbackArt) }
-                        .filter { known.insert($0.id).inserted }
+                        .filter { known.insert($0.setVideoId ?? $0.id).inserted }
                     let firstOrder = self.playbackContextEntries.count
                     for index in additions.indices {
                         additions[index].contextOrder = firstOrder + index

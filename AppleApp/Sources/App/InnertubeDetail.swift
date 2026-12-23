@@ -144,10 +144,12 @@ struct DetailPageModel: Codable {
         let artistId: String?
         let albumId: String?
         let setVideoId: String?
+        let removedVideoId: String?
+        var rowID: String { setVideoId ?? videoId }
         let isExplicit: Bool?
 
         enum CodingKeys: String, CodingKey {
-            case videoId, title, artist, thumbnailUrl, durationText, albumName, isVideo, artistId, albumId, setVideoId, isExplicit
+            case videoId, title, artist, thumbnailUrl, durationText, albumName, isVideo, artistId, albumId, setVideoId, removedVideoId, isExplicit
         }
 
         init(from decoder: Decoder) throws {
@@ -162,6 +164,7 @@ struct DetailPageModel: Codable {
             artistId = try c.decodeIfPresent(String.self, forKey: .artistId)
             albumId = try c.decodeIfPresent(String.self, forKey: .albumId)
             setVideoId = try c.decodeIfPresent(String.self, forKey: .setVideoId)
+            removedVideoId = try c.decodeIfPresent(String.self, forKey: .removedVideoId)
             isExplicit = try c.decodeIfPresent(Bool.self, forKey: .isExplicit)
         }
 
@@ -188,16 +191,19 @@ struct DetailPageModel: Codable {
             self.artistId = artistId
             self.albumId = albumId
             self.setVideoId = setVideoId
+            self.removedVideoId = nil
             self.isExplicit = isExplicit
         }
 
         func asEntry(fallbackArt: String? = nil) -> QueueEntry {
-            QueueEntry.youtube(
+            var entry = QueueEntry.youtube(
                 videoId: videoId, title: title, artist: artist,
                 thumbnailUrl: thumbnailUrl ?? fallbackArt, durationText: durationText,
                 albumName: albumName, artistId: artistId, albumId: albumId, setVideoId: setVideoId,
                 isExplicit: isExplicit
             )
+            entry.removedVideoId = removedVideoId
+            return entry
         }
     }
 }
