@@ -174,6 +174,17 @@ enum WireGuardProfile {
 
     /// Written to a temporary file named so the WireGuard app shows
     /// "BitChord" as the tunnel name.
+    /// In Caches (not tmp) with ordinary protection: the share sheet and the
+    /// WireGuard extension read it out of process.
+    static func writeConfigFileThrowing(_ keys: TunnelKeys) throws -> URL {
+        let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("WireGuard", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appendingPathComponent("BitChord.conf")
+        try Data(config(keys).utf8).write(to: url, options: [.atomic])
+        return url
+    }
+
     static func writeConfigFile(_ keys: TunnelKeys) -> URL? {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("BitChord.conf")
         do {

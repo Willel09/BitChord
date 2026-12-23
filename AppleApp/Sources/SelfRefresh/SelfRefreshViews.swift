@@ -387,27 +387,68 @@ struct TunnelStatusRow: View {
 /// Writes BitChord.conf and offers it to the share sheet; the user picks WireGuard.
 struct WireGuardShareButton: View {
     @State private var manager = SelfRefreshManager.shared
-    @State private var configURL: URL?
+    @State private var shareItem: WireGuardShareItem?
+    @State private var preparing = false
+    @State private var failure: String?
 
     var body: some View {
-        Group {
-            if let configURL {
-                ShareLink(item: configURL, preview: SharePreview(String(localized: "BitChord tunnel"))) {
+        VStack(alignment: .leading, spacing: 2) {
+            Button {
+                prepare()
+            } label: {
+                HStack(spacing: 8) {
                     Label("Add BitChord to WireGuard", systemImage: "plus.circle.fill")
+                    if preparing { ProgressView() }
                 }
-                .accessibilityHint(Text("Opens the share sheet. Choose WireGuard to import the tunnel."))
-            } else {
-                Label("Add BitChord to WireGuard", systemImage: "plus.circle.fill")
-                    .foregroundStyle(DS.Palette.textMuted)
+            }
+            .disabled(preparing)
+            .accessibilityHint(Text("Opens the share sheet. Choose WireGuard to import the tunnel."))
+            if let failure {
+                Text(failure)
+                    .font(.footnote)
+                    .foregroundStyle(.red)
             }
         }
         .frame(minHeight: 44)
-        .task {
-            let engine = manager.engine
-            let keys = await Task.detached { engine.wireGuardKeys() ?? FallbackTunnelKeys.load() }.value
-            configURL = WireGuardProfile.writeConfigFile(keys)
+        .sheet(item: $shareItem) { item in
+            ActivityShareSheet(items: [item.url])
+                .presentationDetents([.medium, .large])
         }
     }
+
+    /// Builds the profile when tapped (never on the main actor), then shares it.
+    private func prepare() {
+        preparing = true
+        failure = nil
+        let engine = manager.engine
+        Task {
+            let result: Result<URL, Error> = await Task.detached {
+                let keys = engine.wireGuardKeys() ?? FallbackTunnelKeys.load()
+                return Result { try WireGuardProfile.writeConfigFileThrowing(keys) }
+            }.value
+            preparing = false
+            switch result {
+            case .success(let url): shareItem = WireGuardShareItem(url: url)
+            case .failure(let error):
+                failure = String(localized: "Couldn’t create the tunnel profile (\(error.localizedDescription)).")
+            }
+        }
+    }
+}
+
+struct WireGuardShareItem: Identifiable {
+    let id = UUID()
+    let url: URL
+}
+
+/// UIActivityViewController wrapper: ShareLink can't be presented from a
+/// task-built item, and WireGuard imports `.conf` files from the share sheet.
+struct ActivityShareSheet: UIViewControllerRepresentable {
+    let items: [Any]
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: items, applicationActivities: nil)
+    }
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
 
 // MARK: - Onboarding
