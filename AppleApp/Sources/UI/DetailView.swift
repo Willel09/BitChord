@@ -74,6 +74,8 @@ struct DetailView: View {
     /// popping back restores this page's shelf run underneath it.
     @State private var showAllGrid: ShowAllGrid?
     @State private var artistSignature: ArtistSignature?
+    /// The measured page width (Mac: picks the compact header when narrow).
+    @State private var pageWidth: CGFloat = 1000
 
     /// Whether the window is wide enough for the roomier header controls.
     ///
@@ -81,13 +83,24 @@ struct DetailView: View {
     /// window, and a Mac window can be narrowed to the same width.
     private var isWide: Bool {
         #if os(macOS)
-        true
+        // A narrow Mac page (small window plus sidebar and side panel) gets
+        // the compact header, so its controls wrap instead of being cut off.
+        pageWidth >= 620
         #else
         sizeClass == .regular
         #endif
     }
 
     /// The page's side margin: the desktop panel's 24, the phone's 16.
+    #if os(macOS)
+    /// Records the width from the layout pass without writing state during
+    /// it, and only when it crosses the compact threshold.
+    private static func notePageWidth(_ width: CGFloat, into binding: Binding<CGFloat>) {
+        guard width > 0, (width >= 620) != (binding.wrappedValue >= 620) else { return }
+        DispatchQueue.main.async { binding.wrappedValue = width }
+    }
+    #endif
+
     private var pagePadding: CGFloat {
         isWide ? DS.Metrics.pagePaddingMac : DS.Metrics.pagePadding
     }
@@ -216,6 +229,9 @@ struct DetailView: View {
         return GeometryReader { geo in
             let width = geo.size.width
             let height = geo.size.height
+            #if os(macOS)
+            let _ = Self.notePageWidth(width, into: $pageWidth)
+            #endif
             // Upstream's ARTIST_PHOTO_RATIO = 0.95, capped against the window
             // height so the tracks aren't buried under a portrait hero.
             let artHeight = min(width / 0.95, height * 0.55)
@@ -1903,8 +1919,8 @@ struct DetailView: View {
     }
 
     private func loadCanvas(_ page: DetailPageModel) async {
-        guard kind(of: page) == .album,
-              PlatformSettings.shared.getBoolean(key: "animated_canvas", default: true) else {
+        // canvasAllowed also honours "Canvas over cellular" (off by default).
+        guard kind(of: page) == .album, NetworkQuality.shared.canvasAllowed else {
             canvasURL = nil
             canvasFallbackURL = nil
             return

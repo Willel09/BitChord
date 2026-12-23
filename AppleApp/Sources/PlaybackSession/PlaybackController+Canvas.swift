@@ -119,7 +119,7 @@ extension PlaybackController {
             applyCanvas(payload, query: query, entryID: entryID, identity: identity, generation: generation,
                         afterAlbumMetadataArrived: afterAlbumMetadataArrived)
         } else {
-            CanvasLookupStore.shared.store(nil, for: key)
+            if NetworkQuality.shared.connected { CanvasLookupStore.shared.store(nil, for: key) }
             NSLog("[BitChord] no animated artwork found for '%@' by '%@'%@",
                   query.title, query.artist,
                   afterAlbumMetadataArrived ? " after album metadata arrived" : "")

@@ -22,8 +22,9 @@ struct CanvasLookupPayload: Codable, Equatable {
 /// in-flight lookups.
 ///
 /// Positive results live for [positiveTTL] (a resolved clip rarely stops
-/// existing), negative results only for [negativeTTL] (a provider miss is
-/// often temporary). The cache is an in-memory dictionary backed by a small
+/// existing), negative results for [negativeTTL] (most tracks have no canvas, so a
+/// short TTL re-queried every provider for them all day; misses while
+/// offline are not stored). The cache is an in-memory dictionary backed by a small
 /// on-disk JSON index in the caches directory so a relaunch does not re-hit
 /// every provider for the currently playing track.
 @MainActor
@@ -44,7 +45,7 @@ final class CanvasLookupStore {
     }
 
     private let positiveTTL: TimeInterval = 7 * 24 * 60 * 60
-    private let negativeTTL: TimeInterval = 10 * 60
+    private let negativeTTL: TimeInterval = 6 * 60 * 60
     private let capacity = 200
 
     private var memory: [String: Entry] = [:]

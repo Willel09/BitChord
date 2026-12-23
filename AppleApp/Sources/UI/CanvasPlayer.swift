@@ -409,6 +409,12 @@ final class CanvasVideoView: PlatformCanvasView {
         clearItem()
         let item = AVPlayerItem(asset: CanvasMediaRequest.asset(localURL))
         if load.isHLS {
+            // Apple's canvas ladders top out around 2048×2732 (~60 MB a clip);
+            // a canvas never needs more than a phone-sized frame, so cap the
+            // variant AVPlayer picks.
+            item.preferredMaximumResolution = CGSize(width: 1080, height: 1920)
+            item.preferredPeakBitRate = 3_000_000
+            item.preferredForwardBufferDuration = 8
             // HLS cannot loop gaplessly through AVPlayerLooper (segment
             // boundaries), so it keeps a single item and seeks back to zero
             // when the playlist ends (see the end observer below).

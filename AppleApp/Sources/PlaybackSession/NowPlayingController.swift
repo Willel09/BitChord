@@ -281,6 +281,10 @@ final class NowPlayingController {
         // still resolve normally through the same cache.
         let thermalState = ProcessInfo.processInfo.thermalState
         guard thermalState != .serious, thermalState != .critical else { return }
+        // Nor on cellular / Low Data Mode or in Low Power Mode: each prewarm
+        // downloads and may re-encode a clip the Lock Screen may never show.
+        guard !ProcessInfo.processInfo.isLowPowerModeEnabled else { return }
+        guard !NetworkQuality.shared.metered else { return }
         let compatible = AnimatedArtwork.compatibleAspectRatios
         let preferTall = compatible.isEmpty || compatible.contains(.tall)
         let targetRatio: CGFloat = preferTall ? 3.0 / 4.0 : 1.0

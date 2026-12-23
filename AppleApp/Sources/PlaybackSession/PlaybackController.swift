@@ -117,7 +117,10 @@ final class PlaybackController {
 
     let engine = PlayerEngine()
 
-    var state: PlaybackState = .stopped
+    var state: PlaybackState = .stopped {
+        // Paused or stopped, nothing moves the playhead: tick slowly.
+        didSet { if (oldValue == .playing || oldValue == .buffering) != (state == .playing || state == .buffering) { retunePositionTimer() } }
+    }
     var current: QueueEntry?
     /// Shelf or collection that started this queue, for the player caption.
     var playbackContext: String?
@@ -863,7 +866,9 @@ final class PlaybackController {
     /// Playing runs its own clock. Called on engine start and on every
     /// foreground/background change once the engine is up.
     func installPositionTimer() {
-        let interval = PowerPolicy.positionTickInterval
+        let active = state == .playing || state == .buffering
+        // Idle still polls widget commands and stream recovery, just at 1 Hz.
+        let interval = active ? PowerPolicy.positionTickInterval : max(PowerPolicy.positionTickInterval, 1.0)
         if let positionTimer, positionTimer.isValid, positionTimer.timeInterval == interval { return }
         positionTimer?.invalidate()
         positionTimer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
@@ -927,10 +932,12 @@ final class PlaybackController {
         self.tickListening()
         self.bestPartPositionDidUpdate()
         self.feedAnalysisGovernor()
-        // Every 4 s in the foreground; every 15 s in the background, where the
-        // tick runs at 1 Hz and nobody watches the queue (backgrounding
-        // itself already saved it).
-        if Date().timeIntervalSince(self.lastPersistAt) >= (PowerPolicy.backgrounded ? 15 : 4) {
+        // Every 15 s in the foreground; every 30 s in the background, where the
+        // tick runs at 1 Hz and nobody watches the queue (backgrounding,
+        // pausing and every track change already save it). Each save encodes
+        // the whole playlist context, so a crash costing a few seconds of
+        // position is the cheaper trade.
+        if Date().timeIntervalSince(self.lastPersistAt) >= (PowerPolicy.backgrounded ? 30 : 15) {
             self.lastPersistAt = Date()
             self.persistSession()
             PowerDiagnostics.shared.note(.sessionWrite)

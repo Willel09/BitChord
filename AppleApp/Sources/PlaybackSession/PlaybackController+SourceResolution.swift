@@ -83,7 +83,6 @@ extension PlaybackController {
             // Kotlin's Int.max crosses the bridge as Int32.max. Normalize that
             // sentinel before applying stream caps in Swift-only source paths.
             let maxKbps = configuredMaximum >= Int(Int32.max) ? Int.max : configuredMaximum
-            NSLog("[BitChord] playback quality requested=\(streamQuality) network=\(NetworkQuality.shared.metered ? "metered" : "unmetered")")
             return ResolvePrefs(
                 maxKbps: maxKbps,
                 wantLossless: streamQuality == "LOSSLESS",
@@ -687,7 +686,9 @@ extension PlaybackController {
     /// Warm short-lived stream URLs for the upcoming queue window. This does
     /// not request media bytes; the opening range remains coupled to playback.
     func warmUpcoming(around index: Int, generation: UInt64) {
-        guard state == .playing || state == .buffering || state == .paused else { return }
+        // Not while paused: a restored session must not resolve streams
+        // before the user presses Play.
+        guard state == .playing || state == .buffering else { return }
         guard NetworkQuality.shared.connected, !OfflinePlaybackPolicy.isEnabled, repeatMode != .one else {
             urlPrefetchTask?.cancel(); urlPrefetchFingerprint = nil
             return
@@ -699,8 +700,12 @@ extension PlaybackController {
         // needs the current file, which is already loaded.
         // The shared resolver caches issued URLs for 20 seconds. Keep the work
         // within that freshness window and cap it to a visible queue-sized set.
+        // Only the next row: a resolved URL stays cached for 20 s, so rows
+        // further ahead expired unused and cost a player request each. The
+        // next row's URL is picked up by the next-track preparation, which
+        // starts within that window.
         let metered = NetworkQuality.shared.metered
-        let prefetchCount = metered ? 1 : 3
+        let prefetchCount = 1
         let prefetch = queue.dropFirst(index + 1).prefix(prefetchCount).filter {
             $0.source.hasPrefix("yt:") && !$0.id.hasPrefix("saavn:")
         }

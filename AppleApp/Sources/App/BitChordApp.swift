@@ -49,6 +49,11 @@ struct BitChordApp: App {
         // to start with the artwork, and the pill's toggle to turn the picture
         // on for this session only.
         UserDefaults.standard.set(false, forKey: "show_music_videos")
+        #if !DEBUG
+        // The shared core logs every resolve/lyrics/canvas step (with three
+        // regex passes per line) unless the host turns it off.
+        DebugLog.shared.enabled = false
+        #endif
         #if os(iOS)
         // Self-signed installs (Sources/SelfRefresh): first exclude
         // Documents/SelfSign from backups and move credentials.json into the
