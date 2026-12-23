@@ -288,6 +288,8 @@ extension PlaybackController {
         // no lyrics. Upstream defers and re-runs on the length; so does this.
         if lyricsNeedsDurationRefresh, seconds > 0, let entry = current {
             lyricsNeedsDurationRefresh = false
+            // A lookup made without the length is not the answer to keep.
+            LyricsMemo.forget(entry.id)
             fetchLyrics(for: entry)
         }
     }
@@ -303,6 +305,7 @@ extension PlaybackController {
     /// is the part that makes those settings mean something.
     func refetchLyrics() {
         guard let entry = current else { return }
+        LyricsMemo.forget(entry.id)
         fetchLyrics(for: entry)
     }
 
