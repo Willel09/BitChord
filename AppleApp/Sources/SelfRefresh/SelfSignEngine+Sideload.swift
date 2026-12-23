@@ -30,6 +30,29 @@ struct SideloadSelfSignEngine: SelfSignEngine {
         Sideload_deviceReachable(pairingPlistPath: pairingPlistPath, host: host, timeoutMs: timeoutMs)
     }
 
+    func diagnoseTunnel(pairingPlistPath: String, host: String, timeoutMs: UInt32) -> LockdownCheck {
+        let d = Sideload_diagnoseTunnel(pairingPlistPath: pairingPlistPath, host: host, timeoutMs: timeoutMs)
+        let stage: LockdownStage
+        switch d.stage {
+        case .ok: stage = .ok
+        case .pairingFile: stage = .pairingFile
+        case .connect: stage = .connect
+        case .lockdown: stage = .lockdown
+        case .session: stage = .session
+        case .wrongDevice: stage = .wrongDevice
+        }
+        return LockdownCheck(stage: stage, detail: d.detail, elapsedMs: d.elapsedMs)
+    }
+
+    func proxyStatus() -> TunnelProxyStatus {
+        let s = Sideload_loopbackProxyStatus()
+        return TunnelProxyStatus(running: s.running, listening: s.listening, datagrams: s.datagrams,
+            handshakes: s.handshakes, handshakeFailures: s.handshakeFailures, initiationsSent: s.initiationsSent,
+            tunnelPackets: s.tunnelPackets, swapped: s.swapped, dropped: s.dropped, rebinds: s.rebinds,
+            secondsSinceHandshake: s.secondsSinceHandshake, secondsSinceDatagram: s.secondsSinceDatagram,
+            lastError: s.lastError, lastDropped: s.lastDropped)
+    }
+
     func refreshSelf(
         _ request: SelfRefreshRequest,
         progress: @escaping @Sendable (Double, String) -> Void,
@@ -119,5 +142,9 @@ private func Sideload_refreshSelf(req: RefreshRequest, listener: RefreshListener
 }
 private func Sideload_wireguardKeys() -> WireguardKeys { wireguardKeys() }
 private func Sideload_cancelRefresh() { cancelRefresh() }
+private func Sideload_diagnoseTunnel(pairingPlistPath: String, host: String, timeoutMs: UInt32) -> TunnelDiagnosis {
+    diagnoseTunnel(pairingPlistPath: pairingPlistPath, host: host, timeoutMs: timeoutMs)
+}
+private func Sideload_loopbackProxyStatus() -> ProxyStatus { loopbackProxyStatus() }
 #endif
 #endif

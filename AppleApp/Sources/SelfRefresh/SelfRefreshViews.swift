@@ -135,7 +135,7 @@ struct SelfRefreshAlerts: ViewModifier {
             }
             Button(String(localized: "Cancel"), role: .cancel) { manager.prompt = nil }
         case .failure(let failure):
-            if failure == .notReachable {
+            if failure.isTunnel {
                 Button(String(localized: "Try again")) {
                     manager.prompt = nil
                     manager.refreshNow(confirmed: true)
@@ -440,6 +440,13 @@ struct TunnelStatusRow: View {
                 Text(detail)
                     .font(.subheadline)
                     .foregroundStyle(DS.Palette.textSubdued)
+                if manager.tunnelState == .unreachable, let technical = manager.tunnelDetail, !technical.isEmpty {
+                    // The core's own words (also in the diagnostic log as "selfsign:").
+                    Text(technical)
+                        .font(.caption2.monospaced())
+                        .foregroundStyle(DS.Palette.textMuted)
+                        .textSelection(.enabled)
+                }
             }
             Spacer()
             if manager.tunnelState == .checking { ProgressView() }
@@ -470,6 +477,10 @@ struct TunnelStatusRow: View {
         switch manager.tunnelState {
         case .reachable: return String(localized: "BitChord can reach this iPhone at 10.7.0.1.")
         case .unreachable:
+            if let problem = manager.tunnelProblem {
+                // Stage + advice, so a screenshot says where it fails.
+                return String(localized: "Stage: \(problem.stage). \(problem.title)")
+            }
             if !manager.engine.isAvailable { return String(localized: "Self-refresh isn’t included in this build.") }
             if !SelfSignStore.hasPairingFile { return String(localized: "Pairing file missing — run BitChord iPhone Setup on your Mac.") }
             return manager.tunnel == .wireGuard

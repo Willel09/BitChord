@@ -99,7 +99,11 @@ final class SelfRefreshManager {
     var showOnboarding = false
     var twoFactorCode = ""
 
-    @ObservationIgnored private var proxyRunning = false
+    /// Why the last tunnel check failed (nil when reachable / not checked).
+    private(set) var tunnelProblem: TunnelProblem?
+    /// The core's detail for `tunnelProblem` (English, for the log and the row).
+    private(set) var tunnelDetail: String?
+    @ObservationIgnored private var lastLoggedTunnel: String?
     @ObservationIgnored private var promptedExpiringThisLaunch = false
     @ObservationIgnored private let twoFactor = TwoFactorBridge()
     @ObservationIgnored private var tunnelPoll: Task<Void, Never>?
@@ -176,6 +180,9 @@ final class SelfRefreshManager {
         bootstrap()
         expiry = SelfSignStore.profileExpiry
         Self.scheduleBackgroundRefresh()
+        // iOS may have defuncted the peer's socket while BitChord was suspended
+        // (e.g. while the user switched the tunnel on in WireGuard).
+        startProxyIfNeeded()
         guard isAvailable, needsRefresh, !phase.isRunning, prompt == nil, !showOnboarding,
               !promptedExpiringThisLaunch else { return }
         if isPlaybackActive, (timeRemaining ?? 0) > Self.urgentWindow { return }
@@ -187,42 +194,86 @@ final class SelfRefreshManager {
 
     // MARK: Proxy + tunnel
 
+    /// Starts the loopback WireGuard peer, or replaces it when it no longer
+    /// answers (the core probes it). Cheap; called on launch and foreground.
     private func startProxyIfNeeded() {
-        guard isAvailable, tunnel == .wireGuard, !proxyRunning else { return }
+        guard isAvailable, tunnel == .wireGuard else { return }
         let engine = engine
         Task.detached(priority: .utility) {
-            let ok = (try? engine.startLoopbackProxy(bind: WireGuardProfile.proxyBind)) != nil
-            await MainActor.run { self.proxyRunning = ok }
+            _ = Self.ensureProxy(engine)
+        }
+    }
+
+    /// Off the main actor. Returns the error text when the peer can't run.
+    nonisolated private static func ensureProxy(_ engine: SelfSignEngine) -> String? {
+        do {
+            try engine.startLoopbackProxy(bind: WireGuardProfile.proxyBind)
+            return nil
+        } catch {
+            let text = (error as? SelfSignFailure)?.message ?? error.localizedDescription
+            SelfSignLog.log("proxy start on \(WireGuardProfile.proxyBind) failed: \(text)")
+            return text
         }
     }
 
     private func stopProxy() {
-        guard proxyRunning else { return }
-        proxyRunning = false
         let engine = engine
         Task.detached(priority: .utility) { engine.stopLoopbackProxy() }
     }
 
-    /// One reachability probe through the tunnel.
+    /// One reachability check through the tunnel, with the failing stage in
+    /// `tunnelProblem`. `verbose` logs even an unchanged result (refreshes).
     @discardableResult
-    func checkTunnel() async -> Bool {
-        guard isAvailable, SelfSignStore.hasPairingFile else {
-            tunnelState = .unreachable
-            return false
+    func checkTunnel(verbose: Bool = false) async -> Bool {
+        guard isAvailable else {
+            return finishCheck(.unavailable, detail: nil, verbose: verbose)
+        }
+        guard SelfSignStore.hasPairingFile else {
+            return finishCheck(.pairingFile, detail: SelfSignStore.pairingFile.lastPathComponent + " not found", verbose: verbose)
         }
         if tunnelState != .reachable { tunnelState = .checking }
-        if tunnel == .wireGuard && !proxyRunning {
-            let engine = engine
-            let ok = await Task.detached { (try? engine.startLoopbackProxy(bind: WireGuardProfile.proxyBind)) != nil }.value
-            proxyRunning = ok
-        }
         let engine = engine
         let path = SelfSignStore.pairingFile.path
-        let reachable = await Task.detached(priority: .userInitiated) {
-            engine.deviceReachable(pairingPlistPath: path, host: WireGuardProfile.tunnelHost, timeoutMs: 3000)
+        let wireGuard = tunnel == .wireGuard
+        let result = await Task.detached(priority: .userInitiated) { () -> (LockdownCheck, TunnelProxyStatus?, TunnelProxyStatus?, String?) in
+            var proxyError: String?
+            var before: TunnelProxyStatus?
+            if wireGuard {
+                proxyError = Self.ensureProxy(engine)
+                before = engine.proxyStatus()
+            }
+            let check = engine.diagnoseTunnel(pairingPlistPath: path, host: WireGuardProfile.tunnelHost, timeoutMs: 3000)
+            let after = wireGuard ? engine.proxyStatus() : nil
+            return (check, before, after, proxyError)
         }.value
-        tunnelState = reachable ? .reachable : .unreachable
-        return reachable
+        let (check, before, after, proxyError) = result
+        let problem = proxyError != nil ? .proxyNotRunning : TunnelProblem.classify(check, before: before, after: after)
+        let shown = proxyError ?? check.detail
+        var detail = shown
+        if let after { detail += " | " + after.summary }
+        if problem == nil {
+            if verbose || lastLoggedTunnel != "ok" {
+                SelfSignLog.log("tunnel ok (\(tunnel.rawValue), \(check.elapsedMs) ms): \(detail)")
+                lastLoggedTunnel = "ok"
+            }
+            tunnelProblem = nil
+            tunnelDetail = nil
+            tunnelState = .reachable
+            return true
+        }
+        return finishCheck(problem!, detail: detail, shown: shown, verbose: verbose)
+    }
+
+    private func finishCheck(_ problem: TunnelProblem, detail: String?, shown: String? = nil, verbose: Bool) -> Bool {
+        let key = "\(tunnel.rawValue)/\(problem.rawValue)"
+        if verbose || lastLoggedTunnel != key {
+            SelfSignLog.log("tunnel unreachable [\(problem.stage)] mode=\(tunnel.rawValue): \(detail ?? "-")")
+            lastLoggedTunnel = key
+        }
+        tunnelProblem = problem
+        tunnelDetail = shown ?? detail
+        tunnelState = .unreachable
+        return false
     }
 
     /// Live indicator while a view shows the tunnel status.
@@ -386,8 +437,9 @@ final class SelfRefreshManager {
             return false
         }
         phase = .checkingTunnel
-        guard await checkTunnel() else {
-            fail(.notReachable, interactive: interactive)
+        SelfSignLog.log("refresh start (\(interactive ? "interactive" : "background"), tunnel=\(tunnel.rawValue)\(update.map { ", update to \($0.version)" } ?? ""))")
+        guard await checkTunnel(verbose: true) else {
+            fail(.tunnel(tunnelProblem ?? .connectTimeout, detail: tunnelDetail ?? ""), interactive: interactive)
             return false
         }
 
@@ -490,6 +542,7 @@ final class SelfRefreshManager {
     }
 
     private func fail(_ failure: SelfSignFailure, interactive: Bool) {
+        SelfSignLog.log("refresh failed (\(interactive ? "interactive" : "background")): \(failure.message)")
         phase = .failed(failure)
         record(.init(date: .now, succeeded: false, message: failure.message, expires: expiry))
         guard interactive else { return }
