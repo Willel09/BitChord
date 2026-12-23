@@ -1205,7 +1205,7 @@ private struct QueueRow: Identifiable {
 
 // MARK: - Queue playlist picker
 
-private struct QueuePlaylistPickerRequest: Identifiable {
+struct QueuePlaylistPickerRequest: Identifiable {
     let id = UUID()
     let entries: [QueueEntry]
 }
@@ -1215,7 +1215,7 @@ private struct QueuePlaylistPickerRequest: Identifiable {
 /// videoId; the queue's bulk "add to playlist" needs to fan a set of entries
 /// out to one or more playlists, so this sheet lists the user's playlists with
 /// checkboxes, creates a new playlist when requested, and adds every entry.
-private struct QueuePlaylistPickerSheet: View {
+struct QueuePlaylistPickerSheet: View {
     let entries: [QueueEntry]
     @Environment(\.dismiss) private var dismiss
     @Environment(ToastCenter.self) private var toast

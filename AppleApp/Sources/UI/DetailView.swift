@@ -62,6 +62,11 @@ struct DetailView: View {
     /// Narrows the track list in place, like upstream's search circle in the
     /// release header. Off until tapped, so a long list reads as a list first.
     @State private var searching = false
+    /// Playlist track order (Sort menu); remembered per playlist.
+    @State private var sort: PlaylistSort = .custom
+    /// Selected row ids while selecting songs; nil when not selecting.
+    @State private var selection: Set<String>?
+    @State private var bulkPlaylistRequest: QueuePlaylistPickerRequest?
     /// Library state of the promoted latest release, read lazily (upstream's
     /// `releaseLibrary`) so its save circle reflects the truth without loading
     /// the whole release page up front.
@@ -178,7 +183,14 @@ struct DetailView: View {
             pinned = PlaylistPinning.pinnedIds().contains(browseId)
             await load()
         }
-        .onAppear { mirrorPlaybackContext() }
+        .onAppear {
+            mirrorPlaybackContext()
+            sort = PlaylistSort.stored(for: browseId)
+        }
+        .onChange(of: sort) { _, value in PlaylistSort.store(value, for: browseId) }
+        .sheet(item: $bulkPlaylistRequest) { request in
+            QueuePlaylistPickerSheet(entries: request.entries)
+        }
         .onReceive(NotificationCenter.default.publisher(for: LibraryActions.playlistItemRemoved)) { note in
             guard note.object as? String == browseId, let id = note.userInfo?["setVideoId"] as? String else { return }
             page?.songs.removeAll { $0.setVideoId == id }
@@ -271,6 +283,10 @@ struct DetailView: View {
                         if !page.songs.isEmpty {
                             if searching {
                                 searchField(tint: tint)
+                            }
+                            if !isArtist, page.songs.count > 1 {
+                                playlistTools(page)
+                                    .padding(.horizontal, pagePadding - 8)
                             }
                             trackList(page, width: width)
                                 .padding(.horizontal, pagePadding - 8)
@@ -1317,7 +1333,7 @@ struct DetailView: View {
     // Keep recommendation rows out of playlist editing, numbering and saved membership.
     private func smartRows(_ page: DetailPageModel) -> [QueueEntry] {
         guard controller.smartShuffleEnabled, controller.isPlaybackContextActive(browseId),
-              kind(of: page) == .playlist, filter.isEmpty else { return [] }
+              kind(of: page) == .playlist, filter.isEmpty, activeSort(page) == .custom else { return [] }
         #if os(iOS)
         guard editMode != .active else { return [] }
         #endif
@@ -1341,14 +1357,103 @@ struct DetailView: View {
         }
     }
 
+    /// Sorting applies to playlists only; albums keep their track order.
+    private func activeSort(_ page: DetailPageModel) -> PlaylistSort {
+        kind(of: page) == .playlist ? sort : .custom
+    }
+
+    private func orderedSongs(_ page: DetailPageModel) -> [DetailPageModel.SongPayload] {
+        activeSort(page).apply(page.songs)
+    }
+
+    private func toggleSelection(_ rowID: String) {
+        guard var set = selection else { return }
+        if set.contains(rowID) { set.remove(rowID) } else { set.insert(rowID) }
+        selection = set
+    }
+
+    /// The selected songs in the order the list shows them.
+    private func selectedSongs(_ page: DetailPageModel) -> [DetailPageModel.SongPayload] {
+        guard let selection else { return [] }
+        return orderedSongs(page).filter { selection.contains($0.rowID) }
+    }
+
+    private func playlistTools(_ page: DetailPageModel) -> some View {
+        let fallback = page.thumbnailUrl
+        let owned = kind(of: page) == .playlist && page.playlistOwned == true && auth.signedIn
+        return PlaylistToolsBar(
+            sort: $sort,
+            sortable: kind(of: page) == .playlist,
+            selection: $selection,
+            allRowIDs: orderedSongs(page).map(\.rowID),
+            canRemove: owned,
+            play: {
+                let entries = selectedSongs(page).map { toEntry($0, fallbackArt: fallback) }
+                guard !entries.isEmpty else { return }
+                controller.play(entries, at: 0, context: page.title, contextID: nil,
+                                shuffleRequested: controller.shuffleEnabled, boundedContext: true)
+                selection = nil
+            },
+            playNext: {
+                let entries = selectedSongs(page).map { toEntry($0, fallbackArt: fallback) }
+                controller.playNext(entries)
+                toast.queueNotice(String(localized: "\(entries.count) songs play next"))
+                selection = nil
+            },
+            addToQueue: {
+                let entries = selectedSongs(page).map { toEntry($0, fallbackArt: fallback) }
+                entries.forEach { controller.addToQueue($0) }
+                toast.queueNotice(String(localized: "Added \(entries.count) songs to the queue"))
+                selection = nil
+            },
+            addToPlaylist: {
+                let entries = selectedSongs(page).map { toEntry($0, fallbackArt: fallback) }
+                guard !entries.isEmpty else { return }
+                bulkPlaylistRequest = QueuePlaylistPickerRequest(entries: entries)
+                selection = nil
+            },
+            remove: { confirmRemoveSelected(page) }
+        )
+    }
+
+    private func confirmRemoveSelected(_ page: DetailPageModel) {
+        // Same ids the single-row Remove sends (ActionMenus.songContextMenu).
+        let rows = selectedSongs(page).compactMap { song in song.setVideoId.map { ($0, song.removedVideoId ?? song.videoId) } }
+        guard !rows.isEmpty else { return }
+        let playlistId = browseId
+        let count = rows.count
+        toast.requestConfirmation(ConfirmationRequest(
+            title: String(localized: "Remove \(count) songs?"),
+            message: String(localized: "They will be removed from this playlist. This cannot be undone."),
+            confirm: String(localized: "Remove from Playlist")
+        ) {
+            selection = nil
+            Task {
+                var failed = 0
+                for (setVideoId, videoId) in rows {
+                    if await LibraryActions.removeFromPlaylist(playlistId: playlistId, setVideoId: setVideoId, videoId: videoId) != nil {
+                        failed += 1
+                    }
+                }
+                if failed == 0 {
+                    toast.show(String(localized: "Removed \(count) songs"))
+                } else {
+                    toast.show(String(localized: "Couldn't remove \(failed) of \(count) songs"), kind: .failure)
+                }
+            }
+        })
+    }
+
     @ViewBuilder
     private func trackList(_ page: DetailPageModel, width: CGFloat) -> some View {
         let fallback = page.thumbnailUrl
-        let songs = page.songs.filter {
+        let ordered = orderedSongs(page)
+        let songs = ordered.filter {
             filter.isEmpty || $0.title.localizedCaseInsensitiveContains(filter) || $0.artist.localizedCaseInsensitiveContains(filter)
         }
-        let owned = page.playlistOwned == true && filter.isEmpty
-        let recommendations = smartRows(page)
+        // Reorder needs the playlist's own order, all rows and no selection.
+        let owned = page.playlistOwned == true && filter.isEmpty && activeSort(page) == .custom && selection == nil
+        let recommendations = selection == nil ? smartRows(page) : []
 
         if kind(of: page) == .artist {
             VStack(alignment: .leading, spacing: 8) {
@@ -1446,12 +1551,12 @@ struct DetailView: View {
                 tableHeader(showsAlbum: kind(of: page) == .playlist)
                 LazyVStack(spacing: 0) {
                     ForEach(Array(songs.enumerated()), id: \.element.rowID) { index, song in
-                        SongRow(
+                        let row = SongRow(
                             entry: toEntry(song, fallbackArt: fallback),
                             play: {
                                 controller.play(
-                                    page.songs.map { toEntry($0, fallbackArt: fallback) },
-                                    at: page.songs.firstIndex(where: { $0.rowID == song.rowID }) ?? index,
+                                    ordered.map { toEntry($0, fallbackArt: fallback) },
+                                    at: ordered.firstIndex(where: { $0.rowID == song.rowID }) ?? index,
                                     context: page.title, contextID: browseId,
                                     shuffleRequested: controller.shuffleEnabled,
                                     boundedContext: true, continuationToken: handoffContinuation(page)
@@ -1464,6 +1569,15 @@ struct DetailView: View {
                             index: tableIndex(index),
                             showsAlbum: kind(of: page) == .playlist
                         )
+                        Group {
+                            if let selected = selection {
+                                SelectableTrackRow(selected: selected.contains(song.rowID)) {
+                                    toggleSelection(song.rowID)
+                                } row: { row }
+                            } else {
+                                row
+                            }
+                        }
                         .onAppear {
                             if song.rowID == songs.last?.rowID {
                                 requestMoreIfNeeded()
