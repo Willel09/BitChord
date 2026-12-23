@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=1920, height=1080, user-scalable=no">
+  <title>BitChord</title>
+  <link rel="stylesheet" href="css/app.css">
+  <link rel="stylesheet" href="css/icons.css">
+</head>
+<body>
+  <div id="shell" class="layer" hidden>
+    <nav id="rail" data-zone="nav">
+      <div class="brand"><img src="icon.png" alt=""><span>BitChord</span></div>
+      <div class="nav-items">
+        <div class="nav focusable" data-action="nav" data-view="home" data-key="nav-home"><i class="ic ic-home"></i><span>Home</span></div>
+        <div class="nav focusable" data-action="nav" data-view="search" data-key="nav-search"><i class="ic ic-search"></i><span>Search</span></div>
+        <div class="nav focusable" data-action="nav" data-view="albums" data-key="nav-albums"><i class="ic ic-album"></i><span>Albums</span></div>
+        <div class="nav focusable" data-action="nav" data-view="artists" data-key="nav-artists"><i class="ic ic-artist"></i><span>Artists</span></div>
+        <div class="nav focusable" data-action="nav" data-view="songs" data-key="nav-songs"><i class="ic ic-note"></i><span>Songs</span></div>
+        <div class="nav focusable" data-action="nav" data-view="queue" data-key="nav-queue"><i class="ic ic-queue"></i><span>Queue</span></div>
+      </div>
+      <div class="nav focusable nav-bottom" data-action="nav" data-view="settings" data-key="nav-settings"><i class="ic ic-gear"></i><span>Settings</span></div>
+    </nav>
+    <main id="main" class="scroll-y"></main>
+    <footer id="bar" data-zone="bar" class="empty">
+      <div class="bar-track focusable" data-action="now-playing" data-key="bar-track">
+        <div class="art small" id="bar-art"></div>
+        <div class="bar-text"><div class="bar-title" id="bar-title">Nothing playing</div><div class="bar-sub" id="bar-sub">Pick something to play</div></div>
+      </div>
+      <div class="bar-controls">
+        <div class="ctl focusable" data-action="shuffle" data-key="bar-shuffle" title="Shuffle"><i class="ic ic-shuffle"></i></div>
+        <div class="ctl focusable" data-action="previous" data-key="bar-prev" title="Previous"><i class="ic ic-prev"></i></div>
+        <div class="ctl ctl-main focusable" data-action="toggle" data-key="bar-toggle" title="Play"><i class="ic ic-play" id="bar-toggle-icon"></i></div>
+        <div class="ctl focusable" data-action="next" data-key="bar-next" title="Next"><i class="ic ic-next"></i></div>
+        <div class="ctl focusable" data-action="repeat" data-key="bar-repeat" title="Repeat"><i class="ic ic-repeat"></i></div>
+      </div>
+      <div class="bar-progress">
+        <span id="bar-pos">0:00</span>
+        <div class="progress"><div class="fill" id="bar-fill"></div></div>
+        <span id="bar-dur">0:00</span>
+      </div>
+    </footer>
+  </div>
+
+  <section id="setup" class="layer" hidden>
+    <div class="setup-card">
+      <div class="brand big"><img src="icon.png" alt=""><span>BitChord</span></div>
+      <h1>Connect to your music</h1>
+      <p class="lede">BitChord on the TV plays the music library on your computer through the BitChord TV Companion.
+        Start it on a computer on this network, then enter the address and PIN it shows.</p>
+      <label for="setup-host">Companion address</label>
+      <input id="setup-host" class="field focusable" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="192.168.1.20:8765" data-key="setup-host">
+      <label for="setup-pin">Pairing PIN</label>
+      <input id="setup-pin" class="field focusable" type="text" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="6 digits" data-key="setup-pin">
+      <div class="btn primary focusable" data-action="connect" data-key="setup-connect">Connect</div>
+      <p id="setup-status" class="status" role="status"></p>
+      <p class="hint">On the computer: <code>python3 bitchord_tv_server.py --music ~/Music</code></p>
+    </div>
+  </section>
+
+  <section id="player" class="layer" hidden>
+    <div class="np-backdrop" id="np-backdrop"></div>
+    <div class="np-body">
+      <div class="np-left">
+        <div class="art huge" id="np-art"></div>
+      </div>
+      <div class="np-right">
+        <div class="np-kicker" id="np-kicker">Now playing</div>
+        <div class="np-title" id="np-title"></div>
+        <div class="np-sub" id="np-sub"></div>
+        <div class="np-progress focusable" data-action="seekbar" data-key="np-seek" id="np-seek">
+          <div class="progress big"><div class="fill" id="np-fill"></div><div class="knob" id="np-knob"></div></div>
+          <div class="np-times"><span id="np-pos">0:00</span><span id="np-dur">0:00</span></div>
+        </div>
+        <div class="np-controls" data-zone="np-controls">
+          <div class="ctl focusable" data-action="shuffle" data-key="np-shuffle"><i class="ic ic-shuffle"></i></div>
+          <div class="ctl focusable" data-action="previous" data-key="np-prev"><i class="ic ic-prev"></i></div>
+          <div class="ctl ctl-main big focusable" data-action="toggle" data-key="np-toggle"><i class="ic ic-play" id="np-toggle-icon"></i></div>
+          <div class="ctl focusable" data-action="next" data-key="np-next"><i class="ic ic-next"></i></div>
+          <div class="ctl focusable" data-action="repeat" data-key="np-repeat"><i class="ic ic-repeat"></i></div>
+        </div>
+        <div class="np-up">
+          <div class="np-up-head">Up next</div>
+          <div id="np-upnext" data-zone="np-up"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="sheet" class="layer" hidden>
+    <div class="sheet-card" id="sheet-card" data-zone="sheet"></div>
+  </section>
+
+  <div id="toast" role="status" aria-live="polite"></div>
+  <audio id="audio" preload="auto"></audio>
+
+  <script src="js/util.js"></script>
+  <script src="js/keys.js"></script>
+  <script src="js/queue.js"></script>
+  <script src="js/focus.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/player.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
