@@ -1,14 +1,20 @@
 import Foundation
-import Security
 
 // MARK: - Protocol events (see docs/self-sign/CONTRACT.md)
 
-struct DeviceInfo: Equatable {
+struct DeviceInfo: Equatable, Identifiable {
     var udid: String
     var name: String
     var ios: String
     var paired: Bool
     var developerMode: Bool
+    var connection: String = "usb"
+    var id: String { udid }
+}
+
+struct PhoneNumber: Identifiable, Equatable {
+    var id: Int
+    var number: String
 }
 
 struct CertInfo: Identifiable, Equatable {
@@ -22,11 +28,20 @@ enum SetupEvent {
     case step(step: String, state: String, message: String)
     case device(DeviceInfo)
     case needCredentials
-    case needTwoFactor(method: String)
+    case needTwoFactor(method: String, numbers: [PhoneNumber], lastError: String?)
+    case savedAccount(String)
+    case chooseDevice([DeviceInfo])
     case tooManyCertificates([CertInfo])
     case progress(fraction: Double, message: String)
     case error(code: String, message: String)
     case done(bundleID: String, expires: String)
+
+    static func device(from o: [String: Any]) -> DeviceInfo {
+        DeviceInfo(udid: o["udid"] as? String ?? "", name: o["name"] as? String ?? "",
+                   ios: o["ios"] as? String ?? "", paired: (o["paired"] as? Bool) ?? false,
+                   developerMode: (o["developer_mode"] as? Bool) ?? true,
+                   connection: o["connection"] as? String ?? "usb")
+    }
 
     static func parse(line: String) -> SetupEvent? {
         guard let data = line.data(using: .utf8),
@@ -35,12 +50,17 @@ enum SetupEvent {
         func s(_ k: String) -> String { (o[k] as? String) ?? "" }
         switch ev {
         case "step": return .step(step: s("step"), state: s("state"), message: s("message"))
-        case "device":
-            return .device(DeviceInfo(udid: s("udid"), name: s("name"), ios: s("ios"),
-                                      paired: (o["paired"] as? Bool) ?? false,
-                                      developerMode: (o["developer_mode"] as? Bool) ?? true))
+        case "device": return .device(device(from: o))
         case "need_credentials": return .needCredentials
-        case "need_two_factor": return .needTwoFactor(method: s("method"))
+        case "need_two_factor":
+            let nums = ((o["numbers"] as? [[String: Any]]) ?? []).compactMap { n -> PhoneNumber? in
+                guard let id = n["id"] as? Int, let num = n["number"] as? String else { return nil }
+                return PhoneNumber(id: id, number: num)
+            }
+            return .needTwoFactor(method: s("method"), numbers: nums, lastError: o["last_error"] as? String)
+        case "saved_account": return .savedAccount(s("apple_id"))
+        case "choose_device":
+            return .chooseDevice(((o["devices"] as? [[String: Any]]) ?? []).map { device(from: $0) })
         case "too_many_certificates":
             let arr = (o["certificates"] as? [[String: Any]]) ?? []
             return .tooManyCertificates(arr.map {
@@ -68,22 +88,6 @@ protocol SetupBackend {
     func start(args: [String],
                onEvent: @escaping (SetupEvent) -> Void,
                onExit: @escaping (Int32) -> Void) -> SetupSession
-    /// Apple ID remembered by the CLI in the Keychain, if any.
-    func rememberedAppleID() -> String?
-}
-
-enum Keychain {
-    static let service = "app.bitchord.iphone-setup"
-    static func rememberedAccount() -> String? {
-        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
-                                kSecAttrService as String: service,
-                                kSecReturnAttributes as String: true,
-                                kSecMatchLimit as String: kSecMatchLimitOne]
-        var out: CFTypeRef?
-        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess,
-              let d = out as? [String: Any] else { return nil }
-        return d[kSecAttrAccount as String] as? String
-    }
 }
 
 // MARK: - Real CLI backend
@@ -173,8 +177,6 @@ struct CLIBackend: SetupBackend {
         }
         return s
     }
-
-    func rememberedAppleID() -> String? { Keychain.rememberedAccount() }
 }
 
 // MARK: - Mock backend (launch arg -mock)
@@ -187,8 +189,6 @@ final class MockSession: SetupSession {
 }
 
 struct MockBackend: SetupBackend {
-    func rememberedAppleID() -> String? { nil }
-
     func start(args: [String], onEvent: @escaping (SetupEvent) -> Void, onExit: @escaping (Int32) -> Void) -> SetupSession {
         let s = MockSession()
         let q = DispatchQueue.main
@@ -206,7 +206,12 @@ struct MockBackend: SetupBackend {
         case "devices":
             after(0.3) {
                 onEvent(.device(DeviceInfo(udid: "00008110-MOCK", name: "William's iPhone", ios: "18.2",
-                                           paired: true, developerMode: false)))
+                                           paired: !CommandLine.arguments.contains("-mock-untrusted"), developerMode: false)))
+                if CommandLine.arguments.contains("-mock-two") {
+                    onEvent(.device(DeviceInfo(udid: "00008101-MOCK2", name: "Work iPhone", ios: "17.6",
+                                               paired: true, developerMode: true)))
+                }
+                if CommandLine.arguments.contains("-mock-saved") { onEvent(.savedAccount("me@example.com")) }
                 onExit(0)
             }
         case "install", "refresh-usb":
@@ -217,7 +222,7 @@ struct MockBackend: SetupBackend {
                 apple = c["apple_id"] as? String ?? ""
                 onEvent(.progress(fraction: 0.1, message: "Signing in to Apple…"))
                 after(0.8) {
-                    onEvent(.needTwoFactor(method: "device"))
+                    onEvent(.needTwoFactor(method: "device", numbers: [PhoneNumber(id: 1, number: "•• •• •• 42")], lastError: nil))
                     waitFor("two_factor") { _ in
                         onEvent(.progress(fraction: 0.3, message: "Preparing your signing certificate…"))
                         func finish() {
