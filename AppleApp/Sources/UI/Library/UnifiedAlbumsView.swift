@@ -91,7 +91,7 @@ struct UnifiedAlbumsView: View {
                     }
                     .padding(.vertical, 20)
                 }
-                .refreshable { await load(force: true) }
+                .pageRefreshable { await load(force: true) }
             }
         }
         .dsPageBackground()

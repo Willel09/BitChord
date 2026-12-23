@@ -37,7 +37,7 @@ struct RadioView: View {
                 ToolbarItem(placement: .topBarTrailing) { TopBarAccountButton() }
             }
             #endif
-            .refreshable {
+            .pageRefreshable {
                 guard auth.signedIn else { return }
                 await model.load(force: true)
             }

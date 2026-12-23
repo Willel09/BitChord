@@ -2,8 +2,12 @@ import SwiftUI
 
 extension PlaybackController {
     var shuffleSymbol: String { "shuffle" }
-    var shuffleLabel: String { shuffleEnabled ? "Shuffle on" : "Shuffle off" }
-    var smartShuffleLabel: String { smartShuffleEnabled ? "Smart Shuffle on" : "Smart Shuffle off" }
+    // Localized here: these Strings go to String-taking APIs (Label, help,
+    // accessibility labels) that show them verbatim.
+    var shuffleLabel: String { shuffleEnabled ? String(localized: "Shuffle on") : String(localized: "Shuffle off") }
+    var smartShuffleLabel: String {
+        smartShuffleEnabled ? String(localized: "Smart Shuffle on") : String(localized: "Smart Shuffle off")
+    }
 }
 
 struct SmartShuffleToggle: View {

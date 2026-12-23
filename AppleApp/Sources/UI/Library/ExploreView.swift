@@ -30,7 +30,7 @@ struct MoodDirectory: View {
 
     var body: some View {
         content
-            .refreshable { await moods.load(force: true) }
+            .pageRefreshable { await moods.load(force: true) }
             .task(id: auth.sessionEpoch) { await moods.load(force: false) }
     }
 

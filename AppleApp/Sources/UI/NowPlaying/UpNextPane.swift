@@ -25,6 +25,7 @@ struct UpNextPane: View {
     var onHidePlaybackControls: () -> Void = {}
     var expandedArtworkSide: CGFloat? = nil
     @State private var hasScrolledOnce = false
+    @State private var tierCache = QueueTierCache()
     @State private var playbackDeckScrollTracker = QueuePlaybackDeckScrollTracker()
     @State private var queueSearch = ""
     @State private var showingQueueSearch = false
@@ -134,7 +135,7 @@ struct UpNextPane: View {
                             sectionHeader(Text(manualSectionTitle), accessibilityTitle: manualSectionTitle, count: filteredManualUpcoming.count, expanded: $manualExpanded, topPadding: Self.primarySectionTopPadding, section: .manual)
                             if manualExpanded {
                                 ForEach(Array(filteredManualUpcoming.enumerated()), id: \.element.id) { localIndex, item in
-                                    queueListRow(item, section: 0, index: manualUpcoming.firstIndex(where: { $0.index == item.index }) ?? localIndex, rows: manualUpcoming)
+                                    queueListRow(item, section: 0, index: tierPosition(item.index) ?? localIndex, rows: manualUpcoming)
                                 }
                                 .onMove { source, dest in move(source, dest, rows: filteredManualUpcoming) }
                                 .onDelete { offsets in remove(offsets, rows: filteredManualUpcoming) }
@@ -151,7 +152,7 @@ struct UpNextPane: View {
                             )
                             if contextExpanded {
                                 ForEach(Array(filteredContextUpcoming.enumerated()), id: \.element.id) { localIndex, item in
-                                    queueListRow(item, section: 1, index: contextUpcoming.firstIndex(where: { $0.index == item.index }) ?? localIndex, rows: contextUpcoming)
+                                    queueListRow(item, section: 1, index: tierPosition(item.index) ?? localIndex, rows: contextUpcoming)
                                 }
                                 .onMove { source, dest in move(source, dest, rows: filteredContextUpcoming) }
                                 .onDelete { offsets in remove(offsets, rows: filteredContextUpcoming) }
@@ -168,7 +169,7 @@ struct UpNextPane: View {
                             )
                             if autoplayExpanded {
                                 ForEach(Array(filteredAutoplayUpcoming.enumerated()), id: \.element.id) { localIndex, item in
-                                    queueListRow(item, section: 2, index: autoplayUpcoming.firstIndex(where: { $0.index == item.index }) ?? localIndex, rows: autoplayUpcoming)
+                                    queueListRow(item, section: 2, index: tierPosition(item.index) ?? localIndex, rows: autoplayUpcoming)
                                 }
                                 .onMove { source, dest in move(source, dest, rows: filteredAutoplayUpcoming) }
                                 .onDelete { offsets in remove(offsets, rows: filteredAutoplayUpcoming) }
@@ -987,10 +988,19 @@ struct UpNextPane: View {
     private var contextUpcoming: [QueueRow] { rows(for: .context) }
     private var autoplayUpcoming: [QueueRow] { rows(for: .autoplay) }
 
+    /// The pane reads the three tiers ~20 times per redraw and each used to
+    /// rescan the queue (plus a per-row search): computed once per queue
+    /// state instead. Array equality is O(1) while the queue's storage is
+    /// unchanged.
     private func rows(for tier: PlaybackQueuePolicy.QueueTier) -> [QueueRow] {
-        PlaybackQueuePolicy.upcomingIndices(
-            controller.queue, after: controller.playingIndex, tier: tier
-        ).map { QueueRow(index: $0, entry: controller.queue[$0]) }
+        tierCache.refresh(queue: controller.queue, playingIndex: controller.playingIndex)
+        return tierCache.rows[tier] ?? []
+    }
+
+    /// Position of a queue row inside its own tier.
+    private func tierPosition(_ queueIndex: Int) -> Int? {
+        tierCache.refresh(queue: controller.queue, playingIndex: controller.playingIndex)
+        return tierCache.positions[queueIndex]
     }
 
     private var queueHeader: some View {
@@ -1154,6 +1164,30 @@ private struct QueueReorderDelegate: DropDelegate {
     }
 
     func performDrop(info: DropInfo) -> Bool { true }
+}
+
+/// Upcoming rows by tier for one queue state (see `UpNextPane.rows(for:)`).
+@MainActor
+private final class QueueTierCache {
+    private var queue: [QueueEntry] = []
+    private var playingIndex = -1
+    private(set) var rows: [PlaybackQueuePolicy.QueueTier: [QueueRow]] = [:]
+    private(set) var positions: [Int: Int] = [:]
+
+    func refresh(queue: [QueueEntry], playingIndex: Int) {
+        guard playingIndex != self.playingIndex || queue != self.queue else { return }
+        self.queue = queue
+        self.playingIndex = playingIndex
+        var rows: [PlaybackQueuePolicy.QueueTier: [QueueRow]] = [:]
+        var positions: [Int: Int] = [:]
+        for position in queue.indices where position > playingIndex {
+            let tier = PlaybackQueuePolicy.tier(of: queue[position])
+            positions[position] = rows[tier, default: []].count
+            rows[tier, default: []].append(QueueRow(index: position, entry: queue[position]))
+        }
+        self.rows = rows
+        self.positions = positions
+    }
 }
 
 private struct QueueRow: Identifiable {

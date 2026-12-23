@@ -63,7 +63,7 @@ struct MadeForYouView: View {
         }
         #endif
         .task(id: auth.sessionEpoch) { await load() }
-        .refreshable { await load(force: true) }
+        .pageRefreshable { await load(force: true) }
     }
 
     @ViewBuilder

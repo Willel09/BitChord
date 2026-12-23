@@ -106,7 +106,7 @@ struct SongActionButtons: View {
         }
         if let albumId = entry.albumId {
             Button("Open Album", systemImage: "square.stack") {
-                appModel.pendingDetail = .detail(browseId: albumId, title: entry.albumName ?? "Album")
+                appModel.openPage(browseId: albumId, title: entry.albumName ?? "Album")
             }
         }
         OpenArtistAction(artist: entry.artist, artistId: entry.artistId)
@@ -329,7 +329,7 @@ struct NowPlayingMorePopover: View {
                     Divider().padding(.vertical, 4)
                     if let albumId = entry.albumId {
                         popoverRow("Open Album", systemImage: "square.stack") {
-                            appModel.pendingDetail = .detail(browseId: albumId, title: entry.albumName ?? "Album")
+                            appModel.openPage(browseId: albumId, title: entry.albumName ?? "Album")
                         }
                     }
                     // A collaboration credits several artists; a flat popover
@@ -343,7 +343,7 @@ struct NowPlayingMorePopover: View {
                         }
                     } else if let artistId = entry.artistId {
                         popoverRow("Open Artist", systemImage: "person.crop.circle") {
-                            appModel.pendingDetail = .detail(browseId: artistId, title: entry.artist)
+                            appModel.openPage(browseId: artistId, title: entry.artist)
                         }
                     }
                 }
@@ -664,7 +664,7 @@ struct NowPlayingMoreMenuContent: View {
         // Navigation.
         if let albumId = entry.albumId {
             Button("Open Album", systemImage: "square.stack") {
-                appModel.pendingDetail = .detail(browseId: albumId, title: entry.albumName ?? "Album")
+                appModel.openPage(browseId: albumId, title: entry.albumName ?? "Album")
             }
         }
         OpenArtistAction(artist: entry.artist, artistId: entry.artistId)
@@ -994,7 +994,7 @@ struct BrowseActionButtons: View {
                 // one action a card can honestly offer, because a context
                 // menu with no rows is worse than a short one.
                 Button("Open", systemImage: "arrow.up.right.square") {
-                    appModel.pendingDetail = .detail(browseId: browseId, title: card.title)
+                    appModel.openPage(browseId: browseId, title: card.title)
                 }
                 homePinRow(browseId)
             } else {
@@ -1006,7 +1006,7 @@ struct BrowseActionButtons: View {
     @ViewBuilder
     private func browseRows(_ browseId: String) -> some View {
         Button("Open", systemImage: "arrow.up.right.square") {
-            appModel.pendingDetail = .detail(browseId: browseId, title: card.title)
+            appModel.openPage(browseId: browseId, title: card.title)
         }
         Button("Play", systemImage: "play.fill") {
             Task { await playCollection(browseId) }
@@ -1400,6 +1400,7 @@ struct PlaylistRenameRequest: Identifiable {
 
 struct RenamePlaylistAlert: View {
     @Environment(AppModel.self) private var appModel
+    @Environment(ToastCenter.self) private var toast
     @State private var title = ""
 
     var body: some View {
@@ -1407,8 +1408,17 @@ struct RenamePlaylistAlert: View {
             .onAppear { title = appModel.playlistRename?.title ?? "" }
         Button("Save") {
             if let req = appModel.playlistRename {
-                let name = title
-                Task { _ = await LibraryActions.renamePlaylist(playlistId: req.browseId, title: name) }
+                let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !name.isEmpty {
+                    Task {
+                        if let failure = await LibraryActions.renamePlaylist(playlistId: req.browseId, title: name) {
+                            toast.show("Couldn't rename it — \(failure)", kind: .failure)
+                        } else {
+                            toast.show("Renamed to \(name)")
+                            NotificationCenter.default.post(name: .libraryPlaylistsChanged, object: nil)
+                        }
+                    }
+                }
             }
             appModel.playlistRename = nil
         }

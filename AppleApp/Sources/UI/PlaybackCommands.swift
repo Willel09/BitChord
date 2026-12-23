@@ -70,6 +70,12 @@ struct PlaybackCommands: Commands {
                 appModel.focusSearch = true
             }
             .keyboardShortcut("f", modifiers: .command)
+
+            // Pull-to-refresh has no Mac gesture; this reloads the page in front.
+            Button("Reload Page") {
+                NotificationCenter.default.post(name: .reloadVisiblePage, object: nil)
+            }
+            .keyboardShortcut("r", modifiers: .command)
         }
 
         CommandMenu("Controls") {

@@ -143,8 +143,15 @@ struct ConfirmationRequest: Identifiable {
 /// hanging their sheets here is what lets them appear at all.
 struct ToastHost: View {
     @Environment(ToastCenter.self) private var center
+    /// Off for the root host while the iPhone player covers it; the player
+    /// has its own host, so banners and confirmations stay visible.
+    var active = true
 
     var body: some View {
+        if active { host }
+    }
+
+    private var host: some View {
         VStack {
             Spacer(minLength: 0)
             if let notice = center.current {

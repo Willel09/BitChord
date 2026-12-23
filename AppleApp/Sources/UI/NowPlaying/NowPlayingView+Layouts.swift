@@ -389,8 +389,14 @@ extension NowPlayingView {
                     }
                     .transition(.opacity)
                 case .lyrics, .queue:
-                    panel()
-                        .transition(.opacity)
+                    // The transport stays reachable under the pane: the left
+                    // column has no play/pause of its own.
+                    VStack(spacing: 8) {
+                        panel()
+                            .frame(maxHeight: .infinity)
+                        playerTransport
+                    }
+                    .transition(.opacity)
                 }
             }
             .frame(maxWidth: .infinity)

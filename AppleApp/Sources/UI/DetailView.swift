@@ -134,7 +134,7 @@ struct DetailView: View {
                 loadedPage(page)
             }
         }
-        .refreshable { await load(force: true) }
+        .pageRefreshable { await load(force: true) }
         // Song menus are ephemeral, so the song-info sheet their rows raise is
         // hosted here rather than off a menu item.
         .navigationTitle(scrolledPastHeader ? (page?.title.isEmpty == false ? page!.title : initialTitle) : "")
@@ -150,8 +150,17 @@ struct DetailView: View {
         .alert("Rename Playlist", isPresented: $renamePresented) {
             TextField("Title", text: $renameTitle)
             Button("Save") {
+                let name = renameTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !name.isEmpty else { return }
                 Task {
-                    _ = await LibraryActions.renamePlaylist(playlistId: browseId, title: renameTitle)
+                    if let failure = await LibraryActions.renamePlaylist(playlistId: browseId, title: name) {
+                        toast.show("Couldn't rename it — \(failure)", kind: .failure)
+                    } else {
+                        toast.show("Renamed to \(name)")
+                        // Sidebars and the Playlists grid show the new name too.
+                        NotificationCenter.default.post(name: .libraryPlaylistsChanged, object: nil)
+                        await load(force: true)
+                    }
                 }
             }
             Button("Cancel", role: .cancel) {}

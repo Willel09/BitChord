@@ -142,7 +142,7 @@ struct LibraryLandingView: View {
             .padding(.vertical, 16)
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { shelfWidth = $0 }
-        .refreshable {
+        .pageRefreshable {
             downloadStore.refresh()
             await loadShelves(force: true)
         }

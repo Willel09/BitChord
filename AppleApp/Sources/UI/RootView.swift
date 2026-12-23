@@ -297,7 +297,11 @@ struct RootView: View {
             // One host, at the top of the tree, so a notice raised from a sheet or
             // a context menu is never clipped by the view that raised it. Same
             // reason upstream puts `QueueActionNoticeHost` above everything else.
+            #if os(iOS)
+            ToastHost(active: !appModel.nowPlayingPresented)
+            #else
             ToastHost()
+            #endif
         }
         // Playback failures are reported here rather than as a banner inside each
         // feed. `lastError` is a *playback* error — "Audio engine failed to start"
@@ -552,7 +556,11 @@ struct RootView: View {
             .animation(Motion.once(reduceMotion, curve: .easeInOut(duration: 0.2)), value: macInspector)
             .environment(\.macInspectorSelection, $macInspector)
             // Kept mounted under the player: removing it loses navigation
-            // paths, scroll offsets and local loaders.
+            // paths, scroll offsets and local loaders. Hidden, it must not
+            // animate either (side panel lyrics, bar, canvas).
+            .transformEnvironment(\.playbackMotionAllowed) { if appModel.nowPlayingPresented { $0 = false } }
+            .transformEnvironment(\.visualMotionAllowed) { if appModel.nowPlayingPresented { $0 = false } }
+            .transformEnvironment(\.backdropMotionAllowed) { if appModel.nowPlayingPresented { $0 = false } }
             .opacity(appModel.nowPlayingPresented ? 0 : 1)
             .allowsHitTesting(!appModel.nowPlayingPresented)
             .accessibilityHidden(appModel.nowPlayingPresented)
@@ -1889,6 +1897,7 @@ struct NowPlayingTakeover: ViewModifier {
     func body(content: Content) -> some View {
         content.fullScreenCover(isPresented: $isPresented) {
             PlayerNavigationStack()
+                .overlay { ToastHost() }
                 .navigationTransition(.zoom(sourceID: NowPlayingZoom.sourceID, in: zoomNamespace))
         }
     }

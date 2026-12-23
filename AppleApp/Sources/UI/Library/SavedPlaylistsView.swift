@@ -78,7 +78,7 @@ struct SavedShelfView: View {
                     }
                     .padding(.vertical, 20)
                 }
-                .refreshable { await load(force: true) }
+                .pageRefreshable { await load(force: true) }
             }
         }
         .dsPageBackground()
@@ -213,7 +213,7 @@ struct SavedPlaylistsView: View {
                     }
                     .padding(.vertical, 20)
                 }
-                .refreshable {
+                .pageRefreshable {
                     await load(force: true)
                     rescanM3u()
                 }

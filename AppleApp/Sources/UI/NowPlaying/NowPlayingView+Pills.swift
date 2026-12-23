@@ -111,14 +111,10 @@ extension NowPlayingView {
     /// the output pill, which is why pane toggles never changed anything on
     /// iPad landscape or macOS.
     var actionRowPill: some View {
-        Group {
-            if pane == .queue {
-                queueModesPill
-            } else {
-                outputPartyPill
-            }
-        }
-        .transition(.opacity.combined(with: .scale(scale: 0.94)))
+        // The queue pane carries its own mode chips (UpNextPane), so it shows
+        // output/party too instead of a second Shuffle/Smart/Repeat set.
+        outputPartyPill
+            .transition(.opacity.combined(with: .scale(scale: 0.94)))
     }
 
     /// Which of the three panes is showing.
@@ -206,7 +202,7 @@ extension NowPlayingView {
 
     /// Where the action row's two 44pt glyph buttons start in from either edge.
     func actionRowEdgeInset(width: CGFloat) -> CGFloat {
-        pane == .queue ? max(0, (width - (44 * 2 + 158)) / 4) : 14
+        14
     }
 
     /// The output caption lines up with the devices glyph's ink.

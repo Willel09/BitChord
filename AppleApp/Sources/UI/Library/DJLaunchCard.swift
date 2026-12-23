@@ -174,11 +174,14 @@ struct DJLaunchCard: View {
     private func prepareSet() async {
         defer { preparing = false }
         let account = PageSession.generation()
-        let context = controller.playbackContextRevision
-        let selection = controller.playGeneration
+        // Only another collection the user started meanwhile cancels the
+        // set. playGeneration (every track change) and the context revision
+        // (every continuation page) also moved while music played, so a set
+        // built then was thrown away without a word.
+        let context = controller.playbackContextID
         let set = await DJSetLoader.load(signedIn: auth.signedIn)
         guard !Task.isCancelled, account == PageSession.generation(),
-              context == controller.playbackContextRevision, selection == controller.playGeneration else { return }
+              context == controller.playbackContextID else { return }
         guard !set.entries.isEmpty else { noTracks = true; return }
         controller.play(set.entries, context: String(localized: "Personal DJ"), contextID: set.contextID)
     }

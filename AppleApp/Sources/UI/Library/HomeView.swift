@@ -64,7 +64,7 @@ struct HomeView: View {
                         isPresented: $homeEditorPresented
                     )
                 }
-                .refreshable {
+                .pageRefreshable {
                     if chipState.selected != nil { await chipState.refresh() }
                     else { await loadFeed(force: true) }
                 }
@@ -232,7 +232,7 @@ struct HomeView: View {
                 title: "Your feed couldn't load",
                 subtitle: message,
                 buttonTitle: "Retry"
-            ) { Task { await feed.load() } }
+            ) { Task { await loadFeed(force: true) } }
         case .loaded(let shelves):
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
