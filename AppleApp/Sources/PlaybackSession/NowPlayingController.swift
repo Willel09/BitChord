@@ -600,6 +600,11 @@ private final class ModernNowPlaying: MediaSessionRepresentable {
         log: { message in
             PlaybackDebugLog.shared.record(message)
             NSLog("[BitChord] %@", message)
+#if DEBUG
+            if message.contains("prominence failed"), AudioSessionManager.mixWithOtherAudio {
+                NSLog("[BitChord] %@", "Now Playing: session uses mixWithOthers; iOS will not make it the system Now Playing app (Control Center / Lock Screen). Turn off Play Alongside Other Apps.")
+            }
+#endif
         }
     )
 

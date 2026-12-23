@@ -40,6 +40,18 @@ enum AudioSessionManager {
         #endif
     }
 
+    /// The listener's "Play Alongside Other Apps" choice. Off by default:
+    /// iOS never makes a `.mixWithOthers` session the system Now Playing app,
+    /// so a mixable BitChord was application-primary but every
+    /// `requestToBecomeSystemPrimary()` failed with `internalFailure`, and it
+    /// never reached Control Center or the Lock Screen (device log, iOS 27.2.1:
+    /// `options=1 … applicationPrimary=true systemPrimary=false`,
+    /// `prominence failed: internalFailure`).
+    static let mixWithOtherAudioDefault = false
+    static var mixWithOtherAudio: Bool {
+        PlatformSettings.shared.getBoolean(key: "mix_with_other_audio", default: mixWithOtherAudioDefault)
+    }
+
     private static func record(_ event: String) {
         #if os(iOS)
         let session = AVAudioSession.sharedInstance()
@@ -100,9 +112,7 @@ enum AudioSessionManager {
             try readiness.activate {
                 // Playback already supports AirPlay and Bluetooth A2DP without
                 // the category options intended for play-and-record sessions.
-                let mixing = PlatformSettings.shared.getBoolean(
-                    key: "mix_with_other_audio", default: true
-                )
+                let mixing = Self.mixWithOtherAudio
                 let options: AVAudioSession.CategoryOptions = mixing ? [.mixWithOthers] : []
                 // Long-form routing rejects mixWithOthers with OSStatus -50.
                 // Use the default routing policy when the user wants mixing;

@@ -251,9 +251,7 @@ final class PlaybackController {
     var loadingGeneration: UInt64?
     var isBuffering: Bool { state == .buffering }
 #if os(iOS)
-    private(set) var mixWithOtherAudio = PlatformSettings.shared.getBoolean(
-        key: "mix_with_other_audio", default: true
-    )
+    private(set) var mixWithOtherAudio = AudioSessionManager.mixWithOtherAudio
     private var mixingPreferenceGeneration: UInt64 = 0
 
     /// Explicit listener choice; app transitions never change this policy.
