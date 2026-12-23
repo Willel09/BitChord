@@ -588,17 +588,14 @@ final class MacTouchBarController: NSObject, NSTouchBarDelegate {
         artTask?.cancel()
         artView.image = NSImage(systemSymbolName: "music.note", accessibilityDescription: nil)
         guard let entry else { return }
-        if let data = entry.artworkData, let img = NSImage(data: data) {
-            artView.image = img
-            return
-        }
         artTask = Task { @MainActor [weak self] in
             var image: NSImage?
-            if let s = entry.thumbnailUrl {
+            if let data = entry.artworkData { image = await ArtworkView.thumbnail(data, pixels: 128) }
+            if image == nil, let s = entry.thumbnailUrl {
                 image = await ArtworkCache.shared.load(s)
-            } else if let id = EmbeddedArtwork.trackId(of: entry),
+            } else if image == nil, let id = EmbeddedArtwork.trackId(of: entry),
                       let data = await EmbeddedArtwork.embeddedCoverData(id: id) {
-                image = NSImage(data: data)
+                image = await ArtworkView.thumbnail(data, pixels: 128)
             }
             guard !Task.isCancelled, let image, self?.artKey == key else { return }
             self?.artView.image = image

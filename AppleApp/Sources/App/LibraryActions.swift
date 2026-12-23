@@ -148,16 +148,17 @@ enum LibraryActions {
     }
 
     static func userPlaylists() async -> [UserPlaylistDTO] {
-        await withCheckedContinuation { cont in
+        let generation = PageSession.generation()
+        let json: String? = await withCheckedContinuation { cont in
             LibraryActionsBridge.shared.userPlaylists(callback: JsonCB { json, _ in
-                guard let json, let data = json.data(using: .utf8),
-                      let list = try? JSONDecoder().decode([UserPlaylistDTO].self, from: data) else {
-                    cont.resume(returning: [])
-                    return
-                }
-                cont.resume(returning: list)
+                cont.resume(returning: json)
             })
         }
+        guard let json else { return [] }
+        let list = await Task.detached(priority: .userInitiated) {
+            (try? JSONDecoder().decode([UserPlaylistDTO].self, from: Data(json.utf8))) ?? []
+        }.value
+        return generation == PageSession.generation() ? list : []
     }
 
     static func songMenu(videoId: String) async -> SongMenuDTO? {

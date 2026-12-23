@@ -87,6 +87,8 @@ extension PlaybackController {
     }
 
     func playQueueItem(at index: Int) {
+        pendingPlayOrder?.cancel()
+        LoadingMonitor.shared.noteAction(#function)
         loadCurrent(index)
     }
 

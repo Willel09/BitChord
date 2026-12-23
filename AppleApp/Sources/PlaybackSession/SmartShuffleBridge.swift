@@ -12,17 +12,23 @@ enum SmartShuffleBridge {
         }
     }
 
+    private static let lock = NSLock()
     private static var historyLoadedAt = Date.distantPast
+    private static var history: [String: Double] = [:]
 
-    /// Loads the app-wide last-played times for Fewer Repeats. Main actor only
-    /// (the listening store is); cached for a minute so toggling shuffle is cheap.
-    @MainActor
-    static func refreshHistory() {
-        guard ShuffleMode.current == .fewerRepeats,
-              Date().timeIntervalSince(historyLoadedAt) > 60 else { return }
+    static func recentPlays(_ load: () -> ListeningStore.RankingHistory) -> [String: Double] {
+        guard ShuffleMode.current == .fewerRepeats else { return [:] }
+        lock.lock()
+        if Date().timeIntervalSince(historyLoadedAt) <= 60 {
+            defer { lock.unlock() }
+            return history
+        }
+        lock.unlock()
+        let result = load().lastPlayedByTrack().mapValues { $0 / 1000 }
+        lock.lock(); defer { lock.unlock() }
         historyLoadedAt = Date()
-        // The store records milliseconds; the shared shuffle takes unix seconds.
-        PlaybackQueuePolicy.lastPlayedSnapshot = ListeningStore.shared.lastPlayedByTrack().mapValues { $0 / 1000 }
+        history = result
+        return result
     }
 
     static func order(_ rows: [PlaybackQueuePolicy.ShuffleRow],

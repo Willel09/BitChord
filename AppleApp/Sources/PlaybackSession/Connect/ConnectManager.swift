@@ -504,7 +504,7 @@ final class ConnectManager {
             return
         }
         let index = min(max(load.index, 0), entries.count - 1)
-        controller.play(entries, at: index)
+        controller.play(entries, at: index, installSynchronously: true)
         if let repeatMode = load.repeatMode {
             controller.repeatMode = playRepeatMode(repeatMode)
         }
@@ -616,7 +616,7 @@ final class ConnectManager {
             }
             if !entries.isEmpty {
                 let index = min(max(queue.index, 0), entries.count - 1)
-                controller.play(entries, at: index)
+                controller.play(entries, at: index, installSynchronously: true)
                 controller.loadCurrent(
                     controller.playingIndex,
                     startAt: Double(state.positionMs) / 1000,

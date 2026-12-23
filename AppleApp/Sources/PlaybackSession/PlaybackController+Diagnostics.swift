@@ -16,6 +16,7 @@ extension PlaybackController {
     /// Explicit, muted cold-launch diagnostic: exercise the saved queue that
     /// init restored, rather than loading a replacement fixture in this process.
     func verifyRestoredResumeBehavior(mixing: Bool) async {
+        sessionWriter.flush(wait: true)
         let savedQueue = UserDefaults.standard.data(forKey: "bitchord_last_played")
         let savedContext = PlatformSettings.shared.getString(key: "last_playback_context", default: "")
         let savedMixing = mixWithOtherAudio
@@ -91,6 +92,7 @@ extension PlaybackController {
         setMixWithOtherAudio(savedMixing)
         setAutomixEnabled(savedAutomix)
         volume = savedVolume
+        sessionWriter.flush(wait: true)
         if let savedQueue { UserDefaults.standard.set(savedQueue, forKey: "bitchord_last_played") }
         else { UserDefaults.standard.removeObject(forKey: "bitchord_last_played") }
         PlatformSettings.shared.putString(key: "last_playback_context", value: savedContext)
@@ -111,6 +113,7 @@ extension PlaybackController {
     /// Explicit, muted device diagnostic. Uses the signed-in account already
     /// restored by AuthController and restores the user's saved queue afterward.
     func verifyRapidNavigation() async {
+        sessionWriter.flush(wait: true)
         let savedQueue = UserDefaults.standard.data(forKey: "bitchord_last_played")
         let savedContext = PlatformSettings.shared.getString(key: "last_playback_context", default: "")
         let savedAutomix = automixEnabled
@@ -120,6 +123,7 @@ extension PlaybackController {
             UIApplication.shared.endBackgroundTask(background)
             setAutomixEnabled(savedAutomix)
             volume = savedVolume
+            sessionWriter.flush(wait: true)
             if let savedQueue { UserDefaults.standard.set(savedQueue, forKey: "bitchord_last_played") }
             else { UserDefaults.standard.removeObject(forKey: "bitchord_last_played") }
             PlatformSettings.shared.putString(key: "last_playback_context", value: savedContext)
@@ -143,7 +147,7 @@ extension PlaybackController {
         do {
             setAutomixEnabled(false)
             volume = 0
-            play(entries)
+            play(entries, installSynchronously: true)
             for _ in 0..<50 {
                 if (isPlaying && duration > 0) || lastError != nil { break }
                 try await Task.sleep(for: .milliseconds(400))
@@ -209,6 +213,7 @@ extension PlaybackController {
 
     /// Reproduces a failed/unarmed prefetch using local audio and the real engine.
     func verifyNaturalEndFallback() async {
+        sessionWriter.flush(wait: true)
         let savedQueue = UserDefaults.standard.data(forKey: "bitchord_last_played")
         let savedContext = PlatformSettings.shared.getString(key: "last_playback_context", default: "")
         let savedAutomix = automixEnabled, savedVolume = volume
@@ -218,6 +223,7 @@ extension PlaybackController {
         defer {
             UIApplication.shared.endBackgroundTask(background)
             setAutomixEnabled(savedAutomix); volume = savedVolume; repeatMode = savedRepeat
+            sessionWriter.flush(wait: true)
             if let savedQueue { UserDefaults.standard.set(savedQueue, forKey: "bitchord_last_played") }
             else { UserDefaults.standard.removeObject(forKey: "bitchord_last_played") }
             PlatformSettings.shared.putString(key: "last_playback_context", value: savedContext)
@@ -240,7 +246,7 @@ extension PlaybackController {
                     source: path.path, durationText: "0:08", isLocal: true))
             }
             volume = 0; repeatMode = .off; setAutomixEnabled(false)
-            play(entries)
+            play(entries, installSynchronously: true)
             for _ in 0..<100 { if isPlaying && engineLoadedId == entries[0].id { break }; try await Task.sleep(for: .milliseconds(100)) }
             checks["first_started"] = isPlaying && current?.id == entries[0].id
             // Cancel any pending arming job, then explicitly leave no successor.
@@ -273,6 +279,7 @@ extension PlaybackController {
     /// decoder and published MediaSession. User queue/preferences are restored.
     func verifyNativeResumeBehavior() async {
         let engine = self.engine
+        sessionWriter.flush(wait: true)
         let savedQueue = UserDefaults.standard.data(forKey: "bitchord_last_played")
         let savedContext = PlatformSettings.shared.getString(key: "last_playback_context", default: "")
         let savedMixing = mixWithOtherAudio
@@ -284,6 +291,7 @@ extension PlaybackController {
             setMixWithOtherAudio(savedMixing)
             setAutomixEnabled(savedAutomix)
             volume = savedVolume
+            sessionWriter.flush(wait: true)
             if let savedQueue { UserDefaults.standard.set(savedQueue, forKey: "bitchord_last_played") }
             else { UserDefaults.standard.removeObject(forKey: "bitchord_last_played") }
             PlatformSettings.shared.putString(key: "last_playback_context", value: savedContext)
@@ -721,6 +729,7 @@ extension PlaybackController {
 #if DEBUG && os(iOS)
 extension PlaybackController {
     func verifyDolbyQueue() async {
+        sessionWriter.flush(wait: true)
         let savedQueue = UserDefaults.standard.data(forKey: "bitchord_last_played")
         let savedContext = PlatformSettings.shared.getString(key: "last_playback_context", default: "")
         let savedVolume = volume
@@ -730,6 +739,7 @@ extension PlaybackController {
             pausePlayback()
             dolbyRenderer?.stop(); dolbyRenderer = nil
             volume = savedVolume
+            sessionWriter.flush(wait: true)
             if let savedQueue { UserDefaults.standard.set(savedQueue, forKey: "bitchord_last_played") }
             else { UserDefaults.standard.removeObject(forKey: "bitchord_last_played") }
             PlatformSettings.shared.putString(key: "last_playback_context", value: savedContext)

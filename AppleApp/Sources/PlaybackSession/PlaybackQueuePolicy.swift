@@ -79,14 +79,15 @@ enum PlaybackQueuePolicy {
     }
 
     static func orderList(
-        _ queue: [QueueEntry], after index: Int, automix: Bool, shuffle: Bool, scores: [Double]
+        _ queue: [QueueEntry], after index: Int, automix: Bool, shuffle: Bool, scores: [Double],
+        history: [String: Double] = [:]
     ) -> [QueueEntry] {
         let positions = listIndices(queue, after: index)
         let ordered: [Int]
         if automix {
             ordered = ranked(positions, scores: scores)
         } else if shuffle {
-            ordered = smartShuffled(positions, in: queue, after: index)
+            ordered = smartShuffled(positions, in: queue, after: index, history: history)
         } else {
             ordered = positions.sorted { (queue[$0].contextOrder ?? 0) < (queue[$1].contextOrder ?? 0) }
         }
@@ -117,22 +118,16 @@ enum PlaybackQueuePolicy {
     /// Set by the app to the shared module's smart shuffle. Returns the new
     /// order as indices into its first argument, or nil when it cannot answer;
     /// nil (and an unset provider) fall back to a plain shuffle.
-    /// Latest play time (unix seconds) per track id, refreshed on the main actor
-    /// by `SmartShuffleBridge.refreshHistory()` before a shuffle; Fewer Repeats
-    /// uses it to keep recently heard tracks out of the opening.
-    nonisolated(unsafe) static var lastPlayedSnapshot: [String: Double] = [:]
-
     nonisolated(unsafe) static var smartOrderProvider: (@Sendable (_ rows: [ShuffleRow], _ before: [ShuffleRow]) -> [Int]?)?
 
     /// Spread-aware shuffle of the given queue slots: no same artist back to
     /// back, albums spread, tracks already played this session kept out of the
     /// opening. The played prefix (up to [index]) supplies the recent ids and
     /// the tracks directly ahead of the shuffled part. Always a permutation.
-    static func smartShuffled(_ positions: [Int], in queue: [QueueEntry], after index: Int) -> [Int] {
+    static func smartShuffled(_ positions: [Int], in queue: [QueueEntry], after index: Int, history: [String: Double]) -> [Int] {
         guard positions.count > 1 else { return positions }
         let played = queue.indices.contains(index) ? Array(queue[...index]) : []
         let recent = Set(played.map(\.id))
-        let history = lastPlayedSnapshot
         let rows = positions.map {
             ShuffleRow(queue[$0], recent: recent.contains(queue[$0].id), lastPlayed: history[queue[$0].id] ?? 0)
         }

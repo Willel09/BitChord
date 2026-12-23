@@ -372,7 +372,12 @@ final class ListeningStore {
     ) -> ReplaySummary {
         persist()
         if period == .thisWeek { return weekSummary(includeGenres: includeGenres, now: now) }
-        let months = collected(period: period, now: now)
+        return Self.summary(months: collected(period: period, now: now), period: period,
+                            includeGenres: includeGenres, knownGenres: knownGenres, now: now)
+    }
+
+    private static func summary(months: [StoredBucket], period: ListeningPeriod, includeGenres: Bool,
+                                knownGenres: [String: [String]], now: Date) -> ReplaySummary {
         var tracks: [String: Track] = [:]
         var artists: [String: NameEntry] = [:]
         var albums: [String: NameEntry] = [:]
@@ -432,7 +437,8 @@ final class ListeningStore {
             if earliest == nil || month.month < earliest! { earliest = month.month }
         }
 
-        return assemble(
+        return Self.assemble(
+            knownGenres: knownGenres,
             tracks: tracks,
             artists: artists,
             albums: albums,
@@ -451,7 +457,8 @@ final class ListeningStore {
     /// Split out so the week can be built from its per-day rows and still be
     /// ranked, labelled and described by exactly the same code as a month or a
     /// year.
-    private func assemble(
+    private static func assemble(
+        knownGenres: [String: [String]],
         tracks source: [String: Track],
         artists sourceArtists: [String: NameEntry],
         albums sourceAlbums: [String: NameEntry],
@@ -590,7 +597,8 @@ final class ListeningStore {
             }
         }
 
-        return assemble(
+        return Self.assemble(
+            knownGenres: knownGenres,
             tracks: tracks,
             artists: artists,
             albums: albums,
@@ -631,20 +639,33 @@ final class ListeningStore {
         return out
     }
 
-    /// Latest recorded play time for each track, in milliseconds since epoch.
-    /// Replay's display summary intentionally keeps only its ten top songs;
-    /// Autoplay needs the full recency map so repeats outside that short list
-    /// still count as recently heard.
-    func lastPlayedByTrack() -> [String: Double] {
-        persist()
-        var result: [String: Double] = [:]
-        for month in collected(period: .allTime) {
-            for track in month.tracks {
-                guard let last = track.last else { continue }
-                result[track.id] = max(result[track.id] ?? 0, last)
-            }
+    /// Capture the live month by value. Workers read closed months once per
+    /// ranking, without touching the live counters or scheduling disk writes.
+    func rankingHistory() -> @Sendable () -> RankingHistory {
+        { [open, knownGenres] in
+            RankingHistory(months: Self.collected(open: open, period: .allTime, now: Date()), genres: knownGenres)
         }
-        return result
+    }
+
+    struct RankingHistory: Sendable {
+        let months: [StoredBucket]
+        let genres: [String: [String]]
+
+        func summary() -> ReplaySummary {
+            ListeningStore.summary(months: months, period: .allTime, includeGenres: true,
+                                   knownGenres: genres, now: Date())
+        }
+
+        func lastPlayedByTrack() -> [String: Double] {
+            var result: [String: Double] = [:]
+            for month in months {
+                for track in month.tracks {
+                    guard let last = track.last else { continue }
+                    result[track.id] = max(result[track.id] ?? 0, last)
+                }
+            }
+            return result
+        }
     }
 
     func exportJSON() -> Data? {
@@ -799,6 +820,10 @@ final class ListeningStore {
     // MARK: - Months on disk
 
     private func collected(period: ListeningPeriod, now: Date = Date()) -> [StoredBucket] {
+        Self.collected(open: open, period: period, now: now)
+    }
+
+    private static func collected(open: OpenBucket, period: ListeningPeriod, now: Date) -> [StoredBucket] {
         var keys = Set(Self.monthFiles())
         keys.insert(open.key)
         return keys.sorted()
