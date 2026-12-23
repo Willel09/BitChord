@@ -101,19 +101,27 @@ enum PlaybackQueuePolicy {
         var al: String?
         var ali: String?
         var r: Bool = false
+        /// Latest play anywhere in the app, unix seconds; 0 = never played.
+        var p: Double = 0
 
-        init(_ entry: QueueEntry, recent: Bool = false) {
+        init(_ entry: QueueEntry, recent: Bool = false, lastPlayed: Double = 0) {
             a = entry.artist
             ai = entry.artistId
             al = entry.albumName
             ali = entry.albumId
             r = recent
+            p = lastPlayed
         }
     }
 
     /// Set by the app to the shared module's smart shuffle. Returns the new
     /// order as indices into its first argument, or nil when it cannot answer;
     /// nil (and an unset provider) fall back to a plain shuffle.
+    /// Latest play time (unix seconds) per track id, refreshed on the main actor
+    /// by `SmartShuffleBridge.refreshHistory()` before a shuffle; Fewer Repeats
+    /// uses it to keep recently heard tracks out of the opening.
+    nonisolated(unsafe) static var lastPlayedSnapshot: [String: Double] = [:]
+
     nonisolated(unsafe) static var smartOrderProvider: (@Sendable (_ rows: [ShuffleRow], _ before: [ShuffleRow]) -> [Int]?)?
 
     /// Spread-aware shuffle of the given queue slots: no same artist back to
@@ -124,7 +132,10 @@ enum PlaybackQueuePolicy {
         guard positions.count > 1 else { return positions }
         let played = queue.indices.contains(index) ? Array(queue[...index]) : []
         let recent = Set(played.map(\.id))
-        let rows = positions.map { ShuffleRow(queue[$0], recent: recent.contains(queue[$0].id)) }
+        let history = lastPlayedSnapshot
+        let rows = positions.map {
+            ShuffleRow(queue[$0], recent: recent.contains(queue[$0].id), lastPlayed: history[queue[$0].id] ?? 0)
+        }
         // Whatever is fixed directly ahead of the first shuffled slot: the playing
         // track and any Play Next / manual rows queued after it.
         let ahead = positions.first.map { Array(queue[..<$0]) } ?? played

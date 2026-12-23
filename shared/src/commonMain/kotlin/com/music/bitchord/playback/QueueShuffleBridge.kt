@@ -30,6 +30,8 @@ object QueueShuffleBridge {
         val ali: String? = null,
         /** Heard recently in this session: kept out of the opening slots. */
         val r: Boolean = false,
+        /** Latest play of this track anywhere, unix seconds; 0 = never. */
+        val p: Double = 0.0,
     )
 
     private fun song(index: Int, row: Row) = Song(
@@ -63,4 +65,22 @@ object QueueShuffleBridge {
      */
     fun nextCycleJson(songsJson: String, lastCycleJson: String, seed: Long): String =
         orderJson(songsJson, lastCycleJson, seed)
+
+    /**
+     * [orderJson] with an explicit shuffle [mode] (0 Standard, 1 Fewer Repeats,
+     * 2 Spread) and [nowSeconds] (unix) for the recency of each row's `p`.
+     */
+    fun orderModeJson(songsJson: String, beforeJson: String, mode: Int, nowSeconds: Double, seed: Long): String {
+        val items = parse(songsJson) ?: return "[]"
+        val before = parse(beforeJson) ?: emptyList()
+        val songs = items.mapIndexed { i, r -> song(i, r) }
+        val m = QueueShuffle.Mode.entries.getOrElse(mode) { QueueShuffle.Mode.FewerRepeats }
+        val lastPlayed = HashMap<String, Double>()
+        items.forEachIndexed { i, r -> if (r.p > 0.0) lastPlayed[i.toString()] = r.p }
+        val recent = items.indices.filter { items[it].r }.map { it.toString() }.toSet()
+        val out = QueueShuffle.order(
+            songs, m, before.mapIndexed { i, r -> song(-1 - i, r) }, recent, lastPlayed, nowSeconds, random(seed),
+        )
+        return json.encodeToString(ints, out.map { it.videoId.toInt() })
+    }
 }

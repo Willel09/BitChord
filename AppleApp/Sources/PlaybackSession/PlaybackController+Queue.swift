@@ -54,6 +54,7 @@ extension PlaybackController {
             entries = PlaybackQueuePolicy.startingWith(entries, seed: Int.random(in: entries.indices))
             index = 0
         }
+        if useShuffle { SmartShuffleBridge.refreshHistory() }
         let ordered = PlaybackQueuePolicy.orderList(
             entries, after: index, automix: automixSequencingEnabled,
             shuffle: useShuffle, scores: tasteScores(entries)

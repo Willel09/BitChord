@@ -106,6 +106,18 @@ extension SettingsView {
             )
             if !automix { Text("Inactive · enable Automix to use LoopMix.").font(.footnote).foregroundStyle(DS.Palette.textSubdued) }
         }
+        rows.row("Shuffle Mode", "shuffle", "random", "fewer repeats", "standard", "repeat", "order") {
+            VStack(alignment: .leading, spacing: 6) {
+                Picker("Shuffle Mode", selection: Binding(
+                    get: { ShuffleMode.current },
+                    set: { ShuffleMode.current = $0 }
+                )) {
+                    ForEach(ShuffleMode.allCases) { Text($0.title).tag($0) }
+                }
+                Text("Fewer Repeats picks the shuffle that replays recently heard tracks the latest. Standard is purely random.")
+                    .font(.footnote).foregroundStyle(DS.Palette.textSubdued)
+            }
+        }
         rows.row("Skip Silence", "silence", "skip silence", "silence trimming", "gaps", "trim", "crossfade",
                  "transition", "automix", "dead air") {
             SettingsToggleLine(

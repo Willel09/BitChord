@@ -9,7 +9,7 @@ import kotlin.random.Random
  * here the queue is an immutable list the Swift controller applies. The
  * decision logic — picked track leads, AutoPlay below the user's own,
  * pre-shuffle order remembered for restore — is upstream's; the ordering
- * itself is a spread-constrained "smart shuffle" (see [smartOrder]).
+ * itself is Spotify-style (see [standardOrder], [fewerRepeatsOrder]); the artist/album spread repair ([smartOrder]) stays as [Mode.Spread].
  */
 object QueueShuffle {
 
@@ -26,6 +26,110 @@ object QueueShuffle {
     private const val SCAN_CAP = 48
     private val EMPTY = IntArray(0)
 
+    /** How the upcoming tracks are put in order. */
+    enum class Mode {
+        /** Pure random: a uniform permutation. */
+        Standard,
+
+        /** Spotify's default: the freshest of several independent random orders. */
+        FewerRepeats,
+
+        /** Random repaired to spread artists and albums (not Spotify's behaviour). */
+        Spread,
+    }
+
+    /** Independent random orders compared by [fewerRepeatsOrder]. */
+    const val DEFAULT_CANDIDATES = 24
+
+    /** Hours for a play's recency weight to fall by a factor of e. */
+    private const val RECENCY_HALF_LIFE_HOURS = 72.0
+
+    /** Position weight is 1 / (1 + index / POSITION_SCALE): early slots count most. */
+    private const val POSITION_SCALE = 8.0
+
+    private fun uniformPermutation(n: Int, random: Random): IntArray {
+        val a = IntArray(n) { it }
+        for (i in n - 1 downTo 1) {
+            val j = random.nextInt(i + 1)
+            val t = a[i]; a[i] = a[j]; a[j] = t
+        }
+        return a
+    }
+
+    /**
+     * "Standard Shuffle": every track gets an independent random value and the
+     * list is sorted by it, which is exactly a uniform random permutation. A
+     * Fisher-Yates shuffle is that same distribution in O(n). Deterministic for a
+     * given [random].
+     */
+    fun standardOrder(songs: List<Song>, random: Random = Random.Default): List<Song> {
+        if (songs.size < 2) return songs
+        return uniformPermutation(songs.size, random).map { songs[it] }
+    }
+
+    /**
+     * "Fewer Repeats" (Spotify's default): draw [candidates] independent uniform
+     * random orders, score each for freshness, return the freshest. Randomness is
+     * untouched; it only chooses among random orders.
+     *
+     * A candidate's penalty is the sum over slots i of
+     * `recency(track_i) * 1 / (1 + i / 8)`, where `recency = exp(-ageHours / 72)`
+     * (0 for a track never played, 1 for one played just now). A recently heard
+     * track costs more the earlier it appears. [lastPlayed] maps video id to
+     * unix seconds of the latest play anywhere in the app, so it covers both this
+     * playlist and everything else heard. With no history every candidate scores
+     * 0, so the first one is returned and the result is identical in
+     * distribution to [standardOrder]. Cost is O([candidates] * n).
+     */
+    fun fewerRepeatsOrder(
+        songs: List<Song>,
+        lastPlayed: Map<String, Double>,
+        now: Double,
+        candidates: Int = DEFAULT_CANDIDATES,
+        random: Random = Random.Default,
+    ): List<Song> {
+        val n = songs.size
+        if (n < 2) return songs
+        val recency = DoubleArray(n)
+        var anyRecent = false
+        for (i in 0 until n) {
+            val t = lastPlayed[songs[i].videoId] ?: continue
+            val ageHours = maxOf(0.0, now - t) / 3600.0
+            recency[i] = kotlin.math.exp(-ageHours / RECENCY_HALF_LIFE_HOURS)
+            if (recency[i] > 1e-9) anyRecent = true
+        }
+        var best = uniformPermutation(n, random)
+        if (!anyRecent || candidates < 2) return best.map { songs[it] }
+        val weight = DoubleArray(n) { 1.0 / (1.0 + it / POSITION_SCALE) }
+        fun penalty(order: IntArray): Double {
+            var sum = 0.0
+            for (i in 0 until n) sum += recency[order[i]] * weight[i]
+            return sum
+        }
+        var bestScore = penalty(best)
+        for (c in 1 until candidates) {
+            val candidate = uniformPermutation(n, random)
+            val score = penalty(candidate)
+            if (score < bestScore) { bestScore = score; best = candidate }
+        }
+        return best.map { songs[it] }
+    }
+
+    /** Orders [songs] by [mode] (history only matters to [Mode.FewerRepeats]). */
+    fun order(
+        songs: List<Song>,
+        mode: Mode,
+        before: List<Song> = emptyList(),
+        recentIds: Set<String> = emptySet(),
+        lastPlayed: Map<String, Double> = emptyMap(),
+        now: Double = 0.0,
+        random: Random = Random.Default,
+    ): List<Song> = when (mode) {
+        Mode.Standard -> standardOrder(songs, random)
+        Mode.FewerRepeats -> fewerRepeatsOrder(songs, lastPlayed, now, DEFAULT_CANDIDATES, random)
+        Mode.Spread -> smartOrder(songs, before, recentIds, random)
+    }
+
     private fun remember(ids: List<String>) {
         // Re-shuffling an already shuffled queue must not lose the real order.
         if (original.isNotEmpty() && original.sorted() == ids.sorted()) return
@@ -36,11 +140,14 @@ object QueueShuffle {
         songs: List<Song>,
         startIndex: Int,
         random: Random = Random.Default,
+        mode: Mode = Mode.FewerRepeats,
+        lastPlayed: Map<String, Double> = emptyMap(),
+        now: Double = 0.0,
     ): List<Song> {
         remember(songs.map { it.videoId })
         val head = songs[startIndex]
         val rest = songs.filterIndexed { i, _ -> i != startIndex }
-        return listOf(head) + smartOrder(rest, listOf(head), emptySet(), random)
+        return listOf(head) + order(rest, mode, listOf(head), emptySet(), lastPlayed, now, random)
     }
 
     /**
@@ -273,6 +380,9 @@ object QueueShuffle {
         playingIndex: Int,
         random: Random = Random.Default,
         recentIds: Set<String> = emptySet(),
+        mode: Mode = Mode.FewerRepeats,
+        lastPlayed: Map<String, Double> = emptyMap(),
+        now: Double = 0.0,
     ): List<Song> {
         if (queue.isEmpty() || playingIndex >= queue.size) return queue
         remember(queue.map { it.videoId })
@@ -280,8 +390,8 @@ object QueueShuffle {
         val head = queue.take(from)
         val tail = queue.drop(from)
         val recent = recentIds + head.map { it.videoId }
-        val own = smartOrder(tail.filterNot { it.fromAutoplay }, head, recent, random)
-        val mix = smartOrder(tail.filter { it.fromAutoplay }, (head + own).takeLast(4), recent, random)
+        val own = order(tail.filterNot { it.fromAutoplay }, mode, head, recent, lastPlayed, now, random)
+        val mix = order(tail.filter { it.fromAutoplay }, mode, (head + own).takeLast(4), recent, lastPlayed, now, random)
         return head + own + mix
     }
 
