@@ -176,21 +176,27 @@ struct HomeView: View {
     /// carries, in the design system's hero type.
     private var pageHeader: some View {
         Text(greetingTitle)
-            .font(DS.Typeface.hero)
+            .scaledFont(size: 26, weight: .heavy, relativeTo: .title)
             .foregroundStyle(DS.Palette.textPrimary)
             .lineLimit(2)
             .minimumScaleFactor(0.7)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 24)
-            .padding(.top, 16)
-            .padding(.bottom, 12)
+            .padding(.top, 8)
+            .padding(.bottom, 4)
             .accessibilityAddTraits(.isHeader)
     }
 
     /// The listener's pinned playlists, albums and artists, Spotify-style
     /// compact tiles under the greeting. Draws nothing when nothing is pinned.
     private var pinnedGrid: some View {
-        HomePinnedGrid(inset: 24)
+        HomePinnedGrid(inset: 24, recents: recentCards)
+    }
+
+    /// The feed's Recents shelf cards, which fill the shortcut grid's free places.
+    private var recentCards: [ShelfCard] {
+        guard case .loaded(let shelves) = feed.phase else { return [] }
+        return shelves.first { $0.title.lowercased() == "recents" }?.items ?? []
     }
 
     /// The soft grey-to-page gradient behind the top of Home.
@@ -230,12 +236,14 @@ struct HomeView: View {
         case .loaded(let shelves):
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                pageHeader
                 if !feed.chips.isEmpty {
                     HomeChipBar(chips: feed.chips, state: chipState).padding(.top, 4)
                 }
+                pageHeader
                 if chipState.selected == nil {
                     pinnedGrid
+                    // DJ_LAUNCH_CARD_SLOT: DJLaunchCard() goes on the next line.
+                    // DJLaunchCard()
                 }
                 if chipState.selected != nil {
                     HomeChipContent(state: chipState)

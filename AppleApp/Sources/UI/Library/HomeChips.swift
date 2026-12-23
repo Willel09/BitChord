@@ -163,6 +163,17 @@ struct HomeChipBar: View {
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
+                DSChip(title: String(localized: "All"), isSelected: state.selected == nil) {
+                    if state.selected != nil {
+                        #if os(iOS)
+                        UISelectionFeedbackGenerator().selectionChanged()
+                        #endif
+                        state.clear()
+                    }
+                }
+                #if os(iOS)
+                .padding(.vertical, 6)
+                #endif
                 ForEach(chips) { chip in
                     DSChip(title: chip.title, isSelected: chip == state.selected) {
                         #if os(iOS)
