@@ -815,6 +815,7 @@ final class DownloadStore {
                 PlaybackDebugLog.shared.record("download export failed; private asset retained: \(error)", about: job.id)
             }
         }
+        PowerDiagnostics.shared.note(.downloadSaved)
         PlaybackDebugLog.shared.record("download saved provider=\(hit.provider) codec=\(codec) bytes=\(bytes)", about: job.id)
     }
     private func beginLyricLookup(job: Job, videoId: String) -> LyricLookup {

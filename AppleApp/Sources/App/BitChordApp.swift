@@ -231,6 +231,11 @@ struct BitChordApp: App {
                 .onChange(of: scenePhase) { _, phase in
                     appModel.scenePhase = phase
                     LoadingMonitor.shared.setActive(phase == .active)
+                    #if os(iOS)
+                    // 1 Hz position tick off screen; `.inactive` (Control
+                    // Center over the app) still counts as on screen.
+                    controller.sceneVisibilityChanged(background: phase == .background)
+                    #endif
                     if phase == .background {
                         // No GPU work back here: a Music Understanding inference
                         // caught mid-flight aborts with

@@ -37,6 +37,7 @@ actor MusicAnalysisQueue {
             // two tracks per pair, with room for one replacement pair, scaled
             // down under thermal or power pressure.
             guard flights.count < budget.maxConcurrentJobs else { return false }
+            PowerDiagnostics.shared.note(.analysisJob)
             let previous = tail
             let priority = budget.taskPriority.taskPriority
             let task = Task(priority: priority) {
