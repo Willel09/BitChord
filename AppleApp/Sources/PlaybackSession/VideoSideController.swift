@@ -90,7 +90,23 @@ final class VideoSideController {
     /// Called by transport events so a stopped timer can resume immediately
     /// when audio starts, changes rate, or seeks.
     func clockChanged() {
+        // A paused scrub has no timer to retry the final position after cooldown.
+        if !clock.isPlaying() { lastSeekAt = 0 }
         tick()
+    }
+
+    // The picture can be ready before audio leaves buffering. No timer runs
+    // then, and an engine handoff need not pass through a Play button.
+    private func observeTransport(for item: AVPlayerItem) {
+        _ = withObservationTracking {
+            clock.isPlaying()
+        } onChange: { [weak self, weak item] in
+            Task { @MainActor [weak self, weak item] in
+                guard let self, let item, self.player.currentItem === item else { return }
+                self.observeTransport(for: item)
+                self.clockChanged()
+            }
+        }
     }
 
     /// Attach the side for the current track, or nil to go back to the artwork.
@@ -154,11 +170,13 @@ final class VideoSideController {
                 guard let self, self.player.currentItem === item else { return }
                 switch item.status {
                 case .readyToPlay:
+                    guard self.state != .ready else { return }
                     PlaybackDebugLog.shared.record(String(
                         format: "video sync: ready in %.1fs", CACurrentMediaTime() - attachedAt
                     ))
                     self.state = .ready
                     self.lastSeekAt = 0
+                    self.observeTransport(for: item)
                     self.tick()
                 case .failed:
                     PlaybackDebugLog.shared.record(
@@ -166,6 +184,7 @@ final class VideoSideController {
                     )
                     if segmented {
                         self.tearDownItem()
+                        self.state = .loading
                         self.load(side, url: url, segmented: false)
                     } else {
                         self.fail()
@@ -250,9 +269,9 @@ final class VideoSideController {
             lastSeekAt = now
             let time = CMTime(seconds: max(0, seconds), preferredTimescale: 600)
             let tolerance = CMTime(seconds: 0.05, preferredTimescale: 600)
-            player.seek(to: time, toleranceBefore: tolerance, toleranceAfter: tolerance) { [weak self] finished in
-                Task { @MainActor [weak self] in
-                    guard let self else { return }
+            player.seek(to: time, toleranceBefore: tolerance, toleranceAfter: tolerance) { [weak self, weak item] finished in
+                Task { @MainActor [weak self, weak item] in
+                    guard let self, let item, self.player.currentItem === item else { return }
                     self.isSeeking = false
                     if finished {
                         let took = CACurrentMediaTime() - now
@@ -311,6 +330,7 @@ final class VideoSideController {
         loader = nil
         isSeeking = false
         lastSeekAt = 0
+        seekLead = 0.4
     }
 }
 

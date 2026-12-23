@@ -78,7 +78,9 @@ final class VideoPlayback: NSObject, AVPictureInPictureControllerDelegate {
     @ObservationIgnored private var pictureInPictureController: AVPictureInPictureController?
     @ObservationIgnored private weak var pictureInPictureLayer: AVPlayerLayer?
     private(set) var pictureInPictureActive = false
-    @ObservationIgnored private var networkAllowed = true
+    @ObservationIgnored private var pipObservation: NSKeyValueObservation?
+    private(set) var canStartPictureInPicture = false
+    private var networkAllowed = true
 
     private func say(_ text: String?) {
         noticeTask?.cancel()
@@ -168,10 +170,6 @@ final class VideoPlayback: NSObject, AVPictureInPictureControllerDelegate {
         AVPictureInPictureController.isPictureInPictureSupported()
     }
 
-    var canStartPictureInPicture: Bool {
-        pictureInPictureSupported && pictureInPictureController?.isPictureInPicturePossible == true
-    }
-
     func registerPictureInPictureLayer(_ layer: AVPlayerLayer) {
         guard pictureInPictureSupported else { return }
         // Keep PiP attached to the first stable player surface. Theater and
@@ -181,14 +179,23 @@ final class VideoPlayback: NSObject, AVPictureInPictureControllerDelegate {
         pip.delegate = self
         pictureInPictureLayer = layer
         pictureInPictureController = pip
+        pipObservation = pip.observe(\.isPictureInPicturePossible, options: [.initial, .new]) { [weak self] pip, _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.pictureInPictureController === pip else { return }
+                self.canStartPictureInPicture = pip.isPictureInPicturePossible
+            }
+        }
     }
 
     func unregisterPictureInPictureLayer(_ layer: AVPlayerLayer) {
         guard pictureInPictureLayer === layer else { return }
+        pipObservation = nil
+        canStartPictureInPicture = false
         pictureInPictureController?.stopPictureInPicture()
         pictureInPictureController?.delegate = nil
         pictureInPictureController = nil
         pictureInPictureLayer = nil
+        if pictureInPictureActive { didStopPictureInPicture() }
     }
 
     func startPictureInPicture() {
@@ -198,6 +205,7 @@ final class VideoPlayback: NSObject, AVPictureInPictureControllerDelegate {
 
     nonisolated func pictureInPictureControllerDidStartPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
         Task { @MainActor [weak self] in
+            guard self?.pictureInPictureController === pictureInPictureController else { return }
             self?.didStartPictureInPicture()
         }
     }
@@ -211,6 +219,7 @@ final class VideoPlayback: NSObject, AVPictureInPictureControllerDelegate {
 
     nonisolated func pictureInPictureControllerDidStopPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
         Task { @MainActor [weak self] in
+            guard self?.pictureInPictureController === pictureInPictureController else { return }
             self?.didStopPictureInPicture()
         }
     }
@@ -309,7 +318,6 @@ final class VideoPlayback: NSObject, AVPictureInPictureControllerDelegate {
                 let side = try await InnertubeStreamResolver.shared.resolveVideo(videoId: id, forceRefresh: forceRefresh)
                 guard !Task.isCancelled, self.mountedId == id, self.gate.canRequest else { return }
                 self.resolvedId = id
-                self.resolveTask = nil
                 // The upload is itself a music video (and not a still image
                 // posted as one): same file, same timeline.
                 let sameFileIsPlayable = side.isAuthoritativeMusicVideo
@@ -331,7 +339,12 @@ final class VideoPlayback: NSObject, AVPictureInPictureControllerDelegate {
                 guard !Task.isCancelled, self.mountedId == id, self.gate.canRequest else { return }
                 var fallback: VideoVersion?
                 for candidate in candidates.prefix(3) {
-                    let videoSide = try await InnertubeStreamResolver.shared.resolveVideo(videoId: candidate.videoId)
+                    guard let videoSide = try? await InnertubeStreamResolver.shared.resolveVideo(
+                        videoId: candidate.videoId, forceRefresh: forceRefresh
+                    ) else {
+                        guard !Task.isCancelled else { return }
+                        continue
+                    }
                     guard !Task.isCancelled, self.mountedId == id, self.gate.canRequest else { return }
                     let isCounterpart = candidate.source == "counterpart"
                     let qualifies = isCounterpart
@@ -511,7 +524,7 @@ final class VideoPlayback: NSObject, AVPictureInPictureControllerDelegate {
     private func stop() {
         // A preparation for the playing song survives the switch being off:
         // that is the whole point of warming it.
-        if aheadId != gate.trackId || gate.trackId == nil {
+        if !networkAllowed || !gate.active || aheadId != gate.trackId || gate.trackId == nil {
             aheadTask?.cancel()
             aheadTask = nil
             aheadId = nil
@@ -566,9 +579,6 @@ private final class VideoVersionAdapter: VideoVersionBridgeVideoVersionCallback 
 /// that already owns its corner, shadow and tap behaviour.
 struct VideoSurface<Fallback: View>: View {
     var cornerRadius: CGFloat = 12
-    /// Fill the surface's box with black behind a 16:9 picture. False for a
-    /// full-bleed hero, where the artwork must stay visible around the picture.
-    var fillSlot = true
     /// Say "Loading music video" while one is being prepared. Only the large
     /// surfaces do: a thumbnail has no room for it.
     var announcesLoading = false
@@ -576,22 +586,15 @@ struct VideoSurface<Fallback: View>: View {
     @ViewBuilder var fallback: () -> Fallback
 
     enum Presentation {
-        /// A 16:9 picture inside the slot (`fillSlot` says what is behind it):
-        /// the thumbnails, where the slot's shape cannot change.
+        /// A thumbnail whose slot cannot change shape.
         case letterbox
-        /// The picture covers the whole slot, cropped: the full-bleed hero,
-        /// where it takes the artwork's place edge to edge.
-        case fill
         /// The card takes the picture's own shape, full width and shorter,
         /// with nothing around it: the large square artwork card.
         case card
     }
 
     @Environment(PlaybackController.self) private var controller
-    @Environment(\.scenePhase) private var scenePhase
     @AppStorage("show_music_videos") private var showMusicVideos = false
-    @AppStorage("video_over_cellular") private var videoOverCellular = false
-    @State private var registered = false
     @State private var theaterPresented = false
 
     private func caption(_ text: String, loading: Bool) -> some View {
@@ -622,19 +625,15 @@ struct VideoSurface<Fallback: View>: View {
         // The rendition's own shape (a 1590x1080 upload is not 16:9).
         let aspect = VideoPlayback.shared.side?.aspectRatio ?? 16.0 / 9.0
         switch presentation {
-        case .fill:
-            VideoLayerView(player: player, gravity: .resizeAspectFill)
-                .allowsHitTesting(false)
-                .transition(.opacity)
         case .card:
-            VideoLayerView(player: player, gravity: .resizeAspectFill)
+            VideoLayerView(player: player)
                 .aspectRatio(aspect, contentMode: .fit)
                 .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
                 .shadow(color: .black.opacity(0.35), radius: 20, y: 10)
                 .allowsHitTesting(false)
                 .transition(.opacity)
         case .letterbox:
-            if fillSlot { Color.black }
+            Color.black
             VideoLayerView(player: player)
                 .aspectRatio(aspect, contentMode: .fit)
                 .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
@@ -649,9 +648,11 @@ struct VideoSurface<Fallback: View>: View {
                 // A reshaped card leaves the square around the picture empty:
                 // the artwork must not show in it.
                 .opacity(presentation == .card && VideoPlayback.shared.showsVideo ? 0 : 1)
-            if VideoPlayback.shared.showsVideo {
+            if VideoPlayback.shared.showsVideo, presentation == .letterbox {
                 picture
-                    .overlay(alignment: presentation == .fill ? .topTrailing : .bottomTrailing) {
+            } else if VideoPlayback.shared.showsVideo {
+                picture
+                    .overlay(alignment: .bottomTrailing) {
                         HStack(spacing: 8) {
                             Button {
                                 theaterPresented = true
@@ -696,6 +697,27 @@ struct VideoSurface<Fallback: View>: View {
                 .frame(minWidth: 900, minHeight: 560)
         }
         #endif
+        .modifier(VideoSurfaceLifecycle(controller: controller))
+    }
+}
+
+/// A full-screen cover can outlive the presenting surface's on-screen lifetime.
+struct VideoSurfaceLifecycle: ViewModifier {
+    let controller: PlaybackController
+    @Environment(\.scenePhase) private var scenePhase
+    @AppStorage("show_music_videos") private var showMusicVideos = false
+    @AppStorage("video_over_cellular") private var videoOverCellular = false
+    @State private var registered = false
+    @State private var windowVisible = true
+
+    func body(content: Content) -> some View {
+        content
+        .onWindowVisibilityChange { visible in
+            guard windowVisible != visible else { return }
+            windowVisible = visible
+            guard registered else { return }
+            VideoPlayback.shared.setSurfaceVisible(visible, videoId: controller.current?.videoId)
+        }
         .onAppear {
             guard !registered else { return }
             registered = true
@@ -724,12 +746,12 @@ struct VideoSurface<Fallback: View>: View {
             VideoPlayback.shared.setActive(scenePhase == .active)
             VideoPlayback.shared.refreshNetworkPolicy()
             VideoPlayback.shared.setEnabled(showMusicVideos)
-            VideoPlayback.shared.setSurfaceVisible(true, videoId: controller.current?.videoId)
+            if windowVisible { VideoPlayback.shared.setSurfaceVisible(true, videoId: controller.current?.videoId) }
         }
         .onDisappear {
             guard registered else { return }
             registered = false
-            VideoPlayback.shared.setSurfaceVisible(false, videoId: nil)
+            if windowVisible { VideoPlayback.shared.setSurfaceVisible(false, videoId: nil) }
         }
         .onChange(of: controller.current?.videoId) { _, id in
             guard registered else { return }

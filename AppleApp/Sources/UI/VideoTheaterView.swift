@@ -29,10 +29,19 @@ struct VideoTheaterView: View {
         GeometryReader { geometry in
             ZStack {
                 Color.black
-                VideoLayerView(player: VideoPlayback.shared.player)
-                    .frame(width: geometry.size.width, height: geometry.size.height)
-                    .contentShape(Rectangle())
-                    .onTapGesture { revealControls() }
+                Group {
+                    if VideoPlayback.shared.showsVideo {
+                        VideoLayerView(player: VideoPlayback.shared.player)
+                    } else if VideoPlayback.shared.isLoading {
+                        ProgressView().tint(.white)
+                    } else {
+                        Text(VideoPlayback.shared.notice ?? "Video unavailable")
+                            .foregroundStyle(.white)
+                    }
+                }
+                .frame(width: geometry.size.width, height: geometry.size.height)
+                .contentShape(Rectangle())
+                .onTapGesture { revealControls() }
 
                 VStack(spacing: 0) {
                     HStack {
@@ -117,12 +126,7 @@ struct VideoTheaterView: View {
             .ignoresSafeArea()
         }
         .background(.black)
-        .onAppear {
-            VideoPlayback.shared.setSurfaceVisible(true, videoId: controller.current?.videoId)
-        }
-        .onDisappear {
-            VideoPlayback.shared.setSurfaceVisible(false, videoId: nil)
-        }
+        .modifier(VideoSurfaceLifecycle(controller: controller))
         .task(id: controlActivity) {
             guard controlsVisible else { return }
             do {

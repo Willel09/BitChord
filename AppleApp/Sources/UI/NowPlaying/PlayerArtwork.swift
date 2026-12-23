@@ -155,10 +155,6 @@ struct HeroArtwork: View {
                 )
                 .frame(width: geo.size.width, height: geo.size.height)
                 .allowsHitTesting(false)
-                // The picture takes the artwork's place edge to edge, cropped
-                // to the hero and dissolving under the same mask: a 16:9 band
-                // across the middle left the cover showing above and below.
-                VideoSurface(cornerRadius: 0, fillSlot: false, announcesLoading: true, presentation: .fill) { Color.clear }
             }
             .compositingGroup()
             .mask {
