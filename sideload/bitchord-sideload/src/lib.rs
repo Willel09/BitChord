@@ -8,6 +8,7 @@
 
 pub mod device;
 pub mod errors;
+pub mod guard;
 pub mod identity;
 pub mod ids;
 pub mod plistedit;

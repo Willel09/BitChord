@@ -329,14 +329,18 @@ name = "bitchord-setup"
 version = "0.1.0"
 dependencies = [
  "bitchord-sideload",
+ "hex",
  "idevice",
  "isideload",
+ "libc",
  "plist",
  "rand 0.8.8",
  "rootcause",
  "security-framework",
+ "security-framework-sys",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tokio",
  "tracing",
  "tracing-subscriber",
@@ -1577,8 +1581,6 @@ dependencies = [
 [[package]]
 name = "idevice"
 version = "0.1.68"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f5d7799c8497cef60ddfd38f7d92e267b9fa5d0b18e7691d31041453007400ca"
 dependencies = [
  "aes 0.8.4",
  "async-stream",
@@ -1712,7 +1714,6 @@ checksum = "007d6e6b91097094791302ccc6cd0588e0700ddac5c6829035bcd71eff4dc433"
 [[package]]
 name = "isideload"
 version = "0.6.4"
-source = "git+https://github.com/nab138/isideload?rev=aa13fec#aa13fece9b77eee5f16c682a1e36d3306a9befc9"
 dependencies = [
  "aes 0.9.4",
  "aes-gcm",

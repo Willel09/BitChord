@@ -2,7 +2,11 @@
 //! synchronous and may block: call from a background thread/Task.
 
 use std::{
-    sync::{Arc, Mutex, OnceLock},
+    panic::{AssertUnwindSafe, catch_unwind},
+    sync::{
+        Arc, Mutex, OnceLock,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 
@@ -59,16 +63,32 @@ pub trait RefreshListener: Send + Sync {
     fn two_factor_code(&self) -> Option<String>;
 }
 
-fn runtime() -> &'static tokio::runtime::Runtime {
-    static RT: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
+fn runtime() -> Option<&'static tokio::runtime::Runtime> {
+    static RT: OnceLock<Option<tokio::runtime::Runtime>> = OnceLock::new();
     RT.get_or_init(|| {
         tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .enable_all()
             .thread_name("bitchord-sideload")
             .build()
-            .expect("tokio runtime")
+            .ok()
     })
+    .as_ref()
+}
+
+/// Set by `cancel_refresh`, cleared when a refresh starts.
+static CANCEL: OnceLock<Arc<AtomicBool>> = OnceLock::new();
+
+fn cancel_flag() -> Arc<AtomicBool> {
+    CANCEL.get_or_init(|| Arc::new(AtomicBool::new(false))).clone()
+}
+
+/// Asks a running `refresh_self` to stop at the next stage boundary (it then
+/// fails with `Other { message: "Refresh cancelled." }`). Once the install
+/// itself has started it runs to completion. No-op when nothing runs.
+#[uniffi::export]
+pub fn cancel_refresh() {
+    cancel_flag().store(true, Ordering::SeqCst);
 }
 
 static PROXY: Mutex<Option<wg::LoopbackProxy>> = Mutex::new(None);
@@ -111,10 +131,15 @@ pub fn wireguard_config() -> String {
 /// True when lockdownd at `host` (normally "10.7.0.1") accepts the pairing file.
 #[uniffi::export]
 pub fn device_reachable(pairing_plist_path: String, host: String, timeout_ms: u32) -> bool {
-    let Ok(pairing) = crate::device::load_pairing(&pairing_plist_path) else { return false };
-    let Ok(host) = refresh::parse_host(&host) else { return false };
-    let t = Duration::from_millis(timeout_ms.max(100) as u64);
-    runtime().block_on(crate::device::reachable(host, pairing, t))
+    // Never panics across the FFI (a bad pairing file / TLS setup is just "no").
+    catch_unwind(AssertUnwindSafe(|| {
+        let Ok(pairing) = crate::device::load_pairing(&pairing_plist_path) else { return false };
+        let Ok(host) = refresh::parse_host(&host) else { return false };
+        let Some(rt) = runtime() else { return false };
+        let t = Duration::from_millis(timeout_ms.clamp(100, 60_000) as u64);
+        rt.block_on(crate::device::reachable(host, pairing, t))
+    }))
+    .unwrap_or(false)
 }
 
 struct ListenerAdapter(Box<dyn RefreshListener>);
@@ -141,9 +166,16 @@ pub fn refresh_self(req: RefreshRequest, listener: Box<dyn RefreshListener>) -> 
         anisette_url: req.anisette_url,
     };
     let listener: Arc<dyn refresh::Listener> = Arc::new(ListenerAdapter(listener));
-    match runtime().block_on(refresh::refresh_self(input, listener)) {
-        Ok(expires_unix) => Ok(RefreshResult { expires_unix }),
-        Err(report) => Err(map_error(&report)),
+    let Some(rt) = runtime() else {
+        return Err(SideloadError::Other { message: "Could not start the background runtime.".into() });
+    };
+    let cancel = cancel_flag();
+    cancel.store(false, Ordering::SeqCst);
+    let r = catch_unwind(AssertUnwindSafe(|| rt.block_on(refresh::refresh_self(input, listener, cancel))));
+    match r {
+        Ok(Ok(expires_unix)) => Ok(RefreshResult { expires_unix }),
+        Ok(Err(report)) => Err(map_error(&report)),
+        Err(_) => Err(SideloadError::Other { message: "The refresh crashed; try again.".into() }),
     }
 }
 
@@ -154,6 +186,9 @@ fn map_error(report: &rootcause::Report) -> SideloadError {
     }
     if matches!(f.own, Some(errors::BcError::TwoFactorRequired)) {
         return SideloadError::TwoFactorRequired;
+    }
+    if matches!(f.own, Some(errors::BcError::Cancelled)) {
+        return SideloadError::Other { message: "Refresh cancelled.".into() };
     }
     let (code, message) = errors::classify_facts(&f);
     tracing::warn!("refresh failed: {code:?}");

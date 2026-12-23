@@ -5,7 +5,10 @@
 use std::{
     net::IpAddr,
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 
@@ -19,6 +22,7 @@ use rootcause::prelude::*;
 use crate::{
     device,
     errors::BcError,
+    guard::Guard,
     identity::{self, IdentityJson},
     ids::SELF_SIGN_DIR,
     signer::{self, TargetDevice},
@@ -87,33 +91,75 @@ pub fn seed_identity(paths: &SelfSignPaths, apple_id: &str, storage: &dyn Sidelo
     }
 }
 
-pub async fn refresh_self(input: RefreshInput, listener: Arc<dyn Listener>) -> Result<i64, Report> {
+/// Team ID (lowercase) the running bundle was signed for:
+/// `app.bitchord.BitChord.<team>`.
+pub fn team_of_bundle_id(bundle_id: &str) -> Option<String> {
+    let t = bundle_id.strip_prefix(crate::ids::BASE_BUNDLE_ID)?.strip_prefix('.')?;
+    (!t.is_empty() && !t.contains('.') && t.chars().all(|c| c.is_ascii_alphanumeric())).then(|| t.to_lowercase())
+}
+
+pub fn running_bundle_id(app_bundle_path: &Path) -> Result<String, Report> {
+    let info: plist::Dictionary = plist::from_file(app_bundle_path.join("Info.plist"))
+        .map_err(|e| report!("Could not read BitChord's Info.plist: {e}"))?;
+    info.get("CFBundleIdentifier")
+        .and_then(|v| v.as_string())
+        .map(str::to_owned)
+        .ok_or_else(|| report!("BitChord's Info.plist has no bundle ID").into_dynamic())
+}
+
+pub const T_CONNECT: Duration = Duration::from_secs(10);
+/// Includes waiting for the user to type a 2FA code.
+pub const T_LOGIN: Duration = Duration::from_secs(6 * 60);
+pub const T_CERT: Duration = Duration::from_secs(90);
+pub const T_INSTALL: Duration = Duration::from_secs(5 * 60);
+pub const T_OVERALL: Duration = Duration::from_secs(10 * 60);
+
+pub async fn refresh_self(
+    input: RefreshInput,
+    listener: Arc<dyn Listener>,
+    cancel: Arc<AtomicBool>,
+) -> Result<i64, Report> {
     signer::init();
+    let guard = Guard::new(cancel, T_OVERALL);
     let paths = SelfSignPaths::new(&input.documents_dir);
     let host = parse_host(&input.host)?;
+
+    // The refresh keeps the team the running app was signed for.
+    let running_id = running_bundle_id(Path::new(&input.app_bundle_path))?;
+    let team_id = team_of_bundle_id(&running_id).ok_or_else(|| {
+        report!(BcError::Message(format!("{running_id} wasn't installed by BitChord Setup; set it up from the Mac.")))
+    })?;
 
     listener.progress(0.02, "Connecting to the iPhone");
     let pairing = device::load_pairing(paths.pairing())?;
     let provider = device::tcp_provider(host, pairing.clone());
-    let facts = match tokio::time::timeout(Duration::from_secs(8), device::facts(&provider)).await {
-        Ok(Ok(f)) => f,
-        _ => bail!(BcError::NotReachable),
+    let facts = match guard.stage("connecting to the iPhone", T_CONNECT, device::facts(&provider)).await {
+        Ok(f) => f,
+        Err(e) if matches!(crate::errors::facts(&e).own, Some(BcError::Cancelled)) => return Err(e),
+        Err(_) => bail!(BcError::NotReachable),
     };
     let udid = if facts.udid.is_empty() { pairing.udid.clone().unwrap_or_default() } else { facts.udid.clone() };
 
-    let storage = signer::shared(JsonFileStorage::open(paths.state()));
+    let storage = signer::shared(JsonFileStorage::open(paths.state())?);
     let ident = seed_identity(&paths, &input.apple_id, storage.0.as_ref());
+    if let Some(i) = &ident
+        && !i.team_id.eq_ignore_ascii_case(&team_id)
+    {
+        bail!(BcError::Message(
+            "The saved signing identity belongs to another team than this BitChord. Set BitChord up again from the Mac.".into()
+        ));
+    }
 
     listener.progress(0.05, "Signing in to Apple");
     let l2 = listener.clone();
-    let asked = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let asked = Arc::new(AtomicBool::new(false));
     let two_factor = move |params: TwoFactorCallbackParams| {
         let l = l2.clone();
         let asked = asked.clone();
         async move {
             if params.unknown {
                 // Apple lost track of the method; ask for a push to trusted devices once.
-                if !asked.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                if !asked.swap(true, Ordering::SeqCst) {
                     return Ok(TwoFactorCallbackResponse::SendToDevices);
                 }
                 bail!(BcError::TwoFactorRequired);
@@ -128,26 +174,29 @@ pub async fn refresh_self(input: RefreshInput, listener: Arc<dyn Listener>) -> R
         }
     };
     let anisette = signer::anisette_url(input.anisette_url.as_deref());
-    let mut dev = signer::login(&input.apple_id, &input.password, &anisette, storage.clone(), two_factor).await?;
+    let mut dev = guard
+        .stage(
+            "signing in to Apple",
+            T_LOGIN,
+            signer::login(&input.apple_id, &input.password, &anisette, storage.clone(), two_factor),
+        )
+        .await?;
 
     listener.progress(0.15, "Checking your signing certificate");
-    let team = signer::team(&mut dev, ident.as_ref().map(|i| i.team_id.as_str())).await?;
-    let cert = signer::certificate(
-        &mut dev,
-        &team,
-        &input.apple_id,
-        &storage,
-        &MaxCertsBehavior::<MaxCertsCallbackBox>::Error,
-    )
-    .await?;
-    if ident.as_ref().map(|i| i.cert_serial.as_str()) != Some(cert.get_serial_number().as_str()) {
-        // New certificate (the old one expired or was revoked): keep the phone's copy current.
-        if let Ok((p12, json)) = identity::export(&cert, &team.team_id).await {
-            let _ = std::fs::create_dir_all(&paths.dir);
-            let _ = std::fs::write(paths.identity_p12(), p12);
-            let _ = std::fs::write(paths.identity_json(), serde_json::to_vec_pretty(&json).unwrap_or_default());
-        }
-    }
+    let (team, cert) = guard
+        .stage("checking the signing certificate", T_CERT, async {
+            let team = signer::team_strict(&mut dev, &team_id).await?;
+            let cert = signer::certificate(
+                &mut dev,
+                &team,
+                &input.apple_id,
+                &storage,
+                &MaxCertsBehavior::<MaxCertsCallbackBox>::Error,
+            )
+            .await?;
+            Ok::<_, Report>((team, cert))
+        })
+        .await?;
 
     listener.progress(0.2, "Copying BitChord");
     let work = std::env::temp_dir().join("bitchord-refresh");
@@ -163,17 +212,34 @@ pub async fn refresh_self(input: RefreshInput, listener: Arc<dyn Listener>) -> R
         &cert,
         dst,
         &TargetDevice { udid, name: facts.name.clone() },
+        &signer::SignPolicy::running(&running_id),
+        &guard,
         move |f, m| l3.progress(0.2 + f * 0.6, m),
     )
     .await?;
 
+    // Team is unchanged (team_strict); a new certificate (old one expired or
+    // revoked) replaces the phone's copy.
+    if ident.as_ref().map(|i| i.cert_serial.as_str()) != Some(cert.get_serial_number().as_str())
+        && let Ok((p12, json)) = identity::export(&cert, &team.team_id).await
+    {
+        let _ = std::fs::create_dir_all(&paths.dir);
+        let _ = std::fs::write(paths.identity_p12(), p12);
+        let _ = std::fs::write(paths.identity_json(), serde_json::to_vec_pretty(&json).unwrap_or_default());
+    }
+
     listener.progress(0.6, "Installing (BitChord closes once; open it again)");
     let l4 = listener.clone();
-    isideload::sideload::install::install_app(&provider, &signed.bundle_dir, move |pct| {
-        l4.progress(0.6 + pct as f64 / 100.0 * 0.4, "Installing");
-    })
-    .await
-    .context("Failed to install the refreshed BitChord")?;
+    guard
+        .stage_uncancellable(
+            "installing",
+            T_INSTALL,
+            isideload::sideload::install::install_app(&provider, &signed.bundle_dir, move |pct| {
+                l4.progress(0.6 + pct as f64 / 100.0 * 0.4, "Installing");
+            }),
+        )
+        .await
+        .context("Failed to install the refreshed BitChord")?;
     let _ = std::fs::remove_dir_all(&work);
     listener.progress(1.0, "Done");
     Ok(signed.expires_unix)
@@ -203,6 +269,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn team_from_running_id() {
+        assert_eq!(team_of_bundle_id("app.bitchord.BitChord.abcde12345").as_deref(), Some("abcde12345"));
+        assert_eq!(team_of_bundle_id("app.bitchord.BitChord.ABCDE12345").as_deref(), Some("abcde12345"));
+        assert_eq!(team_of_bundle_id("app.bitchord.BitChord"), None);
+        assert_eq!(team_of_bundle_id("app.bitchord.BitChord.a.widget"), None);
+        assert_eq!(team_of_bundle_id("com.other.BitChord.abc"), None);
+    }
+
+    #[test]
     fn host_parsing() {
         assert_eq!(parse_host("").unwrap().to_string(), "10.7.0.1");
         assert_eq!(parse_host(" 10.7.0.1 ").unwrap().to_string(), "10.7.0.1");
@@ -226,7 +301,7 @@ mod tests {
     #[test]
     fn missing_identity_is_none() {
         let d = tempfile::tempdir().unwrap();
-        let s = JsonFileStorage::open(d.path().join("s.json"));
+        let s = JsonFileStorage::open(d.path().join("s.json")).unwrap();
         assert!(seed_identity(&SelfSignPaths::new(d.path()), "a@b.c", &s).is_none());
     }
 }

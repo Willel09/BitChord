@@ -78,10 +78,22 @@ pub fn config_text(tunnel_name_comment: Option<&str>) -> String {
     s
 }
 
-/// Swaps an IPv4 packet's source and destination address. Returns false for
-/// anything that isn't a well-formed IPv4 header.
+const CLIENT_ADDR: [u8; 4] = [10, 7, 0, 0];
+const DEVICE_ADDR: [u8; 4] = [10, 7, 0, 1];
+
+/// Swaps source and destination of an IPv4 packet from the tunnel address
+/// (10.7.0.0) to the device address (10.7.0.1). Returns false (and leaves
+/// the packet alone) for anything else or a malformed header.
 pub fn swap_ipv4(packet: &mut [u8]) -> bool {
-    if packet.len() < 20 || packet[0] >> 4 != 4 || ((packet[0] & 0x0f) as usize) * 4 > packet.len() {
+    if packet.len() < 20 || packet[0] >> 4 != 4 {
+        return false;
+    }
+    let ihl = ((packet[0] & 0x0f) as usize) * 4;
+    let total = u16::from_be_bytes([packet[2], packet[3]]) as usize;
+    if ihl < 20 || ihl > packet.len() || total < ihl || total > packet.len() {
+        return false;
+    }
+    if packet[12..16] != CLIENT_ADDR || packet[16..20] != DEVICE_ADDR {
         return false;
     }
     let (src, dst) = packet[12..20].split_at_mut(4);
@@ -98,7 +110,13 @@ pub struct LoopbackProxy {
 impl LoopbackProxy {
     pub fn start(bind: &str) -> io::Result<Self> {
         let bind = if bind.trim().is_empty() { DEFAULT_BIND } else { bind.trim() };
-        let sock = UdpSocket::bind(bind)?;
+        let addr: SocketAddr = bind
+            .parse()
+            .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, format!("bad bind address {bind}")))?;
+        if !addr.ip().is_loopback() {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "the tunnel peer may only listen on loopback"));
+        }
+        let sock = UdpSocket::bind(addr)?;
         sock.set_read_timeout(Some(Duration::from_millis(200)))?;
         let local_addr = sock.local_addr()?;
         let stop = Arc::new(AtomicBool::new(false));
@@ -146,8 +164,8 @@ fn run(sock: UdpSocket, stop: Arc<AtomicBool>) {
 
     while !stop.load(Ordering::SeqCst) {
         match sock.recv_from(&mut rx) {
+            Ok((_, from)) if !from.ip().is_loopback() => {}
             Ok((n, from)) => {
-                peer = Some(from);
                 let mut first = true;
                 loop {
                     let datagram: &[u8] = if first { &rx[..n] } else { &[] };
@@ -155,11 +173,13 @@ fn run(sock: UdpSocket, stop: Arc<AtomicBool>) {
                     first = false;
                     match tunn.decapsulate(src, datagram, &mut out) {
                         TunnResult::WriteToNetwork(p) => {
+                            peer = Some(from);
                             let _ = sock.send_to(p, from);
                             // Flush queued packets.
                             continue;
                         }
                         TunnResult::WriteToTunnelV4(p, _) => {
+                            peer = Some(from);
                             if swap_ipv4(p)
                                 && let TunnResult::WriteToNetwork(e) = tunn.encapsulate(p, &mut out2)
                             {
@@ -167,7 +187,11 @@ fn run(sock: UdpSocket, stop: Arc<AtomicBool>) {
                             }
                             break;
                         }
-                        TunnResult::WriteToTunnelV6(..) | TunnResult::Done => break,
+                        TunnResult::WriteToTunnelV6(..) => {
+                            peer = Some(from);
+                            break;
+                        }
+                        TunnResult::Done => break,
                         TunnResult::Err(e) => {
                             tracing::debug!("loopback wg: {e:?}");
                             break;
@@ -193,6 +217,14 @@ fn run(sock: UdpSocket, stop: Arc<AtomicBool>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn loopback_only() {
+        assert!(LoopbackProxy::start("0.0.0.0:0").is_err());
+        assert!(LoopbackProxy::start("192.168.1.2:0").is_err());
+        assert!(LoopbackProxy::start("nonsense").is_err());
+        LoopbackProxy::start("127.0.0.1:0").unwrap().stop();
+    }
 
     #[test]
     fn keys_are_consistent() {
@@ -241,6 +273,21 @@ mod tests {
         assert_eq!([p[10], p[11]], csum);
         assert!(!swap_ipv4(&mut [0x60; 40]));
         assert!(!swap_ipv4(&mut [0x45; 10]));
+        // Only 10.7.0.0 -> 10.7.0.1.
+        let mut other = ipv4_udp([10, 7, 0, 5], [10, 7, 0, 1], b"x");
+        assert!(!swap_ipv4(&mut other));
+        let mut back = ipv4_udp([10, 7, 0, 1], [10, 7, 0, 0], b"x");
+        assert!(!swap_ipv4(&mut back));
+        // Bad header length / total length.
+        let mut bad = ipv4_udp([10, 7, 0, 0], [10, 7, 0, 1], b"x");
+        bad[0] = 0x44;
+        assert!(!swap_ipv4(&mut bad));
+        let mut bad = ipv4_udp([10, 7, 0, 0], [10, 7, 0, 1], b"x");
+        bad[2..4].copy_from_slice(&500u16.to_be_bytes());
+        assert!(!swap_ipv4(&mut bad));
+        let mut bad = ipv4_udp([10, 7, 0, 0], [10, 7, 0, 1], b"x");
+        bad[0] = 0x4f;
+        assert!(!swap_ipv4(&mut bad));
     }
 
     /// Plays the WireGuard app against the proxy over real UDP: handshake,

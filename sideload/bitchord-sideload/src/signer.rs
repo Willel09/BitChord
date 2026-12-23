@@ -28,8 +28,11 @@ use plist::Dictionary;
 use rootcause::prelude::*;
 use tracing::{info, warn};
 
+use std::time::Duration;
+
 use crate::{
     errors::BcError,
+    guard::Guard,
     ids,
     plistedit::{self, MainAppExtras},
     storage::SharedStorage,
@@ -91,6 +94,56 @@ pub async fn team(dev: &mut DeveloperSession, preferred: Option<&str>) -> Result
     pick_team(&teams, preferred).ok_or_else(|| report!("This Apple ID has no developer team").into_dynamic())
 }
 
+/// Exactly `team_id` (case-insensitive) or an error: the on-device refresh
+/// must never move BitChord to another team.
+pub async fn team_strict(dev: &mut DeveloperSession, team_id: &str) -> Result<DeveloperTeam, Report> {
+    let teams = dev.list_teams().await?;
+    teams
+        .into_iter()
+        .find(|t| t.team_id.eq_ignore_ascii_case(team_id))
+        .ok_or_else(|| {
+            report!(BcError::Message(format!(
+                "This BitChord was signed with team {} which this Apple ID can't use. Sign in with the Apple ID you used on the Mac, or set BitChord up again from the Mac.",
+                team_id.to_uppercase()
+            )))
+            .into_dynamic()
+        })
+}
+
+/// What a bundle must look like before we sign it and hand it secrets.
+#[derive(Debug, Clone)]
+pub struct SignPolicy {
+    /// Accepted CFBundleIdentifier of the bundle as given (before rewriting).
+    pub allowed_source_ids: Vec<String>,
+}
+
+impl SignPolicy {
+    /// A fresh BitChord IPA (Mac setup / refresh-usb).
+    pub fn ipa() -> Self {
+        Self { allowed_source_ids: vec![ids::BASE_BUNDLE_ID.to_string()] }
+    }
+    /// The running, already re-signed app (on-device refresh).
+    pub fn running(bundle_id: &str) -> Self {
+        Self { allowed_source_ids: vec![bundle_id.to_string()] }
+    }
+}
+
+pub const WIDGET_DIR: &str = "PlugIns/BitChordWidget.appex";
+
+/// Refuses anything that isn't BitChord with its widget extension.
+pub fn validate_bundle(app: &Application, policy: &SignPolicy) -> Result<(), Report> {
+    let id = app.bundle.bundle_identifier().unwrap_or_default();
+    if !policy.allowed_source_ids.iter().any(|a| a == id) {
+        bail!(BcError::WrongIpa(format!("bundle ID {id}")));
+    }
+    if !app.bundle.bundle_dir.join(WIDGET_DIR).join("Info.plist").is_file() {
+        bail!(BcError::WrongIpa("no BitChordWidget extension".into()));
+    }
+    Ok(())
+}
+
+pub const T_API: Duration = Duration::from_secs(90);
+
 pub async fn certificate<C: MaxCertsCallback>(
     dev: &mut DeveloperSession,
     team: &DeveloperTeam,
@@ -114,27 +167,33 @@ pub struct SignedApp {
     pub group_id: String,
     /// Earliest provisioning profile expiry (unix seconds).
     pub expires_unix: i64,
-    /// False if a profile lacked the App Group (widgets won't share data).
-    pub group_ok: bool,
+
 }
 
 /// Prepares and signs `app_path` (an .ipa or an .app directory; an .app is
 /// modified in place, so pass a copy) for `team` and `device`.
+#[allow(clippy::too_many_arguments)]
 pub async fn prepare_and_sign<P>(
     dev: &mut DeveloperSession,
     team: &DeveloperTeam,
     cert: &CertificateIdentity,
     app_path: PathBuf,
     device: &TargetDevice,
+    policy: &SignPolicy,
+    guard: &Guard,
     progress: P,
 ) -> Result<SignedApp, Report>
 where
     P: Fn(f64, &str),
 {
-    progress(0.0, "Registering this iPhone with your Apple ID");
-    dev.ensure_device_registered(team, &device.name, &device.udid, None).await?;
-
     let mut app = Application::new(app_path)?;
+    validate_bundle(&app, policy)?;
+
+    progress(0.0, "Registering this iPhone with your Apple ID");
+    guard
+        .stage("registering the iPhone", T_API, dev.ensure_device_registered(team, &device.name, &device.udid, None))
+        .await?;
+
     let old_main = app.main_bundle_id()?;
     let new_main = ids::app_bundle_id(&team.team_id);
     let group = ids::app_group_id(&team.team_id);
@@ -151,26 +210,59 @@ where
     }
 
     progress(0.1, "Creating App IDs");
-    let app_ids = ensure_app_ids(dev, team, &targets).await?;
+    let app_ids = guard.stage("creating App IDs", T_API, ensure_app_ids(dev, team, &targets)).await?;
 
     progress(0.2, "Registering the App Group (for widgets)");
-    let app_group = dev.ensure_app_group(team, "BitChord", &group, None).await?;
-    let mut by_id: BTreeMap<String, AppId> = BTreeMap::new();
-    for mut id in app_ids {
-        id.ensure_group_feature(dev, team).await?;
-        dev.assign_app_group(team, &app_group, &id, None).await?;
-        by_id.insert(id.identifier.clone(), id);
-    }
+    let by_id = guard
+        .stage("registering the App Group", T_API, async {
+            let app_group = dev.ensure_app_group(team, "BitChord", &group, None).await?;
+            let mut by_id: BTreeMap<String, AppId> = BTreeMap::new();
+            for mut id in app_ids {
+                id.ensure_group_feature(dev, team).await?;
+                dev.assign_app_group(team, &app_group, &id, None).await?;
+                by_id.insert(id.identifier.clone(), id);
+            }
+            Ok::<_, Report>(by_id)
+        })
+        .await?;
 
     progress(0.3, "Downloading provisioning profiles");
-    let mut profiles: BTreeMap<String, Profile> = BTreeMap::new();
-    for (bundle_id, _) in &targets {
-        let id = by_id
-            .get(bundle_id)
-            .ok_or_else(|| report!("App ID {bundle_id} was not registered"))?;
-        let p = dev.download_team_provisioning_profile(team, id, None).await?;
-        profiles.insert(bundle_id.clone(), p);
+    let profiles = guard
+        .stage("downloading provisioning profiles", T_API, async {
+            let mut profiles: BTreeMap<String, Profile> = BTreeMap::new();
+            for (bundle_id, _) in &targets {
+                let id = by_id
+                    .get(bundle_id)
+                    .ok_or_else(|| report!("App ID {bundle_id} was not registered"))?;
+                let p = dev.download_team_provisioning_profile(team, id, None).await?;
+                profiles.insert(bundle_id.clone(), p);
+            }
+            Ok::<_, Report>(profiles)
+        })
+        .await?;
+
+    // Entitlements per bundle. A profile without our App Group means
+    // widgets would silently break: refuse rather than replace a working app.
+    let mut group_ok = true;
+    let mut entitlements: BTreeMap<String, Dictionary> = BTreeMap::new();
+    let mut expires_unix = i64::MAX;
+    for (bundle_id, profile) in &profiles {
+        let parsed = ProvisioningProfile::parse(profile.encoded_profile.as_ref())?;
+        let e = plistedit::build_entitlements(parsed.entitlements(), &group);
+        if !e.has_group {
+            warn!("Provisioning profile for {bundle_id} has no App Group");
+            group_ok = false;
+        }
+        entitlements.insert(bundle_id.clone(), e.dict);
+        let exp: std::time::SystemTime = profile.date_expire.into();
+        if let Ok(d) = exp.duration_since(UNIX_EPOCH) {
+            expires_unix = expires_unix.min(d.as_secs() as i64);
+        }
     }
+    if !group_ok {
+        bail!(BcError::MissingAppGroup);
+    }
+    guard.check()?;
 
     // Info.plists.
     plistedit::rewrite_info_plist(
@@ -187,24 +279,6 @@ where
     app.bundle.write_info()?;
     for ext in app.bundle.app_extensions() {
         ext.write_info()?;
-    }
-
-    // Entitlements per bundle.
-    let mut group_ok = true;
-    let mut entitlements: BTreeMap<String, Dictionary> = BTreeMap::new();
-    let mut expires_unix = i64::MAX;
-    for (bundle_id, profile) in &profiles {
-        let parsed = ProvisioningProfile::parse(profile.encoded_profile.as_ref())?;
-        let e = plistedit::build_entitlements(parsed.entitlements(), &group);
-        if !e.has_group {
-            warn!("Provisioning profile for {bundle_id} has no App Group");
-            group_ok = false;
-        }
-        entitlements.insert(bundle_id.clone(), e.dict);
-        let exp: std::time::SystemTime = profile.date_expire.into();
-        if let Ok(d) = exp.duration_since(UNIX_EPOCH) {
-            expires_unix = expires_unix.min(d.as_secs() as i64);
-        }
     }
 
     progress(0.4, "Signing BitChord");
@@ -234,7 +308,6 @@ where
         bundle_id: new_main,
         group_id: group,
         expires_unix: if expires_unix == i64::MAX { 0 } else { expires_unix },
-        group_ok,
     })
 }
 
@@ -302,6 +375,38 @@ mod tests {
         assert_eq!(pick_team(&teams, Some("paid000001")).unwrap().team_id, "PAID000001");
         assert_eq!(pick_team(&teams[..1], None).unwrap().team_id, "PAID000001");
         assert!(pick_team(&[], None).is_none());
+    }
+
+    fn bundle(dir: &std::path::Path, id: &str, widget: bool) -> PathBuf {
+        let app = dir.join("BitChord.app");
+        std::fs::create_dir_all(&app).unwrap();
+        let mut d = Dictionary::new();
+        d.insert("CFBundleIdentifier".into(), id.into());
+        d.insert("CFBundleName".into(), "BitChord".into());
+        plist::to_file_xml(app.join("Info.plist"), &d).unwrap();
+        if widget {
+            let w = app.join(WIDGET_DIR);
+            std::fs::create_dir_all(&w).unwrap();
+            let mut d = Dictionary::new();
+            d.insert("CFBundleIdentifier".into(), format!("{id}.widget").into());
+            plist::to_file_xml(w.join("Info.plist"), &d).unwrap();
+        }
+        app
+    }
+
+    #[test]
+    fn bundle_policy() {
+        let d = tempfile::tempdir().unwrap();
+        let ok = Application::new(bundle(&d.path().join("a"), "app.bitchord.BitChord", true)).unwrap();
+        assert!(validate_bundle(&ok, &SignPolicy::ipa()).is_ok());
+        assert!(validate_bundle(&ok, &SignPolicy::running("app.bitchord.BitChord.team")).is_err());
+        let other = Application::new(bundle(&d.path().join("b"), "com.evil.App", true)).unwrap();
+        assert!(validate_bundle(&other, &SignPolicy::ipa()).is_err());
+        let no_widget = Application::new(bundle(&d.path().join("c"), "app.bitchord.BitChord", false)).unwrap();
+        let e = validate_bundle(&no_widget, &SignPolicy::ipa()).unwrap_err();
+        assert!(matches!(crate::errors::facts(&e).own, Some(BcError::WrongIpa(_))));
+        let resigned = Application::new(bundle(&d.path().join("e"), "app.bitchord.BitChord.team", true)).unwrap();
+        assert!(validate_bundle(&resigned, &SignPolicy::running("app.bitchord.BitChord.team")).is_ok());
     }
 
     #[test]

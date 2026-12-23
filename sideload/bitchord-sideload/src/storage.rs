@@ -23,27 +23,49 @@ pub struct JsonFileStorage {
 }
 
 impl JsonFileStorage {
-    pub fn open(path: impl AsRef<Path>) -> Self {
+    /// Missing file = empty store. An unreadable file is an error; a corrupt
+    /// one is moved aside to `<name>.corrupt` and the store starts empty.
+    pub fn open(path: impl AsRef<Path>) -> Result<Self, Report> {
         let path = path.as_ref().to_path_buf();
-        let map = std::fs::read(&path)
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default();
-        Self { path, map: Mutex::new(map) }
+        let map = match std::fs::read(&path) {
+            Ok(bytes) => match serde_json::from_slice(&bytes) {
+                Ok(m) => m,
+                Err(e) => {
+                    tracing::warn!("storage {} is corrupt ({e}); starting fresh", path.display());
+                    let _ = std::fs::rename(&path, path.with_extension("corrupt"));
+                    BTreeMap::new()
+                }
+            },
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => BTreeMap::new(),
+            Err(e) => return Err(report!("Could not read {}: {e}", path.display()).into_dynamic()),
+        };
+        Ok(Self { path, map: Mutex::new(map) })
     }
 
     fn flush(&self, map: &BTreeMap<String, String>) -> Result<(), Report> {
         if let Some(dir) = self.path.parent() {
             std::fs::create_dir_all(dir).context("Failed to create storage directory")?;
         }
-        let tmp = self.path.with_extension("tmp");
-        std::fs::write(&tmp, serde_json::to_vec(map)?).context("Failed to write storage")?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
+        let tmp = self.path.with_extension(format!("tmp{}", std::process::id()));
+        let result = (|| -> std::io::Result<()> {
+            use std::io::Write;
+            let mut opts = std::fs::OpenOptions::new();
+            opts.write(true).create(true).truncate(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                opts.mode(0o600);
+            }
+            let mut f = opts.open(&tmp)?;
+            f.write_all(&serde_json::to_vec(map)?)?;
+            f.sync_all()?;
+            drop(f);
+            std::fs::rename(&tmp, &self.path)
+        })();
+        if let Err(e) = result {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(report!("Failed to save {}: {e}", self.path.display()).into_dynamic());
         }
-        std::fs::rename(&tmp, &self.path).context("Failed to replace storage")?;
         Ok(())
     }
 }
@@ -92,15 +114,40 @@ mod tests {
     fn json_storage_roundtrip() {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("sub/state.json");
-        let s = JsonFileStorage::open(&p);
+        let s = JsonFileStorage::open(&p).unwrap();
         s.store("a", "1").unwrap();
         s.store_data("b", &[1, 2, 3]).unwrap();
-        let s2 = JsonFileStorage::open(&p);
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(&p).unwrap().permissions().mode() & 0o777, 0o600);
+        }
+        assert_eq!(std::fs::read_dir(p.parent().unwrap()).unwrap().count(), 1, "no temp files left");
+        let s2 = JsonFileStorage::open(&p).unwrap();
         assert_eq!(s2.retrieve("a").unwrap().as_deref(), Some("1"));
         assert_eq!(s2.retrieve_data("b").unwrap(), Some(vec![1, 2, 3]));
         assert!(s2.delete("a").unwrap());
         assert!(!s2.delete("a").unwrap());
-        assert_eq!(JsonFileStorage::open(&p).retrieve("a").unwrap(), None);
+        assert_eq!(JsonFileStorage::open(&p).unwrap().retrieve("a").unwrap(), None);
+
+        std::fs::write(&p, b"not json").unwrap();
+        let s3 = JsonFileStorage::open(&p).unwrap();
+        assert_eq!(s3.retrieve("b").unwrap(), None);
+        assert!(p.with_extension("corrupt").exists());
+
+        // Unwritable target dir: error, no temp file left behind.
+        let ro = dir.path().join("ro");
+        std::fs::create_dir(&ro).unwrap();
+        let s4 = JsonFileStorage::open(ro.join("x.json")).unwrap();
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&ro, std::fs::Permissions::from_mode(0o500)).unwrap();
+        }
+        assert!(s4.store("k", "v").is_err());
+        assert_eq!(std::fs::read_dir(&ro).unwrap().count(), 0);
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&ro, std::fs::Permissions::from_mode(0o700)).unwrap();
+        }
     }
 
     #[test]

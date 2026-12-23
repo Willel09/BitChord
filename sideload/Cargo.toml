@@ -14,3 +14,10 @@ panic = "unwind"
 opt-level = 3
 [profile.dev.package.rsa]
 opt-level = 3
+
+# idevice with TLS pinning to the pairing record's DeviceCertificate
+# (vendor/PATCHES.md). Applies to isideload's idevice dependency too.
+[patch.crates-io]
+idevice = { path = "vendor/idevice" }
+[patch."https://github.com/nab138/isideload"]
+isideload = { path = "vendor/isideload" }
