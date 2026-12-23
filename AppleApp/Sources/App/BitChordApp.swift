@@ -50,9 +50,11 @@ struct BitChordApp: App {
         // on for this session only.
         UserDefaults.standard.set(false, forKey: "show_music_videos")
         #if os(iOS)
-        // Self-signed installs re-sign themselves (Sources/SelfRefresh); the
-        // BGTaskScheduler handler must be registered before launch finishes.
-        SelfRefreshManager.registerBackgroundTask()
+        // Self-signed installs (Sources/SelfRefresh): first exclude
+        // Documents/SelfSign from backups and move credentials.json into the
+        // Keychain, then register the BGTaskScheduler handler — all before
+        // launch finishes and before any UI.
+        SelfRefreshManager.prepareAtLaunch()
         #endif
     }
 

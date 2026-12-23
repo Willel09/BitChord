@@ -57,6 +57,12 @@ struct SideloadSelfSignEngine: SelfSignEngine {
         return TunnelKeys(interfacePrivateKey: keys.privateKey, peerPublicKey: keys.peerPublicKey)
     }
 
+    func cancelRefresh() {
+        // TODO cancelRefresh: the core is adding `cancel_refresh()`; not in the
+        // generated bindings yet. Replace with `Sideload_cancelRefresh()` once
+        // AppleApp/Generated/Sideload.swift exports `cancelRefresh()`.
+    }
+
     /// `SideloadError` → the app's failure. Matched on the case name rather
     /// than the generated enum's spelling (UniFFI's Swift casing of error
     /// variants differs between versions), so a regenerate cannot silently
@@ -81,7 +87,7 @@ struct SideloadSelfSignEngine: SelfSignEngine {
 
     /// The UniFFI callback interface. Called on the core's worker thread, so
     /// `two_factor_code` may block until the user answers.
-    private final class Listener: RefreshListener {
+    private final class Listener: RefreshListener, @unchecked Sendable {
         let onProgress: @Sendable (Double, String) -> Void
         let onTwoFactor: @Sendable () -> String?
 

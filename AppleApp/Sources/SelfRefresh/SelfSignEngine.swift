@@ -1,6 +1,7 @@
 #if os(iOS)
 import CryptoKit
 import Foundation
+import Security
 
 /// What the self-refresh needs from the Rust signing core (crate
 /// `bitchord-sideload`, docs/self-sign/CONTRACT.md "iOS FFI").
@@ -34,6 +35,9 @@ protocol SelfSignEngine: Sendable {
     /// The key pair the WireGuard profile needs to talk to em_proxy, or nil
     /// when the core does not expose one.
     func wireGuardKeys() -> TunnelKeys?
+
+    /// Aborts a running `refreshSelf` (BG task expiry). Thread-safe, non-blocking.
+    func cancelRefresh()
 }
 
 struct SelfRefreshRequest: Sendable {
@@ -62,6 +66,9 @@ enum SelfSignFailure: Error, Equatable, Sendable {
     case missingPairing
     case noCredentials
     case unavailable
+    case keychain(OSStatus)
+    case credentialsFile(String)
+    case backupExclusion(String)
     case other(String)
 
     var message: String {
@@ -82,6 +89,13 @@ enum SelfSignFailure: Error, Equatable, Sendable {
             return String(localized: "Enter your Apple ID to keep BitChord signed.")
         case .unavailable:
             return String(localized: "Self-refresh isn’t included in this build of BitChord.")
+        case .keychain(let status):
+            let reason = (SecCopyErrorMessageString(status, nil) as String?) ?? "OSStatus \(status)"
+            return String(localized: "Couldn’t update the Keychain (\(reason)). BitChord will try again next launch.")
+        case .credentialsFile(let reason):
+            return String(localized: "Your Apple ID is in the Keychain, but the copied credentials file couldn’t be deleted (\(reason)). BitChord will try again next launch.")
+        case .backupExclusion(let reason):
+            return String(localized: "Couldn’t keep the signing files out of backups (\(reason)). BitChord will try again next launch.")
         case .other(let text):
             return text.isEmpty ? String(localized: "Signing failed for an unknown reason.") : text
         }
@@ -115,6 +129,7 @@ struct UnavailableSelfSignEngine: SelfSignEngine {
         throw SelfSignFailure.unavailable
     }
     func wireGuardKeys() -> TunnelKeys? { FallbackTunnelKeys.load() }
+    func cancelRefresh() {}
 }
 
 /// Curve25519 keys for the WireGuard profile when the core supplies none.
