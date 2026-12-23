@@ -75,10 +75,20 @@ struct ContentView: View {
                 .fixedSize(horizontal: false, vertical: true)
             Text("Not showing up? Unplug it, plug it back in, and keep it unlocked.")
                 .font(.caption).foregroundColor(.secondary)
+            if model.devices.count > 1 {
+                Picker("iPhone", selection: Binding(get: { model.device?.udid ?? "" }, set: { model.selectedUDID = $0 })) {
+                    ForEach(model.devices) { d in
+                        Text("\(d.name) · iOS \(d.ios)\(d.connection == "wifi" ? " · Wi-Fi" : "")").tag(d.udid)
+                    }
+                }.disabled(model.phase == .installing)
+            }
             if let d = model.device {
-                Label("\(d.name) · iOS \(d.ios)\(d.paired ? "" : " · not trusted yet")",
-                      systemImage: d.paired ? "iphone" : "iphone.slash")
+                Label("\(d.name) · iOS \(d.ios)", systemImage: "iphone")
                     .foregroundColor(d.paired ? accent : .orange)
+                if !d.paired {
+                    Label("Tap Trust on the iPhone, then enter your passcode. Install BitChord will ask for it.",
+                          systemImage: "hand.tap.fill").font(.caption).foregroundColor(.orange)
+                }
                 if !d.developerMode {
                     Label("Developer Mode is off. You'll turn it on in step 5, after the install.",
                           systemImage: "exclamationmark.triangle.fill")
@@ -133,7 +143,9 @@ struct ContentView: View {
             HStack(spacing: 6) {
                 Text(model.ipaURL.map { "App: \($0.lastPathComponent)" } ?? "No BitChord.ipa found")
                     .font(.caption).foregroundColor(.secondary)
-                Button("Choose IPA…") { model.chooseIPA() }.buttonStyle(.link).font(.caption)
+                if SetupModel.allowCustomIPA {
+                    Button("Choose IPA… (debug)") { model.chooseIPA() }.buttonStyle(.link).font(.caption)
+                }
                 Spacer()
                 Button("Refresh over USB") { model.install(refreshOnly: true) }
                     .buttonStyle(.link).font(.caption)
@@ -167,8 +179,18 @@ struct ContentView: View {
             Text("Enter your Apple ID code").font(.headline)
             Text(model.twoFactorMethod == "sms" ? "Apple sent a 6-digit code by text message."
                  : "Apple sent a 6-digit code to your other devices.").foregroundColor(.secondary)
+            if let e = model.twoFactorError {
+                Label(e, systemImage: "exclamationmark.circle.fill").foregroundColor(.red).font(.caption)
+            }
             TextField("123456", text: $model.twoFactorCode).textFieldStyle(.roundedBorder)
                 .onSubmit { model.submitTwoFactor() }
+            HStack {
+                Button("Send to my devices") { model.twoFactorAction(["send_to_devices": true]) }
+                ForEach(model.twoFactorNumbers) { n in
+                    Button("Text \(n.number)") { model.twoFactorAction(["sms": n.id]) }
+                }
+                Button("Resend") { model.twoFactorAction(["resend": true]) }
+            }.buttonStyle(.link).font(.caption)
             HStack {
                 Button("Cancel") { model.cancelInstall() }
                 Spacer()
