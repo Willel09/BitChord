@@ -76,11 +76,27 @@ print(teams[0]["teamID"] if teams else "")
   )"
 fi
 if [[ -z "$team" ]]; then
+  # Newer Xcode keeps the team list out of its preferences; the team ID is
+  # also the OU of the "Apple Development" certificate Xcode creates.
+  team="$(security find-certificate -a -c "Apple Development" -p 2>/dev/null \
+    | /usr/bin/python3 -I -c '
+import re, subprocess, sys
+pems = re.findall(r"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----", sys.stdin.read(), re.S)
+for pem in reversed(pems):
+    out = subprocess.run(["openssl", "x509", "-noout", "-subject", "-nameopt", "multiline"],
+                         input=pem, capture_output=True, text=True).stdout
+    m = re.search(r"organizationalUnitName\s*=\s*([A-Z0-9]{10})", out)
+    if m: print(m.group(1)); break
+' || true)"
+fi
+if [[ -z "$team" ]]; then
   [[ $mode == refresh ]] && die "No Apple ID in Xcode."
   open -a Xcode 2>/dev/null || true
   die "Add your Apple ID in Xcode first:
   Xcode > Settings (⌘,) > Accounts > + > Apple ID, and sign in.
-  A free Apple ID works. Then run this again."
+  A free Apple ID works.
+  Already signed in? Select your account there, click Manage Certificates…,
+  then + > Apple Development, close the window and run this again."
 fi
 info "Team $team"
 lower_team="$(tr '[:upper:]' '[:lower:]' <<<"$team")"
