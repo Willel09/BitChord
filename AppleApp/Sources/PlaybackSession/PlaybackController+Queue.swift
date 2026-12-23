@@ -576,7 +576,13 @@ extension PlaybackController {
         entry.contextOrder = nil
         entry.fromAutoplay = false
         removeAutoplayDuplicate(of: entry)
-        let at = min(autoplaySectionStart, queue.count)
+        // Spotify's queue: songs the listener added play next, in the order
+        // they were added, and the rest of the album/playlist (and then
+        // AutoPlay) follows. So the row lands right after the last
+        // listener-queued row, ahead of the context rows — not at the end of
+        // the playlist.
+        let lastUser = PlaybackQueuePolicy.upcomingIndices(queue, after: playingIndex, tier: .user).last
+        let at = min((lastUser ?? playingIndex) + 1, queue.count)
         queue.insert(entry, at: at)
         queueEditRevision &+= 1
         queueUndoManager.invalidate()
