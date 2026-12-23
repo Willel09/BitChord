@@ -894,6 +894,7 @@ struct ShelfCardView: View {
         VStack(alignment: .leading, spacing: 10) {
             ZStack(alignment: .topTrailing) {
                 ArtworkView(url: card.thumbnailUrl, data: nil, side: artworkSide)
+                    .playlistCover(card.browseId)
                     .clipShape(artShape)
                     .shapeShadow(artShape, color: .black.opacity(0.3), radius: 8, y: 4)
                     .modifier(NowPlayingCardAccent(
@@ -977,6 +978,7 @@ struct ShelfTrackRow: View {
             ShelfCardTap(card: card, preferTrack: preferTrack, playContext: context) {
                 HStack(spacing: 12) {
                     ArtworkView(url: card.thumbnailUrl, data: nil, side: 48, fill: isVideo)
+                        .playlistCover(card.browseId)
                         .frame(width: artWidth, height: 48)
                         .clipShape(.rect(cornerRadius: DS.Metrics.artRadius, style: .continuous))
                         .modifier(NowPlayingCardAccent(
@@ -1070,6 +1072,7 @@ struct ShelfVideoCard: View {
         ShelfCardTap(card: card, preferTrack: preferTrack, videoShelf: videoShelf) {
             VStack(alignment: .leading, spacing: 10) {
                 ArtworkView(url: card.thumbnailUrl, data: nil, side: width, fill: true)
+                    .playlistCover(card.browseId)
                     .frame(width: width, height: artHeight)
                     .clipShape(.rect(cornerRadius: DS.Metrics.artRadius, style: .continuous))
                     .shapeShadow(.rect(cornerRadius: DS.Metrics.artRadius, style: .continuous), color: .black.opacity(0.3), radius: 8, y: 4)
@@ -1222,6 +1225,7 @@ struct HeroCard: View {
         ShelfCardTap(card: card, preferTrack: preferTrack) {
             ZStack(alignment: .bottom) {
                 ArtworkView(url: card.thumbnailUrl, data: nil, side: side)
+                    .playlistCover(card.browseId)
                     .frame(width: side, height: side * 0.92)
                     .brightness(hovering ? 0.06 : 0)
                     .frame(maxHeight: .infinity, alignment: .top)

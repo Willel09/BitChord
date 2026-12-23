@@ -200,6 +200,7 @@ struct MadeForYouGridCard: View {
         ShelfCardTap(card: card) {
             VStack(alignment: .leading, spacing: 10) {
                 ArtworkView(url: card.thumbnailUrl, data: nil, side: 215, fill: true)
+                    .playlistCover(card.browseId)
                     .aspectRatio(1, contentMode: .fit)
                     .clipShape(artShape)
                     .shadow(color: .black.opacity(0.3), radius: 8, y: 4)
