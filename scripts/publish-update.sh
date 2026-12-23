@@ -104,6 +104,7 @@ fi
 # --- publish -------------------------------------------------------------------
 echo "== Publishing $tag to github.com/$GH_REPO"
 branch=$(git rev-parse --abbrev-ref HEAD)
+gh auth setup-git >/dev/null 2>&1 || true
 git tag -a "$tag" -m "BitChord $version"
 git push origin "$branch" "$tag"
 body="BitChord $version"; [[ -n "$notes" && -f "$notes" ]] && body="$(cat "$notes")"
