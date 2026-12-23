@@ -87,7 +87,7 @@ class QueueShuffleTest {
     @Test fun seamWithCurrentTrackAvoidsSameArtist() {
         val src = library(4, 5)
         repeat(50) { seed ->
-            val out = QueueShuffle.shuffleQueue(src, 0, Random(seed))
+            val out = QueueShuffle.shuffleQueue(src, 0, Random(seed), mode = QueueShuffle.Mode.Spread)
             assertNotEquals(out[0].artist, out[1].artist, "seed $seed")
         }
     }

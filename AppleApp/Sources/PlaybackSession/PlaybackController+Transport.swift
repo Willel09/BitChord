@@ -396,6 +396,7 @@ extension PlaybackController {
     static var offMainShuffleThreshold: Int { 1000 }
 
     func applyListOrder() {
+        if shuffleEnabled { SmartShuffleBridge.refreshHistory() }
         // A very long queue is shuffled off the main actor on a snapshot, and
         // applied only if nothing edited the queue or changed mode meanwhile.
         if shuffleEnabled, !automixSequencingEnabled, queue.count > Self.offMainShuffleThreshold {

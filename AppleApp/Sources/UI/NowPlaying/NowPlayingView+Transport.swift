@@ -172,6 +172,14 @@ extension NowPlayingView {
                 }
             }
             .buttonStyle(DSPressScale())
+            .contextMenu {
+                Picker("Shuffle Mode", selection: Binding(
+                    get: { ShuffleMode.current },
+                    set: { ShuffleMode.current = $0 }
+                )) {
+                    ForEach(ShuffleMode.allCases) { Text($0.title).tag($0) }
+                }
+            }
             .help("Shuffle")
             .accessibilityLabel(controller.shuffleEnabled ? "Shuffle on" : "Shuffle off")
             .accessibilityAddTraits(controller.shuffleEnabled ? .isSelected : [])
