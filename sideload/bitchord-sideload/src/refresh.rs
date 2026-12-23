@@ -43,6 +43,19 @@ pub struct RefreshInput {
     pub password: String,
     pub host: String,
     pub anisette_url: Option<String>,
+    /// Self-update: sign this downloaded IPA instead of the running bundle.
+    pub ipa_path: Option<String>,
+    /// Required with `ipa_path` (hex SHA-256 from the release's `.sha256`).
+    pub ipa_sha256: Option<String>,
+}
+
+/// Removes the work folder however the refresh ends.
+struct WorkDir(PathBuf);
+
+impl Drop for WorkDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
 }
 
 pub struct SelfSignPaths {
@@ -130,6 +143,23 @@ pub async fn refresh_self(
         report!(BcError::Message(format!("{running_id} wasn't installed by BitChord Setup; set it up from the Mac.")))
     })?;
 
+    // What gets signed: a verified update IPA (checked before any network
+    // use, so a bad download costs no Apple sign-in) or a copy of ourselves.
+    let work = WorkDir(std::env::temp_dir().join("bitchord-refresh"));
+    let _ = std::fs::remove_dir_all(&work.0);
+    let src = PathBuf::from(&input.app_bundle_path);
+    let (dst, policy) = match input.ipa_path.as_deref().filter(|p| !p.is_empty()) {
+        Some(ipa) => {
+            listener.progress(0.01, "Checking the update");
+            let sha = input.ipa_sha256.as_deref().unwrap_or("");
+            let app = crate::update::prepare_update(Path::new(ipa), sha, &src, &work.0.join("update"))?;
+            (app, signer::SignPolicy::ipa())
+        }
+        None => (work.0.join(src.file_name().unwrap_or_else(|| "BitChord.app".as_ref())), signer::SignPolicy::running(&running_id)),
+    };
+    let is_update = input.ipa_path.as_deref().is_some_and(|p| !p.is_empty());
+    guard.check()?;
+
     listener.progress(0.02, "Connecting to the iPhone");
     let pairing = device::load_pairing(paths.pairing())?;
     let provider = device::tcp_provider(host, pairing.clone());
@@ -198,12 +228,10 @@ pub async fn refresh_self(
         })
         .await?;
 
-    listener.progress(0.2, "Copying BitChord");
-    let work = std::env::temp_dir().join("bitchord-refresh");
-    let _ = std::fs::remove_dir_all(&work);
-    let src = PathBuf::from(&input.app_bundle_path);
-    let dst = work.join(src.file_name().unwrap_or_else(|| "BitChord.app".as_ref()));
-    copy_dir(&src, &dst).context("Could not copy BitChord's app bundle")?;
+    if !is_update {
+        listener.progress(0.2, "Copying BitChord");
+        copy_dir(&src, &dst).context("Could not copy BitChord's app bundle")?;
+    }
 
     let l3 = listener.clone();
     let signed = signer::prepare_and_sign(
@@ -212,7 +240,7 @@ pub async fn refresh_self(
         &cert,
         dst,
         &TargetDevice { udid, name: facts.name.clone() },
-        &signer::SignPolicy::running(&running_id),
+        &policy,
         &guard,
         move |f, m| l3.progress(0.2 + f * 0.6, m),
     )
@@ -240,7 +268,7 @@ pub async fn refresh_self(
         )
         .await
         .context("Failed to install the refreshed BitChord")?;
-    let _ = std::fs::remove_dir_all(&work);
+    drop(work);
     listener.progress(1.0, "Done");
     Ok(signed.expires_unix)
 }

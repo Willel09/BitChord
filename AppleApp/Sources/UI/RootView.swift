@@ -214,7 +214,10 @@ struct RootView: View {
             get: { updateChecker.available != nil },
             set: { if !$0 { updateChecker.dismiss() } }
         ), presenting: updateChecker.available) { release in
-            if let url = IOSUpdateLink.url(ipa: release.download?.url, signer: updateSigner) {
+            if SelfRefreshManager.shared.canSelfUpdate(release), let offer = release.selfUpdate {
+                // Self-signed install: it updates itself, no signer app needed.
+                Button("Update") { SelfRefreshManager.shared.updateNow(offer, confirmed: true) }
+            } else if let url = IOSUpdateLink.url(ipa: release.download?.url, signer: updateSigner) {
                 Button("Update with " + updateSigner) {
                     openUpdateURL(url) { accepted in
                         if !accepted { updateDetails = release }
@@ -224,7 +227,11 @@ struct RootView: View {
             Button("View Update") { updateDetails = release }
             Button("Later", role: .cancel) {}
         } message: { release in
-            Text("BitChord \(release.identity.label) is available. Use the same signing team and bundle ID to keep your data.")
+            if SelfRefreshManager.shared.canSelfUpdate(release) {
+                Text("BitChord \(release.identity.label) is available. BitChord downloads it from GitHub and installs it over this copy, keeping your data. It closes once; open it again afterwards.")
+            } else {
+                Text("BitChord \(release.identity.label) is available. Use the same signing team and bundle ID to keep your data.")
+            }
         }
         .sheet(item: $updateDetails) { release in UpdateSheet(release: release) }
         #endif

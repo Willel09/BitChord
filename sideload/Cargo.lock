@@ -374,6 +374,7 @@ dependencies = [
  "uuid",
  "x25519-dalek",
  "x509-cert 0.2.5",
+ "zip",
 ]
 
 [[package]]

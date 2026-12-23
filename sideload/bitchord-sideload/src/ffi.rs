@@ -40,6 +40,14 @@ pub struct RefreshRequest {
     pub host: String,
     /// None = `https://ani.iloader.app`
     pub anisette_url: Option<String>,
+    /// Self-update: a downloaded release IPA to sign and install instead of
+    /// the running bundle (same team, bundle IDs and App Group). Must be a
+    /// BitChord IPA with the widget and newer than the running build.
+    #[uniffi(default = None)]
+    pub ipa_path: Option<String>,
+    /// Hex SHA-256 of `ipa_path` (the release's `.sha256` asset); required with it.
+    #[uniffi(default = None)]
+    pub ipa_sha256: Option<String>,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -164,6 +172,8 @@ pub fn refresh_self(req: RefreshRequest, listener: Box<dyn RefreshListener>) -> 
         password: req.password,
         host: req.host,
         anisette_url: req.anisette_url,
+        ipa_path: req.ipa_path,
+        ipa_sha256: req.ipa_sha256,
     };
     let listener: Arc<dyn refresh::Listener> = Arc::new(ListenerAdapter(listener));
     let Some(rt) = runtime() else {

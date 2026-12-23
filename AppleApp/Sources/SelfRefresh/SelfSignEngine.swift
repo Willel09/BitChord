@@ -47,6 +47,10 @@ struct SelfRefreshRequest: Sendable {
     var password: String
     var host: String
     var anisetteURL: String
+    /// Self-update: a downloaded release IPA to sign instead of the running bundle.
+    var ipaPath: String?
+    /// Its hex SHA-256 (required with `ipaPath`).
+    var ipaSHA256: String?
 }
 
 struct TunnelKeys: Sendable, Equatable {
