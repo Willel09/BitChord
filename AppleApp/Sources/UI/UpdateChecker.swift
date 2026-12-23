@@ -7,9 +7,9 @@ import UIKit
 /// One latest-release record supplies version, notes and the platform download.
 @MainActor @Observable final class UpdateChecker {
     static let shared = UpdateChecker()
-    static let latestReleaseURL = URL(string: "https://github.com/bagumamartin/BitChord/releases/latest")!
+    static let latestReleaseURL = URL(string: "https://github.com/Willel09/BitChord/releases/latest")!
     /// The page a nightly listener opens: prereleases never answer "latest".
-    static let releasesListURL = URL(string: "https://github.com/bagumamartin/BitChord/releases")!
+    static let releasesListURL = URL(string: "https://github.com/Willel09/BitChord/releases")!
     private(set) var available: AppReleaseUpdate?
     private(set) var latest: AppReleaseUpdate?
     private(set) var checking = false
@@ -97,12 +97,12 @@ import UIKit
     private func fetchLatest() async -> AppReleaseUpdate? {
         do {
             if channel == .nightly {
-                let data = try await fetch(URL(string: "https://api.github.com/repos/bagumamartin/BitChord/releases?per_page=30")!)
+                let data = try await fetch(URL(string: "https://api.github.com/repos/Willel09/BitChord/releases?per_page=30")!)
                 let payloads = try JSONDecoder().decode([GitHubReleasePayload].self, from: data)
                 guard let payload = payloads.first(where: { $0.prerelease && $0.tag_name.hasPrefix("nightly-v") }) else { return nil }
                 return try await update(from: payload)
             }
-            let data = try await fetch(URL(string: "https://api.github.com/repos/bagumamartin/BitChord/releases/latest")!)
+            let data = try await fetch(URL(string: "https://api.github.com/repos/Willel09/BitChord/releases/latest")!)
             let payload = try JSONDecoder().decode(GitHubReleasePayload.self, from: data)
             guard !payload.draft, !payload.prerelease else { return nil }
             return try await update(from: payload)
@@ -112,7 +112,7 @@ import UIKit
     /// payload fails the checks that make a notice trustworthy.
     private func update(from payload: GitHubReleasePayload) async throws -> AppReleaseUpdate? {
         guard let page = URL(string: payload.html_url), page.scheme == "https", page.host == "github.com",
-              page.path.hasPrefix("/bagumamartin/BitChord/releases/tag/") else { return nil }
+              page.path.hasPrefix("/Willel09/BitChord/releases/tag/") else { return nil }
         // A nightly tag carries its channel as a prefix; the version under it
         // is the plain number the manifest and the installed build use.
         let version = payload.tag_name.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "^(?:nightly-)?[vV]", with: "", options: .regularExpression)
@@ -122,7 +122,7 @@ import UIKit
         #else
         let platform = "macos"
         #endif
-        let prefix = "/bagumamartin/BitChord/releases/download/\(payload.tag_name)/"
+        let prefix = "/Willel09/BitChord/releases/download/\(payload.tag_name)/"
         let assets = payload.assets.filter { $0.url?.path.hasPrefix(prefix) == true }
         var manifest: ReleaseManifest?
         let manifests = assets.filter { $0.name == "release.json" }
@@ -256,7 +256,7 @@ enum IOSUpdateLink {
     static func url(ipa: URL?, signer: String) -> URL? {
         guard signer == "ESign Reborn" || signer == "ESign",
               let ipa, ipa.scheme == "https", ipa.host == "github.com",
-              ipa.path.hasPrefix("/bagumamartin/BitChord/releases/download/"),
+              ipa.path.hasPrefix("/Willel09/BitChord/releases/download/"),
               ipa.pathExtension == "ipa", ipa.user == nil, ipa.password == nil,
               let encoded = ipa.absoluteString.addingPercentEncoding(
                 withAllowedCharacters: CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._~"))

@@ -117,8 +117,8 @@ targets:
         BitChordAppGroup: "$(BITCHORD_APP_GROUP)"
         BitChordUpdateChannel: "$(BITCHORD_UPDATE_CHANNEL)"
         LSApplicationCategoryType: public.app-category.music
-        SUFeedURL: https://raw.githubusercontent.com/bagumamartin/BitChord/main/appcast.xml
-        SUPublicEDKey: ZoHTuKtTzesqdu6L5WyVZRkdP3v9gHJExOoM9nBEvjU=
+        SUFeedURL: https://github.com/Willel09/BitChord/releases/latest/download/appcast.xml
+        SUPublicEDKey: dui7dTf/drsHCokcThrz5vOl4s9hc6IG09QbfeElsPw=
         SUEnableAutomaticChecks: true
         SUAutomaticallyUpdate: false
         SUVerifyUpdateBeforeExtraction: true
