@@ -41,7 +41,9 @@ struct SideloadSelfSignEngine: SelfSignEngine {
             appleId: request.appleID,
             password: request.password,
             host: request.host,
-            anisetteUrl: request.anisetteURL
+            anisetteUrl: request.anisetteURL,
+            ipaPath: request.ipaPath,
+            ipaSha256: request.ipaSHA256
         )
         let listener = Listener(onProgress: progress, onTwoFactor: twoFactorCode)
         do {

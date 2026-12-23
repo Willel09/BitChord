@@ -92,7 +92,8 @@ fn wireguard_keys() -> WireguardKeys          // fixed pair this proxy expects (
 fn wireguard_config() -> String               // complete .conf text using those keys
 fn device_reachable(pairing_plist_path: String, host: String /* "10.7.0.1" */, timeout_ms: u32) -> bool
 fn refresh_self(req: RefreshRequest, listener: Box<dyn RefreshListener>) -> Result<RefreshResult, SideloadError>
-record RefreshRequest { app_bundle_path, documents_dir /* app Documents; reads SelfSign/… */, apple_id, password, host, anisette_url: Option<String> }
+record RefreshRequest { app_bundle_path, documents_dir /* app Documents; reads SelfSign/… */, apple_id, password, host, anisette_url: Option<String>,
+                        ipa_path: Option<String> = None, ipa_sha256: Option<String> = None /* self-update */ }
 record WireguardKeys { private_key /* [Interface] PrivateKey */, peer_public_key /* [Peer] PublicKey */ }
 callback RefreshListener { progress(fraction: f64, message: String); two_factor_code() -> Option<String> /* may block for minutes */ }
 record RefreshResult { expires_unix: i64 }
@@ -198,3 +199,21 @@ end-to-end with the user.
   and only reflects well-formed IPv4 packets 10.7.0.0 → 10.7.0.1.
 - Anisette: a provisioning websocket EOF is an `anisette` error (upstream
   isideload looped forever; patched in `sideload/vendor/isideload`).
+
+## Self-update (refresh_self with `ipa_path`)
+- With `ipa_path` set, `refresh_self` signs that IPA instead of the running
+  bundle. Before any network use it checks: `ipa_sha256` (64 hex, required)
+  equals the file's SHA-256; the archive unpacks (zip-slip safe, ≤ 3 GB) to
+  exactly one `Payload/*.app`; its CFBundleIdentifier is exactly
+  `app.bitchord.BitChord`; `PlugIns/BitChordWidget.appex` exists; and it is
+  strictly newer than the running app (CFBundleVersion, ties broken by
+  CFBundleShortVersionString). Failures are `Other`; the no-downgrade one's
+  message starts with `not newer`.
+- It is then signed exactly like a refresh: team of the running bundle ID,
+  same bundle IDs / App Group, Info.plist additions (BitChordSelfSign,
+  ALTDeviceID, BGTask IDs, BitChordAppGroup, ALTAppGroups), and installed.
+- Releases: tag `vX.Y.Z` with `BitChord-X.Y.Z-ios.ipa` and
+  `BitChord-X.Y.Z-ios.ipa.sha256`. The app downloads only from
+  `https://github.com/Willel09/BitChord/releases/download/<tag>/…` and follows
+  redirects only to `objects.githubusercontent.com` /
+  `release-assets.githubusercontent.com` (https, no credentials, port 443).

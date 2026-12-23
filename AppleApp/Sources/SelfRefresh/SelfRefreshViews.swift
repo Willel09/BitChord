@@ -70,6 +70,8 @@ struct SelfRefreshAlerts: ViewModifier {
         case .password: return String(localized: "Apple ID")
         case .failure: return String(localized: "Couldn’t refresh")
         case .signedUntil: return String(localized: "BitChord is signed")
+        case .confirmUpdate(let offer): return String(localized: "Update to BitChord \(offer.label)?")
+        case .updated(let version, _): return String(localized: "Updated to BitChord \(version)")
         case nil: return ""
         }
     }
@@ -90,6 +92,11 @@ struct SelfRefreshAlerts: ViewModifier {
             return failure.message
         case .signedUntil(let date):
             return String(localized: "Signed until \(date.formatted(date: .long, time: .shortened)).")
+        case .confirmUpdate:
+            return String(localized: "BitChord downloads the update from GitHub, signs it with your Apple ID and installs it over this copy, keeping your data. It closes once; open it again afterwards.")
+        case .updated(_, let until):
+            guard let until else { return String(localized: "The update is installed.") }
+            return String(localized: "The update is installed. Signed until \(until.formatted(date: .long, time: .shortened)).")
         }
     }
 
@@ -98,8 +105,15 @@ struct SelfRefreshAlerts: ViewModifier {
         switch prompt {
         case .confirmInstall, .expiringSoon:
             Button(String(localized: "Refresh now")) {
+                let due = manager.prompt == .expiringSoon
                 manager.prompt = nil
-                manager.refreshNow(confirmed: true)
+                if due { manager.refreshDue() } else { manager.refreshNow(confirmed: true) }
+            }
+            Button(String(localized: "Later"), role: .cancel) { manager.prompt = nil }
+        case .confirmUpdate(let offer):
+            Button(String(localized: "Update")) {
+                manager.prompt = nil
+                manager.updateNow(offer, confirmed: true)
             }
             Button(String(localized: "Later"), role: .cancel) { manager.prompt = nil }
         case .twoFactor:
@@ -128,7 +142,7 @@ struct SelfRefreshAlerts: ViewModifier {
                 }
             }
             Button(String(localized: "OK"), role: .cancel) { manager.prompt = nil }
-        case .signedUntil:
+        case .signedUntil, .updated:
             Button(String(localized: "OK"), role: .cancel) { manager.prompt = nil }
         }
     }
@@ -171,6 +185,8 @@ struct SelfSignSettingsView: View {
             } footer: {
                 Text("BitChord re-signs itself when fewer than 3 days are left, preferably while charging. It closes once during the install — open it again afterwards.")
             }
+
+            SelfUpdateSection(header: sectionHeader(Text("Updates")))
 
             Section {
                 TunnelStatusRow()
@@ -319,6 +335,86 @@ private struct LastRefreshRow: View {
                 .foregroundStyle(record.succeeded ? DS.Palette.accent : DS.Palette.danger)
         }
         .accessibilityElement(children: .combine)
+    }
+}
+
+// MARK: - Updates
+
+/// Self-signing › Updates: "Update to X.Y.Z", auto-update, check now.
+struct SelfUpdateSection<Header: View>: View {
+    let header: Header
+    @State private var manager = SelfRefreshManager.shared
+    @State private var checker = UpdateChecker.shared
+
+    var body: some View {
+        Section {
+            if let offer = manager.updateOffer {
+                SelfUpdateButton(offer: offer)
+            } else {
+                HStack {
+                    Label {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("BitChord \(checker.currentIdentity.version)")
+                            Text(checker.checking ? String(localized: "Checking for updates…") : String(localized: "No update waiting"))
+                                .font(.subheadline)
+                                .foregroundStyle(DS.Palette.textSubdued)
+                        }
+                    } icon: {
+                        Image(systemName: "checkmark.seal")
+                    }
+                    Spacer()
+                    if checker.checking { ProgressView() }
+                }
+                .accessibilityElement(children: .combine)
+                Button(String(localized: "Check for updates")) {
+                    Task { await checker.check() }
+                }
+                .disabled(checker.checking)
+            }
+            Toggle(isOn: $manager.autoUpdate) {
+                Label("Update automatically", systemImage: "arrow.down.circle")
+            }
+        } header: {
+            header
+        } footer: {
+            Text("New versions come from BitChord’s GitHub releases and are checked against their SHA-256 before installing. Automatic updates install at the same times as the signature refresh: while charging and not while music plays. BitChord closes once.")
+        }
+    }
+}
+
+/// Prominent "Update to X.Y.Z" with the live download/install progress.
+struct SelfUpdateButton: View {
+    let offer: SelfUpdateOffer
+    @State private var manager = SelfRefreshManager.shared
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button {
+                manager.updateNow(offer)
+            } label: {
+                HStack {
+                    Spacer()
+                    if manager.phase.isRunning { ProgressView().tint(DS.Palette.onAccent) }
+                    Text("Update to \(offer.label)")
+                        .scaledFont(size: 16, weight: .bold, relativeTo: .headline)
+                    Spacer()
+                }
+                .foregroundStyle(DS.Palette.onAccent)
+                .frame(minHeight: 48)
+                .background(Capsule().fill(DS.Palette.accent))
+                .contentShape(Capsule())
+            }
+            .buttonStyle(DSPressScale())
+            .disabled(manager.phase.isRunning || !manager.isAvailable)
+            .accessibilityHint(Text("Downloads the update and installs it. BitChord closes once."))
+            if case let .refreshing(fraction, message) = manager.phase {
+                ProgressView(value: fraction) {
+                    Text(message).scaledFont(size: 13, relativeTo: .footnote)
+                }
+                .tint(DS.Palette.accent)
+            }
+        }
+        .padding(.vertical, 4)
     }
 }
 

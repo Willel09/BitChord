@@ -16,6 +16,7 @@ pub mod protocol;
 pub mod refresh;
 pub mod signer;
 pub mod storage;
+pub mod update;
 
 #[cfg(feature = "ios")]
 pub mod ffi;

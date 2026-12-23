@@ -55,6 +55,11 @@ import UIKit
         _ = await refresh(notify: true)
     }
     @discardableResult func check() async -> AppReleaseUpdate? { await refresh(notify: false) }
+    /// Background self-update check: like the launch poll, at most hourly.
+    func checkQuietly() async {
+        if let lastCheckedAt, Date().timeIntervalSince(lastCheckedAt) < 3600 { return }
+        _ = await refresh(notify: true)
+    }
     private func refresh(notify: Bool) async -> AppReleaseUpdate? {
         guard !checking else { return available }
         checking = true
@@ -66,6 +71,9 @@ import UIKit
         }
         latest = release
         lastCheckedAt = Date()
+        #if os(iOS)
+        SelfRefreshManager.shared.noteRelease(release.identity.compared(to: currentIdentity) == .newer ? release : nil)
+        #endif
         guard release.identity.compared(to: currentIdentity) == .newer else {
             available = nil
             return nil
@@ -141,7 +149,10 @@ import UIKit
             ?? AppReleaseUpdate.legacyAsset(platform: platform, assets: assets, version: version)
         return AppReleaseUpdate(identity: ReleaseIdentity(version: version, build: manifest?.build),
             releaseUrl: page, notes: payload.body, publishedAt: payload.published_at.flatMap { ISO8601DateFormatter().date(from: $0) },
-            download: download, artifact: artifact, revision: manifest?.revision)
+            download: download, artifact: artifact, revision: manifest?.revision,
+            selfUpdate: platform == "ios"
+                ? SelfUpdateOffer.from(assets: assets, tag: payload.tag_name, version: version, build: manifest?.build)
+                : nil)
     }
     private func fetch(_ url: URL) async throws -> Data {
         var target = url
@@ -214,6 +225,10 @@ struct UpdateSheet: View {
             .navigationTitle("Release Details")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
+        #if os(iOS)
+        // The self-update's alerts (failure, 2FA) must show above this sheet.
+        .modifier(SelfRefreshAlerts(enabled: SelfRefreshManager.shared.isSelfSigned))
+        #endif
         #if os(macOS)
         .frame(minWidth: 480, minHeight: 520)
         #endif
@@ -233,7 +248,12 @@ struct ReleaseInstallationView: View {
                 Button("Open Mac Updater") { MacUpdateManager.shared.checkNow() }.buttonStyle(.borderedProminent)
                 Text("For a first installation or manual recovery, download the DMG, open it and move BitChord into Applications, replacing the existing app.").font(.footnote).foregroundStyle(.secondary)
                 #else
-                IOSSourceInstaller(ipa: release.download?.url)
+                if SelfRefreshManager.shared.canSelfUpdate(release), let offer = release.selfUpdate {
+                    Text("This BitChord keeps itself signed, so it can install the update itself and keep your data.")
+                    SelfUpdateButton(offer: offer)
+                } else {
+                    IOSSourceInstaller(ipa: release.download?.url)
+                }
                 #endif
                 if let download = release.download, let url = download.url {
                     Link(destination: url) { Text(download.name.lowercased().hasSuffix(".ipa") ? "Download iOS IPA" : "Download Mac DMG") }

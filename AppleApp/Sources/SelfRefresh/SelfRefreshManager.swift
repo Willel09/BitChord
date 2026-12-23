@@ -45,6 +45,10 @@ final class SelfRefreshManager {
         case password(reason: SelfSignFailure?)
         case failure(SelfSignFailure)
         case signedUntil(Date)
+        /// "Update to X.Y.Z?" (BitChord closes once while it installs).
+        case confirmUpdate(SelfUpdateOffer)
+        /// Back from an update install.
+        case updated(version: String, until: Date?)
 
         var id: String {
             switch self {
@@ -54,6 +58,8 @@ final class SelfRefreshManager {
             case .password: return "password"
             case .failure: return "failure"
             case .signedUntil: return "signed"
+            case .confirmUpdate: return "confirm-update"
+            case .updated: return "updated"
             }
         }
     }
@@ -76,6 +82,16 @@ final class SelfRefreshManager {
         didSet {
             SelfSignStore.tunnel = tunnel
             if tunnel == .wireGuard { startProxyIfNeeded() } else { stopProxy() }
+        }
+    }
+
+    /// A newer release this install can update itself to (from UpdateChecker).
+    private(set) var updateOffer: SelfUpdateOffer?
+    /// Install updates at the refresh moments (charging, not while playing).
+    var autoUpdate: Bool = SelfUpdateStore.autoUpdate {
+        didSet {
+            SelfUpdateStore.autoUpdate = autoUpdate
+            Self.scheduleBackgroundRefresh()
         }
     }
 
@@ -112,7 +128,17 @@ final class SelfRefreshManager {
         expiry = SelfSignStore.profileExpiry
         lastRecord = SelfSignStore.lastRecord
 
-        if let previous = SelfSignStore.pendingInstallPreviousExpiry {
+        let updatedTo = SelfUpdateStore.pendingVersion
+        SelfUpdateStore.pendingVersion = nil
+        loadUpdateOffer()
+        if let updatedTo, updatedTo == UpdateChecker.shared.currentIdentity.version {
+            // Back from an update install.
+            SelfSignStore.pendingInstallPreviousExpiry = nil
+            SelfUpdateDownloader.clear()
+            record(.init(date: .now, succeeded: true, message: String(localized: "Updated to \(updatedTo)"), expires: expiry))
+            if let expiry { phase = .succeeded(expiry) }
+            prompt = .updated(version: updatedTo, until: expiry)
+        } else if let previous = SelfSignStore.pendingInstallPreviousExpiry {
             // Back from the reinstall: the app was closed by the install.
             SelfSignStore.pendingInstallPreviousExpiry = nil
             if let expiry, expiry > previous.addingTimeInterval(60) {
@@ -267,20 +293,90 @@ final class SelfRefreshManager {
             prompt = .confirmInstall
             return
         }
-        Task { await performRefresh(interactive: true) }
+        Task { await performRefresh(interactive: true, update: nil) }
     }
 
-    /// BGProcessingTask: no alerts, no 2FA; skipped while music plays unless urgent.
+    /// The due-refresh prompt's "Refresh now": with auto-update on and an
+    /// update waiting, installs the update (which re-signs as well).
+    func refreshDue() {
+        if autoUpdate, let offer = updateOffer {
+            updateNow(offer, confirmed: true)
+        } else {
+            refreshNow(confirmed: true)
+        }
+    }
+
+    /// "Update to X.Y.Z": download, verify, sign and install it.
+    func updateNow(_ offer: SelfUpdateOffer? = nil, confirmed: Bool = false) {
+        guard let offer = offer ?? updateOffer, !phase.isRunning else { return }
+        guard isAvailable else {
+            fail(isSelfSigned ? .unavailable : .other(String(localized: "This copy of BitChord wasn’t installed by BitChord iPhone Setup.")), interactive: true)
+            return
+        }
+        guard SelfSignStore.loadCredentials() != nil else {
+            prompt = .password(reason: .noCredentials)
+            return
+        }
+        guard confirmed else {
+            prompt = .confirmUpdate(offer)
+            return
+        }
+        Task { await performRefresh(interactive: true, update: offer) }
+    }
+
+    // MARK: Updates
+
+    /// From UpdateChecker after every successful check: the newest release
+    /// when it is newer than this build, else nil.
+    func noteRelease(_ release: AppReleaseUpdate?) {
+        guard isSelfSigned else { return }
+        let offer = release?.selfUpdate.flatMap { isNewer($0) ? $0 : nil }
+        guard offer != updateOffer else { return }
+        updateOffer = offer
+        SelfUpdateStore.offer = offer
+        if offer == nil { SelfUpdateDownloader.clear() }
+        Self.scheduleBackgroundRefresh()
+    }
+
+    /// Can the update alert offer the in-app update for this release?
+    func canSelfUpdate(_ release: AppReleaseUpdate) -> Bool {
+        isAvailable && release.selfUpdate.map(isNewer) == true
+    }
+
+    private func isNewer(_ offer: SelfUpdateOffer) -> Bool {
+        offer.identity.compared(to: UpdateChecker.shared.currentIdentity) == .newer
+    }
+
+    private func loadUpdateOffer() {
+        if let saved = SelfUpdateStore.offer, isNewer(saved) {
+            updateOffer = saved
+        } else {
+            updateOffer = nil
+            SelfUpdateStore.offer = nil
+        }
+    }
+
+    /// BGProcessingTask: no alerts, no 2FA; skipped while music plays unless
+    /// urgent. With auto-update on it also looks for a release and installs
+    /// it at this same moment (an update re-signs too).
     func backgroundRefreshIfNeeded() async -> Bool {
         bootstrap()
         expiry = SelfSignStore.profileExpiry
-        guard isAvailable, needsRefresh, !phase.isRunning else { return true }
+        guard isAvailable, !phase.isRunning else { return true }
+        if autoUpdate { await UpdateChecker.shared.checkQuietly() }
+        let offer = autoUpdate ? updateOffer : nil
+        guard needsRefresh || offer != nil else { return true }
         if isPlaybackActive, (timeRemaining ?? 0) > Self.urgentWindow { return false }
-        return await performRefresh(interactive: false)
+        if let offer {
+            if await performRefresh(interactive: false, update: offer) { return true }
+            // A failed update must not cost the signature.
+            guard needsRefresh else { return false }
+        }
+        return await performRefresh(interactive: false, update: nil)
     }
 
     @discardableResult
-    private func performRefresh(interactive: Bool) async -> Bool {
+    private func performRefresh(interactive: Bool, update: SelfUpdateOffer?) async -> Bool {
         guard let credentials = SelfSignStore.loadCredentials() else {
             fail(.noCredentials, interactive: interactive)
             return false
@@ -295,8 +391,31 @@ final class SelfRefreshManager {
             return false
         }
 
-        phase = .refreshing(fraction: 0, message: String(localized: "Signing in to Apple…"))
-        let request = SelfRefreshRequest(
+        // Updates: download + verify first (0–30 %), then sign as usual.
+        var ipa: (path: String, sha256: String)?
+        let base: Double = update == nil ? 0 : 0.3
+        if let update {
+            let message = String(localized: "Downloading BitChord \(update.label)…")
+            phase = .refreshing(fraction: 0, message: message)
+            let background = UIApplication.shared.beginBackgroundTask(withName: "BitChord update download")
+            defer { if background != .invalid { UIApplication.shared.endBackgroundTask(background) } }
+            do {
+                let file = try await SelfUpdateDownloader.download(update) { [weak self] fraction in
+                    Task { @MainActor in
+                        guard let self, self.phase.isRunning else { return }
+                        self.phase = .refreshing(fraction: fraction * base, message: message)
+                    }
+                }
+                ipa = (file.ipa.path, file.sha256)
+            } catch {
+                let text = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                fail(.other(String(localized: "Couldn’t download the update: \(text)")), interactive: interactive)
+                return false
+            }
+        }
+
+        phase = .refreshing(fraction: base, message: String(localized: "Signing in to Apple…"))
+        var request = SelfRefreshRequest(
             appBundlePath: Bundle.main.bundlePath,
             documentsDir: SelfSignStore.documentsDirectory.path,
             appleID: credentials.appleID,
@@ -304,16 +423,19 @@ final class SelfRefreshManager {
             host: WireGuardProfile.tunnelHost,
             anisetteURL: SelfSignStore.anisetteURL
         )
+        request.ipaPath = ipa?.path
+        request.ipaSHA256 = ipa?.sha256
         let engine = engine
         let bridge = twoFactor
         // The install at the end of refresh_self kills the app; remember what
         // the old expiry was so the next launch can confirm the new one.
         SelfSignStore.pendingInstallPreviousExpiry = expiry ?? .distantPast
+        SelfUpdateStore.pendingVersion = update?.version
 
         let progress: @Sendable (Double, String) -> Void = { [weak self] fraction, message in
             Task { @MainActor in
                 guard let self, self.phase.isRunning else { return }
-                self.phase = .refreshing(fraction: min(max(fraction, 0), 1), message: message)
+                self.phase = .refreshing(fraction: base + (1 - base) * min(max(fraction, 0), 1), message: message)
             }
         }
         let askCode: @Sendable () -> String? = { [weak self] in
@@ -332,6 +454,7 @@ final class SelfRefreshManager {
             }.value
             // Still alive: the install did not replace this process (yet).
             SelfSignStore.pendingInstallPreviousExpiry = nil
+            SelfUpdateStore.pendingVersion = nil
             expiry = newExpiry
             record(.init(date: .now, succeeded: true, message: nil, expires: newExpiry))
             phase = .succeeded(newExpiry)
@@ -339,7 +462,17 @@ final class SelfRefreshManager {
             return true
         } catch {
             SelfSignStore.pendingInstallPreviousExpiry = nil
-            let failure = (error as? SelfSignFailure) ?? .other(error.localizedDescription)
+            SelfUpdateStore.pendingVersion = nil
+            var failure = (error as? SelfSignFailure) ?? .other(error.localizedDescription)
+            if update != nil, case .other(let text) = failure {
+                if text.hasPrefix("not newer") {
+                    // The core's no-downgrade check: drop the offer quietly.
+                    noteRelease(nil)
+                    failure = .other(String(localized: "This BitChord is already up to date."))
+                } else if text.localizedCaseInsensitiveContains("SHA-256") || text.contains("isn't the BitChord app") {
+                    SelfUpdateDownloader.clear()
+                }
+            }
             fail(failure, interactive: interactive)
             return false
         }
@@ -409,9 +542,12 @@ final class SelfRefreshManager {
         request.requiresNetworkConnectivity = true
         let remaining = SelfSignStore.profileExpiry?.timeIntervalSinceNow ?? .infinity
         request.requiresExternalPower = remaining > urgentWindow
-        // Due when the refresh window opens, at most a day out.
+        // Due when the refresh window opens, at most a day out; a waiting
+        // update (auto-update on) is due right away, still while charging.
         let untilWindow = remaining - refreshWindow
-        request.earliestBeginDate = Date(timeIntervalSinceNow: min(max(untilWindow, 15 * 60), 86_400))
+        let updateWaiting = SelfUpdateStore.autoUpdate && SelfUpdateStore.offer != nil
+        let delay = updateWaiting ? 15 * 60 : min(max(untilWindow, 15 * 60), 86_400)
+        request.earliestBeginDate = Date(timeIntervalSinceNow: delay)
         try? BGTaskScheduler.shared.submit(request)
     }
 }
