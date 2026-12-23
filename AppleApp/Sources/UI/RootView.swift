@@ -134,9 +134,11 @@ struct RootView: View {
             .frame(minWidth: 720, minHeight: 640)
             #endif
         }
+        // Held back while the player is open: the player raises its own copy
+        // (NowPlayingView), and two presenters on one item would fight.
         .sheet(item: Binding(
-            get: { appModel.playlistPicker },
-            set: { appModel.playlistPicker = $0 }
+            get: { appModel.nowPlayingPresented ? nil : appModel.playlistPicker },
+            set: { if !appModel.nowPlayingPresented { appModel.playlistPicker = $0 } }
         )) { req in
             PlaylistPickerView(request: req)
         }

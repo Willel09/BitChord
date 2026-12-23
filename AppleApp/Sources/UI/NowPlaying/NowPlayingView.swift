@@ -185,6 +185,14 @@ struct NowPlayingView: View {
         .sheet(isPresented: $showListenTogether) {
             NavigationStack { ListenTogetherView() }
         }
+        // Add to Playlist, raised over the player for the same reason: the
+        // root-hosted picker sits under Now Playing on iPhone.
+        .sheet(item: Binding(
+            get: { appModel.playlistPicker },
+            set: { appModel.playlistPicker = $0 }
+        )) { req in
+            PlaylistPickerView(request: req)
+        }
         .sheet(isPresented: $showLyricsTools, onDismiss: {
             let destination = lyricsToolDestination
             lyricsToolDestination = nil

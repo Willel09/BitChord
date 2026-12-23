@@ -91,6 +91,13 @@ extension NowPlayingView {
                 }
                 .help(controller.isLiked ? "Remove from Liked Music" : "Like")
             }
+            if auth.signedIn, let vid = current?.videoId {
+                GlassCircleButton(system: "plus", label: "Add to Playlist", glyphSize: 24) {
+                    Haptics.play(.tap)
+                    appModel.playlistPicker = PlaylistPickerRequest(videoId: vid, title: current?.title ?? "")
+                }
+                .help("Add to Playlist")
+            }
             if showsMore { moreMenu }
         }
         .padding(.horizontal, 24)
