@@ -253,15 +253,18 @@ extension NowPlayingView {
             .padding(.top, 8)
             .padding(.bottom, 4)
         } else if hero {
-            HeroArtwork(
-                entry: controller.current,
-                canvasURL: controller.canvasURL,
-                fallbackURL: controller.canvasFallbackURL,
-                isPlaying: controller.isPlaying,
-                canvasActive: !VideoPlayback.shared.showsVideo,
-                readabilityScrim: needsReadabilityScrim(width: side)
-            )
-            .id(controller.current?.id)
+            // Keep the picture and its controls outside the square artwork's fade mask.
+            VideoSurface(cornerRadius: 0, announcesLoading: true, presentation: .card) {
+                HeroArtwork(
+                    entry: controller.current,
+                    canvasURL: controller.canvasURL,
+                    fallbackURL: controller.canvasFallbackURL,
+                    isPlaying: controller.isPlaying,
+                    canvasActive: !VideoPlayback.shared.showsVideo,
+                    readabilityScrim: needsReadabilityScrim(width: side)
+                )
+                .id(controller.current?.id)
+            }
             // Hero size is the actual viewport width, independent of the
             // remaining height above the controls.
             .frame(width: side, height: side)
@@ -293,8 +296,8 @@ extension NowPlayingView {
                     canvasActive: !VideoPlayback.shared.showsVideo,
                     side: side
                 )
+                .id(controller.current?.id)
             }
-            .id(controller.current?.id)
             .padding(.top, 12)
             .padding(.bottom, 20)
             .overlay(alignment: .bottom) {
