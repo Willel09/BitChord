@@ -1157,6 +1157,8 @@ struct PlaylistPickerView: View {
     let request: PlaylistPickerRequest
     @Environment(\.dismiss) private var dismiss
     @State private var playlists: [UserPlaylistDTO] = []
+    @State private var loadingPlaylists = true
+    @State private var creatingPlaylist = false
     @State private var title = ""
     @State private var privacy = "PRIVATE"
     @State private var error: String?
@@ -1192,79 +1194,16 @@ struct PlaylistPickerView: View {
                             .foregroundStyle(.secondary)
                     }
                 }
-                Section("New playlist") {
-                    TextField("Title", text: $title)
-                    Picker("Privacy", selection: $privacy) {
-                        Text("Private").tag("PRIVATE")
-                        Text("Unlisted").tag("UNLISTED")
-                        Text("Public").tag("PUBLIC")
+                Section {
+                    if createsOnly || creatingPlaylist {
+                        newPlaylistFields
+                    } else {
+                        Button("New playlist", systemImage: "plus") { creatingPlaylist = true }
+                            .disabled(adding)
                     }
-                    Button("Create") {
-                        Task {
-                            _ = await LibraryActions.createPlaylist(
-                                title: title,
-                                privacy: privacy,
-                                videoId: request.videoId.isEmpty ? nil : request.videoId
-                            )
-                            dismiss()
-                        }
-                    }
-                    .disabled(title.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
                 if !createsOnly {
-                Section("Your playlists") {
-                    if !playlists.isEmpty {
-                        HStack(spacing: 8) {
-                            Image(systemName: "magnifyingglass")
-                                .foregroundStyle(.secondary)
-                            TextField("Find a playlist", text: $query)
-                                .textFieldStyle(.plain)
-                            if !query.isEmpty {
-                                Button {
-                                    query = ""
-                                } label: {
-                                    Image(systemName: "xmark.circle.fill")
-                                        .foregroundStyle(.secondary)
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel("Clear playlist search")
-                            }
-                        }
-                    }
-                    if shownPlaylists.isEmpty && !playlists.isEmpty {
-                        Text("No playlists match “\(query.trimmingCharacters(in: .whitespaces))”.")
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                    }
-                    ForEach(shownPlaylists) { list in
-                        Button {
-                            if selected.contains(list.playlistId) {
-                                selected.remove(list.playlistId)
-                            } else {
-                                selected.insert(list.playlistId)
-                            }
-                        } label: {
-                            HStack {
-                                VStack(alignment: .leading) {
-                                    Text(list.title)
-                                    if !list.subtitle.isEmpty {
-                                        Text(list.subtitle).font(.caption).foregroundStyle(.secondary)
-                                    }
-                                }
-                                Spacer()
-                                Image(systemName: selected.contains(list.playlistId) ? "checkmark.circle.fill" : "circle")
-                                    .foregroundStyle(selected.contains(list.playlistId) ? DS.Palette.accent : .secondary)
-                                    .font(.title3)
-                            }
-                            .contentShape(.rect)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityAddTraits(selected.contains(list.playlistId) ? .isSelected : [])
-                    }
-                }
-                }
-                if let error {
-                    Section { Text(error).foregroundStyle(.red) }
+                    playlistChoices
                 }
             }
             .navigationTitle(createsOnly ? "New Playlist" : "Add to Playlist")
@@ -1279,12 +1218,102 @@ struct PlaylistPickerView: View {
             }
             .task {
                 guard !createsOnly else { return }
-                playlists = await LibraryActions.userPlaylists()
+                let lists = await LibraryActions.userPlaylists()
+                let pins = HomePins.shared.pins.filter { $0.kind == .playlist }.map(\.id)
+                func rank(_ list: UserPlaylistDTO) -> Int {
+                    pins.firstIndex { $0 == list.playlistId || $0 == "VL" + list.playlistId } ?? pins.count
+                }
+                playlists = lists.sorted { rank($0) < rank($1) }
+                loadingPlaylists = false
             }
+            .alert("Playlist", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+                Button("OK") { error = nil }
+            } message: { Text(error ?? "") }
         }
         #if os(macOS)
         .frame(minWidth: 420, minHeight: 480)
         #endif
+    }
+
+    @ViewBuilder private var newPlaylistFields: some View {
+        TextField("Title", text: $title)
+        Picker("Privacy", selection: $privacy) {
+            Text("Private").tag("PRIVATE")
+            Text("Unlisted").tag("UNLISTED")
+            Text("Public").tag("PUBLIC")
+        }
+        Button("Create") {
+            adding = true
+            Task {
+                let created = await LibraryActions.createPlaylist(
+                    title: title,
+                    privacy: privacy,
+                    videoId: request.videoId.isEmpty ? nil : request.videoId
+                )
+                adding = false
+                if created != nil { dismiss() } else { error = String(localized: "Couldn't create playlist") }
+            }
+        }
+        .disabled(adding || title.trimmingCharacters(in: .whitespaces).isEmpty)
+    }
+
+    private var playlistChoices: some View {
+        Section("Your playlists") {
+            if loadingPlaylists { ProgressView() } else if playlists.isEmpty { Text("No playlists found") }
+            if !playlists.isEmpty {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass")
+                        .foregroundStyle(.secondary)
+                    TextField("Find a playlist", text: $query)
+                        .textFieldStyle(.plain)
+                    if !query.isEmpty {
+                        Button {
+                            query = ""
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Clear playlist search")
+                    }
+                }
+            }
+            if shownPlaylists.isEmpty && !playlists.isEmpty {
+                Text("No playlists match “\(query.trimmingCharacters(in: .whitespaces))”.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(shownPlaylists) { list in
+                Button {
+                    if selected.contains(list.playlistId) {
+                        selected.remove(list.playlistId)
+                    } else {
+                        selected.insert(list.playlistId)
+                    }
+                } label: {
+                    HStack {
+                        ArtworkView(url: list.thumbnailUrl, data: nil, side: 44)
+                            .playlistCover(list.playlistId)
+                            .clipShape(.rect(cornerRadius: 5))
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading) {
+                            Text(list.title)
+                            if !list.subtitle.isEmpty {
+                                Text(list.subtitle).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        Spacer()
+                        Image(systemName: selected.contains(list.playlistId) ? "checkmark.circle.fill" : "circle")
+                            .foregroundStyle(selected.contains(list.playlistId) ? DS.Palette.accent : .secondary)
+                            .font(.title3)
+                    }
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .disabled(adding)
+                .accessibilityAddTraits(selected.contains(list.playlistId) ? .isSelected : [])
+            }
+        }
     }
 
     /// Adds to every ticked playlist in parallel; stays open naming any that
