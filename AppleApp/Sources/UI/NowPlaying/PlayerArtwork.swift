@@ -154,7 +154,7 @@ struct HeroArtwork: View {
     var readabilityScrim = false
 
     private let fadeFraction: CGFloat = 0.42
-    @AppStorage(CoverFXLevel.key) private var coverFXLevel = CoverFXLevel.lively.rawValue
+    @AppStorage(CoverFXLevel.key) private var coverFXLevel = CoverFXLevel.defaultLevel.rawValue
     private var coverFXOn: Bool { coverFXLevel != CoverFXLevel.off.rawValue }
 
     private var canvasToken: String? {
