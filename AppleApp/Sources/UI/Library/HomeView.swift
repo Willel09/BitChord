@@ -187,6 +187,12 @@ struct HomeView: View {
             .accessibilityAddTraits(.isHeader)
     }
 
+    /// The listener's pinned playlists, albums and artists, Spotify-style
+    /// compact tiles under the greeting. Draws nothing when nothing is pinned.
+    private var pinnedGrid: some View {
+        HomePinnedGrid(inset: 24)
+    }
+
     /// The soft grey-to-page gradient behind the top of Home.
     private var headerWash: some View {
         LinearGradient(
@@ -208,6 +214,7 @@ struct HomeView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     pageHeader
+                    pinnedGrid
                     HomeFeedSkeleton()
                 }
                 .background(alignment: .top) { headerWash }
@@ -226,6 +233,9 @@ struct HomeView: View {
                 pageHeader
                 if !feed.chips.isEmpty {
                     HomeChipBar(chips: feed.chips, state: chipState).padding(.top, 4)
+                }
+                if chipState.selected == nil {
+                    pinnedGrid
                 }
                 if chipState.selected != nil {
                     HomeChipContent(state: chipState)

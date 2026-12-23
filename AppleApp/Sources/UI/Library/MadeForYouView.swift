@@ -209,6 +209,7 @@ struct MadeForYouGridCard: View {
                     ))
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 4) {
+                        HomePinBadge(browseId: card.browseId)
                         Text(card.title)
                             .scaledFont(size: 15, weight: .semibold)
                             .foregroundStyle(isCurrentTrack ? DS.Palette.accent : DS.Palette.textPrimary)

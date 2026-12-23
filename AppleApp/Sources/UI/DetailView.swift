@@ -338,6 +338,11 @@ struct DetailView: View {
             }
         }
         .task(id: page.thumbnailUrl) {
+            // A pinned item keeps its Home tile current from the page itself.
+            HomePins.shared.refresh(
+                browseId: browseId, title: page.title,
+                subtitle: page.subtitle, artworkUrl: page.thumbnailUrl
+            )
             headerArt = await loadHeaderArt(page.thumbnailUrl)
             await loadCanvas(page)
         }
@@ -376,6 +381,7 @@ struct DetailView: View {
                         Label("Unpin from Library", systemImage: "pin.slash")
                     }
                 }
+                homePinRow(page)
                 if kind(of: page) == .playlist, page.playlistOwned == true {
                     Button {
                         renameTitle = page.title
@@ -721,6 +727,9 @@ struct DetailView: View {
                         Task { await toggleSubscription(subscription, artistName: page.title) }
                     }
                 }
+                CircleMenuButton(label: "More actions") {
+                    homePinRow(page)
+                }
                 Spacer(minLength: 0)
             } else if isWide {
                 DSPlayButton(isPlaying: isPlaying, size: 56) { playContext(page) }
@@ -850,13 +859,14 @@ struct DetailView: View {
                 toast.queueNotice("Added \(page.songs.count) tracks to the queue")
             }
             .disabled(page.songs.isEmpty)
-            Button(pinned ? "Unpin" : "Pin") {
+            Button(pinned ? "Unpin from Library" : "Pin to Library") {
                 if PlaylistPinning.toggle(browseId: browseId) {
                     pinned.toggle()
                 } else {
                     appModel.pinLimitAlert = true
                 }
             }
+            homePinRow(page)
             CollectionDownloadActions(browseId: browseId, title: page.title)
             if kind(of: page) == .playlist, page.playlistOwned == true {
                 // Reordering is EditMode's drag, which is iOS-only; the Mac
@@ -882,6 +892,16 @@ struct DetailView: View {
                 }
             }
         }
+    }
+
+    /// Pin to / Unpin from Home for this page's playlist, album or artist.
+    private func homePinRow(_ page: DetailPageModel) -> some View {
+        HomePinMenuButton(
+            browseId: browseId,
+            title: page.title.isEmpty ? initialTitle : page.title,
+            subtitle: page.subtitle,
+            artworkUrl: page.thumbnailUrl
+        )
     }
 
     private func confirmDelete(_ page: DetailPageModel) {
