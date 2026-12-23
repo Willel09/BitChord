@@ -56,6 +56,11 @@ extension SettingsView {
         rows.row("Cover Art Motion", "motion", "animation", "cover art", "artwork", "swipe", "spring", "backdrop") {
             CoverArtMotionToggle()
         }
+        #if os(macOS)
+        rows.row("Now Playing Style", "now playing", "lock screen", "clock", "style", "player") {
+            NowPlayingStyleRow()
+        }
+        #endif
         rows.row("Cover Art Effects", "effects", "sheen", "light", "drift", "cover art", "living") {
             CoverArtEffectsPicker()
         }
@@ -287,3 +292,32 @@ private struct CoverArtEffectsPicker: View {
         .opacity(motion ? 1 : 0.5)
     }
 }
+
+#if os(macOS)
+private struct NowPlayingStyleRow: View {
+    @AppStorage(NowPlayingStyle.key) private var style = NowPlayingStyle.defaultStyle.rawValue
+    @AppStorage(NowPlayingStyle.clockKey) private var showClock = true
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SettingsLine(
+                glyph: .fullBleed,
+                title: "Now Playing Style",
+                subtitle: "Lock Screen fills the window with the cover and a clock"
+            ) {
+                Picker("Now Playing Style", selection: $style) {
+                    ForEach(NowPlayingStyle.allCases) { option in
+                        Text(option.title).tag(option.rawValue)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .fixedSize()
+            }
+            if style == NowPlayingStyle.lockScreen.rawValue {
+                SettingsSubToggle(title: "Show Clock", isOn: $showClock)
+            }
+        }
+    }
+}
+#endif
