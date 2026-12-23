@@ -393,7 +393,8 @@ struct DetailView: View {
                         }
                     }
                 }
-                if !pinned {
+                // Library pins hold playlists only.
+                if kind(of: page) == .playlist, !pinned {
                     Button {
                         if PlaylistPinning.toggle(browseId: browseId) {
                             pinned = true
@@ -403,7 +404,7 @@ struct DetailView: View {
                     } label: {
                         Label("Pin to Library", systemImage: "pin")
                     }
-                } else {
+                } else if kind(of: page) == .playlist {
                     Button {
                         if PlaylistPinning.toggle(browseId: browseId) {
                             pinned = false
@@ -881,11 +882,13 @@ struct DetailView: View {
                 toast.queueNotice("Added \(page.songs.count) tracks to the queue")
             }
             .disabled(page.songs.isEmpty)
-            Button(pinned ? "Unpin from Library" : "Pin to Library") {
-                if PlaylistPinning.toggle(browseId: browseId) {
-                    pinned.toggle()
-                } else {
-                    appModel.pinLimitAlert = true
+            if kind(of: page) == .playlist {
+                Button(pinned ? "Unpin from Library" : "Pin to Library") {
+                    if PlaylistPinning.toggle(browseId: browseId) {
+                        pinned.toggle()
+                    } else {
+                        appModel.pinLimitAlert = true
+                    }
                 }
             }
             homePinRow(page)
@@ -1355,7 +1358,7 @@ struct DetailView: View {
                     .padding(.top, 8)
                 artistTopSongs(page, songs: songs, width: width, fallback: fallback)
             }
-        } else if owned {
+        } else if owned, ownedListEditable {
                 tableHeader(showsAlbum: kind(of: page) == .playlist)
                 List {
                     ForEach(Array(songs.enumerated()), id: \.element.rowID) { index, song in
@@ -1424,6 +1427,20 @@ struct DetailView: View {
                 // and Return plays whatever the arrows landed on.
                 .rowKeyboardNavigation(ids: songs.map { toEntry($0, fallbackArt: fallback).id })
             } else {
+                #if os(iOS)
+                if owned, songs.count > 1 {
+                    // The reorderable List builds every row (and so pages the
+                    // whole playlist in); it is only used while reordering.
+                    HStack {
+                        Spacer()
+                        Button("Reorder") { withAnimation { editMode = .active } }
+                            .scaledFont(size: 14, weight: .bold, relativeTo: .callout)
+                            .foregroundStyle(DS.Palette.textPrimary)
+                            .frame(minHeight: 44)
+                            .padding(.trailing, 16)
+                    }
+                }
+                #endif
                 tableHeader(showsAlbum: kind(of: page) == .playlist)
                 LazyVStack(spacing: 0) {
                     ForEach(Array(songs.enumerated()), id: \.element.rowID) { index, song in
@@ -1455,6 +1472,18 @@ struct DetailView: View {
                 }
                 .rowKeyboardNavigation(ids: songs.map { toEntry($0, fallbackArt: fallback).id })
             }
+    }
+
+    /// Whether an owned playlist shows the reorderable List: on iOS only while
+    /// reordering (a scroll-disabled List lays out every row at once, and its
+    /// last row's onAppear then fetched page after page). The Mac drags rows
+    /// in place, so it keeps the List.
+    private var ownedListEditable: Bool {
+        #if os(iOS)
+        editMode == .active
+        #else
+        true
+        #endif
     }
 
     /// The Mac track table's row number; a phone row has none.

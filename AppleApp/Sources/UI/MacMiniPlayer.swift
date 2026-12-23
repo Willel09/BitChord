@@ -9,6 +9,8 @@ import BitChordShared
 /// Now Playing widget and the media keys without any state of their own.
 struct MiniPlayerView: View {
     @Environment(\.windowOnScreen) private var onScreen
+    @State private var scrubbing = false
+    @State private var scrubPosition: Double?
     /// The menu bar version is narrower and has no window chrome to sit in.
     var compact = false
     @AppStorage("mac.closeToTray") private var closeToTray = true
@@ -82,9 +84,9 @@ struct MiniPlayerView: View {
             }
             progress
             HStack(spacing: 24) {
-                transportButton("backward.fill", help: "Previous") { controller.previous() }
+                transportButton("backward.fill", help: "Previous", enabled: controller.canPlayPrevious) { controller.previous() }
                 playPauseButton
-                transportButton("forward.fill", help: "Next") { controller.next() }
+                transportButton("forward.fill", help: "Next", enabled: controller.canPlayNext) { controller.next() }
             }
             .frame(maxWidth: .infinity)
             if compact {
@@ -182,12 +184,22 @@ struct MiniPlayerView: View {
         let duration = max(controller.duration, 0)
         let position = onScreen ? controller.position : 0
         return VStack(spacing: 2) {
+            // Seeks once on release: a seek per drag tick flushed and
+            // refilled the decoder dozens of times a second. Keyboard and
+            // VoiceOver steps (no drag) still seek straight away.
             Slider(
                 value: Binding(
-                    get: { min(position, duration) },
-                    set: { controller.seek(to: $0) }
+                    get: { scrubPosition ?? min(position, duration) },
+                    set: { value in
+                        if scrubbing { scrubPosition = value } else { controller.seek(to: value) }
+                    }
                 ),
-                in: 0...max(duration, 1)
+                in: 0...max(duration, 1),
+                onEditingChanged: { editing in
+                    scrubbing = editing
+                    if !editing, let target = scrubPosition { controller.seek(to: target) }
+                    if !editing { scrubPosition = nil }
+                }
             )
             .controlSize(.regular)
             .frame(minHeight: 32)
@@ -205,7 +217,7 @@ struct MiniPlayerView: View {
         }
     }
 
-    private func transportButton(_ symbol: String, help: String, size: CGFloat = 17, action: @escaping () -> Void) -> some View {
+    private func transportButton(_ symbol: String, help: String, size: CGFloat = 17, enabled: Bool = true, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
                 .scaledFont(size: size, weight: .semibold)
@@ -214,7 +226,7 @@ struct MiniPlayerView: View {
                 .contentShape(.rect)
         }
         .buttonStyle(DSPressScale())
-        .disabled(controller.current == nil && controller.queue.isEmpty)
+        .disabled(!enabled || (controller.current == nil && controller.queue.isEmpty))
         .help(help)
         .accessibilityLabel(help)
     }
