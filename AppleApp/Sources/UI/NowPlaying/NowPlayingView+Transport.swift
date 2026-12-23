@@ -168,11 +168,12 @@ extension NowPlayingView {
                 controller.toggleShuffle()
             } label: {
                 PlayerToggleGlyph(active: controller.shuffleEnabled, rest: DS.Palette.textPrimary) {
-                    Image(systemName: "shuffle").scaledFont(size: compact ? 19 : 21, weight: .semibold)
+                    Image(systemName: controller.shuffleSymbol).scaledFont(size: compact ? 19 : 21, weight: .semibold)
                 }
             }
             .buttonStyle(DSPressScale())
             .contextMenu {
+                SmartShuffleToggle(controller: controller)
                 Picker("Shuffle Mode", selection: Binding(
                     get: { ShuffleMode.current },
                     set: { ShuffleMode.current = $0 }
@@ -180,8 +181,8 @@ extension NowPlayingView {
                     ForEach(ShuffleMode.allCases) { Text($0.title).tag($0) }
                 }
             }
-            .help("Shuffle")
-            .accessibilityLabel(controller.shuffleEnabled ? "Shuffle on" : "Shuffle off")
+            .help(controller.shuffleLabel)
+            .accessibilityLabel(controller.shuffleLabel)
             .accessibilityAddTraits(controller.shuffleEnabled ? .isSelected : [])
 
             Spacer(minLength: gap)

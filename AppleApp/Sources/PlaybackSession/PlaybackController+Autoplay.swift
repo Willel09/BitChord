@@ -12,6 +12,38 @@ import AppKit
 
 // Autoplay: recommendations, taste scores, Smart Sequencing and presence.
 extension PlaybackController {
+    /// Fill ahead in small batches without delaying playback or changing the saved playlist.
+    func fillSmartShuffle() {
+        guard smartShuffleEnabled, smartShuffleTask == nil, NetworkQuality.shared.connected,
+              queue.indices.contains(playingIndex) else { return }
+        let ahead = queue.dropFirst(playingIndex)
+        guard ahead.filter({ $0.smartSuggestion == true }).count < 3 else { return }
+        let last = ahead.lastIndex { $0.smartSuggestion == true }
+        let originals = ahead[(last.map { $0 + 1 } ?? playingIndex)...].filter { $0.contextOrder != nil }
+        guard originals.count >= 3,
+              let seed = originals.lazy.compactMap({ self.youtubeVideoID(for: $0) }).first else { return }
+        let session = PageSession.generation()
+        let generation = contextWindowGeneration
+        smartShuffleTask = Task { [weak self] in
+            let songs = await PlaylistSuggestions.radio(videoId: seed)
+            guard let self, !Task.isCancelled else { return }
+            self.smartShuffleTask = nil
+            guard self.smartShuffleEnabled, generation == self.contextWindowGeneration,
+                  session == PageSession.generation() else { return }
+            let candidates = songs.filter { !$0.isVideo && !$0.videoId.isEmpty && !self.suggestedIDs.contains($0.videoId) }
+                .map { $0.asEntry() }
+            let mixed = PlaybackQueuePolicy.interleaved(self.queue, from: self.playingIndex,
+                                                       candidates: candidates, excluding: self.playbackContextEntries)
+            guard mixed.count > self.queue.count else { return }
+            self.suggestedIDs.formUnion(mixed.filter { $0.smartSuggestion == true }.map(\.id))
+            self.queue = mixed
+            self.queueEditRevision &+= 1
+            self.queueUndoManager.invalidate()
+            self.syncEngineQueueNext()
+            self.scheduleSequencing()
+        }
+    }
+
     /// The queue is a promise: once a recommendation is in it, it stays where
     /// it is until the listener plays, skips, moves or removes it. What the
     /// listener does — a skip, a like, a new pick — steers the *next* fill,

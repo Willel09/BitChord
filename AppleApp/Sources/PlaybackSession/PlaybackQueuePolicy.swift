@@ -11,7 +11,7 @@ enum PlaybackQueuePolicy {
 
     static func tier(of entry: QueueEntry) -> QueueTier {
         if entry.fromAutoplay { return .autoplay }
-        return entry.contextOrder == nil ? .user : .context
+        return entry.contextOrder == nil && entry.smartSuggestion != true ? .user : .context
     }
 
     /// Classify every upcoming row independently, as upstream's `splitQueue`
@@ -56,7 +56,44 @@ enum PlaybackQueuePolicy {
     }
 
     static func listIndices(_ queue: [QueueEntry], after index: Int) -> [Int] {
-        upcomingIndices(queue, after: index, tier: .context)
+        upcomingIndices(queue, after: index, tier: .context).filter { queue[$0].smartSuggestion != true }
+    }
+
+    /// Only the playlist Play action rolls a seed. Explicit selections keep their prefix.
+    static func start(_ entries: [QueueEntry], at index: Int, hero: Bool, shuffle: Bool,
+                      seed: () -> Int) -> ([QueueEntry], Int) {
+        guard hero && shuffle else { return (entries, index) }
+        return (startingWith(entries, seed: seed()), 0)
+    }
+
+    static func withoutSuggestions(_ queue: [QueueEntry], after index: Int) -> [QueueEntry] {
+        queue.prefix(index + 1) + queue.dropFirst(index + 1).filter { $0.smartSuggestion != true }
+    }
+
+    /// Suggestions belong to the context but never consume a canonical playlist slot.
+    static func interleaved(_ queue: [QueueEntry], from index: Int, candidates: [QueueEntry],
+                            excluding originals: [QueueEntry]) -> [QueueEntry] {
+        guard queue.indices.contains(index) else { return queue }
+        var known = Set(originals.lazy.map(\.id))
+        known.formUnion(queue.lazy.map(\.id))
+        var incoming = candidates.filter { known.insert($0.id).inserted }.makeIterator()
+        let last = queue.indices.last { $0 >= index && queue[$0].smartSuggestion == true }
+        let start = last.map { $0 + 1 } ?? index
+        var result = Array(queue.prefix(start))
+        var count = 0
+        for row in queue.dropFirst(start) {
+            result.append(row)
+            guard row.contextOrder != nil else { continue }
+            count += 1
+            if count == 3, var suggestion = incoming.next() {
+                suggestion.smartSuggestion = true
+                suggestion.contextOrder = nil
+                suggestion.fromAutoplay = false
+                result.append(suggestion)
+                count = 0
+            }
+        }
+        return result
     }
 
     /// The visible lead-in is fixed; only a bounded list window after it rolls.

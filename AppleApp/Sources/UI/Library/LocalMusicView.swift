@@ -243,13 +243,14 @@ struct LocalSongsBrowser: View {
             .clipShape(Capsule())
 
             Button {
-                controller.play(local.visibleTracks.map(QueueEntry.from), context: "On Device", contextID: "local:songs", shuffleRequested: true, shuffleStart: true)
+                controller.toggleShuffle()
             } label: {
-                Label("Shuffle", systemImage: "shuffle")
+                Label(controller.shuffleLabel, systemImage: controller.shuffleSymbol)
                     .font(.subheadline.weight(.semibold))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 8)
             }
+            .contextMenu { SmartShuffleToggle(controller: controller) }
             .buttonStyle(.bordered)
             .clipShape(Capsule())
         }

@@ -741,9 +741,7 @@ struct DetailView: View {
             } else if isWide {
                 DSPlayButton(isPlaying: isPlaying, size: 56) { playContext(page) }
                     .help(isPlaying ? "Pause" : "Play")
-                CircleIconButton(icon: Image(.bchShuffle), label: "Shuffle", active: shuffling) {
-                    playContext(page, shuffled: true)
-                }
+                shuffleControl
                 releaseSecondaryControls(page, tint: tint)
                 Spacer(minLength: 0)
             } else {
@@ -752,8 +750,8 @@ struct DetailView: View {
                 // narrowest (or at large text) breaks onto a second line, so
                 // every control stays on screen.
                 ViewThatFits(in: .horizontal) {
-                    compactReleaseRow(page, tint: tint, spacing: 8, isPlaying: isPlaying, shuffling: shuffling)
-                    compactReleaseRow(page, tint: tint, spacing: 0, isPlaying: isPlaying, shuffling: shuffling)
+                    compactReleaseRow(page, tint: tint, spacing: 8, isPlaying: isPlaying)
+                    compactReleaseRow(page, tint: tint, spacing: 0, isPlaying: isPlaying)
                     VStack(alignment: .leading, spacing: 8) {
                         HStack(spacing: 0) {
                             releaseSecondaryControls(page, tint: tint)
@@ -761,7 +759,7 @@ struct DetailView: View {
                         }
                         HStack(spacing: 8) {
                             Spacer(minLength: 0)
-                            compactPlayControls(page, isPlaying: isPlaying, shuffling: shuffling)
+                            compactPlayControls(page, isPlaying: isPlaying)
                         }
                     }
                 }
@@ -774,21 +772,18 @@ struct DetailView: View {
         _ page: DetailPageModel,
         tint: ArtworkPalette.PageTint,
         spacing: CGFloat,
-        isPlaying: Bool,
-        shuffling: Bool
+        isPlaying: Bool
     ) -> some View {
         HStack(spacing: spacing) {
             releaseSecondaryControls(page, tint: tint)
             Spacer(minLength: 0)
-            compactPlayControls(page, isPlaying: isPlaying, shuffling: shuffling)
+            compactPlayControls(page, isPlaying: isPlaying)
         }
     }
 
     @ViewBuilder
-    private func compactPlayControls(_ page: DetailPageModel, isPlaying: Bool, shuffling: Bool) -> some View {
-        CircleIconButton(icon: Image(.bchShuffle), label: "Shuffle", active: shuffling) {
-            playContext(page, shuffled: true)
-        }
+    private func compactPlayControls(_ page: DetailPageModel, isPlaying: Bool) -> some View {
+        shuffleControl
         DSPlayButton(isPlaying: isPlaying, size: 56) { playContext(page) }
     }
 
@@ -828,22 +823,19 @@ struct DetailView: View {
         CollectionDownloadButton(browseId: browseId, title: page.title)
     }
 
-    /// Plays or pauses this page as a context, with the current shuffle state.
-    private func playContext(_ page: DetailPageModel, shuffled: Bool = false) {
-        let entries = page.songs.map { toEntry($0, fallbackArt: fallbackArt(page)) }
-        if shuffled {
-            controller.play(
-                entries, context: page.title, contextID: browseId,
-                shuffleRequested: true, shuffleStart: true,
-                boundedContext: true, continuationToken: handoffContinuation(page)
-            )
-        } else {
-            controller.togglePlaybackContext(
-                entries, title: page.title, contextID: browseId,
-                shuffleRequested: controller.shuffleEnabled,
-                continuationToken: handoffContinuation(page)
-            )
+    private var shuffleControl: some View {
+        CircleIconButton(icon: controller.smartShuffleEnabled ? Image(systemName: "sparkles") : Image(.bchShuffle),
+                         label: controller.shuffleLabel, active: controller.shuffleEnabled) {
+            controller.toggleShuffle()
         }
+        .contextMenu { SmartShuffleToggle(controller: controller) }
+    }
+
+    private func playContext(_ page: DetailPageModel) {
+        controller.togglePlaybackContext(
+            page.songs.map { toEntry($0, fallbackArt: fallbackArt(page)) }, title: page.title,
+            contextID: browseId, continuationToken: handoffContinuation(page)
+        )
     }
 
     /// An artist's overflow: the page's own actions, none of which belong in the
@@ -854,6 +846,7 @@ struct DetailView: View {
     /// for a playlist of one's own the management rows.
     private func releaseMoreMenu(_ page: DetailPageModel) -> some View {
         CircleMenuButton(label: "More actions") {
+            SmartShuffleToggle(controller: controller)
             Button("Play Next") {
                 controller.playNext(page.songs.map { toEntry($0, fallbackArt: fallbackArt(page)) })
                 toast.queueNotice("Playing next: \(page.title)")
@@ -1296,6 +1289,31 @@ struct DetailView: View {
         }
     }
 
+    // Keep recommendation rows out of playlist editing, numbering and saved membership.
+    private func smartRows(_ page: DetailPageModel) -> [QueueEntry] {
+        guard controller.smartShuffleEnabled, controller.isPlaybackContextActive(browseId),
+              kind(of: page) == .playlist, filter.isEmpty else { return [] }
+        #if os(iOS)
+        guard editMode != .active else { return [] }
+        #endif
+        return controller.queue.dropFirst(controller.playingIndex).filter { $0.smartSuggestion == true }
+    }
+
+    @ViewBuilder
+    private func smartRow(after index: Int, in rows: [QueueEntry]) -> some View {
+        if index % 3 == 2, rows.indices.contains(index / 3) {
+            let entry = rows[index / 3]
+            HStack(spacing: 4) {
+                SmartShuffleMark()
+                SongRow(entry: entry, play: {
+                    if let position = controller.queue.firstIndex(where: { $0.smartSuggestion == true && $0.id == entry.id }) {
+                        controller.playQueueItem(at: position)
+                    }
+                })
+            }
+        }
+    }
+
     @ViewBuilder
     private func trackList(_ page: DetailPageModel, width: CGFloat) -> some View {
         let fallback = page.thumbnailUrl
@@ -1303,6 +1321,7 @@ struct DetailView: View {
             filter.isEmpty || $0.title.localizedCaseInsensitiveContains(filter) || $0.artist.localizedCaseInsensitiveContains(filter)
         }
         let owned = page.playlistOwned == true && filter.isEmpty
+        let recommendations = smartRows(page)
 
         if kind(of: page) == .artist {
             VStack(alignment: .leading, spacing: 8) {
@@ -1318,24 +1337,27 @@ struct DetailView: View {
                 tableHeader(showsAlbum: kind(of: page) == .playlist)
                 List {
                     ForEach(Array(songs.enumerated()), id: \.element.rowID) { index, song in
-                        SongRow(
-                            entry: toEntry(song, fallbackArt: fallback),
-                            play: {
-                                controller.play(
-                                    page.songs.map { toEntry($0, fallbackArt: fallback) },
-                                    at: index,
-                                    context: page.title, contextID: browseId,
-                                    shuffleRequested: controller.shuffleEnabled,
-                                    boundedContext: true, continuationToken: handoffContinuation(page)
-                                )
-                            },
-                            playNext: { controller.playNext(toEntry(song, fallbackArt: fallback)) },
-                            addToQueue: { controller.addToQueue(toEntry(song, fallbackArt: fallback)) },
-                            playlistBrowseId: browseId,
-                            playlistOwned: true,
-                            index: tableIndex(index),
-                            showsAlbum: kind(of: page) == .playlist
-                        )
+                        VStack(spacing: 0) {
+                            SongRow(
+                                entry: toEntry(song, fallbackArt: fallback),
+                                play: {
+                                    controller.play(
+                                        page.songs.map { toEntry($0, fallbackArt: fallback) },
+                                        at: index,
+                                        context: page.title, contextID: browseId,
+                                        shuffleRequested: controller.shuffleEnabled,
+                                        boundedContext: true, continuationToken: handoffContinuation(page)
+                                    )
+                                },
+                                playNext: { controller.playNext(toEntry(song, fallbackArt: fallback)) },
+                                addToQueue: { controller.addToQueue(toEntry(song, fallbackArt: fallback)) },
+                                playlistBrowseId: browseId,
+                                playlistOwned: true,
+                                index: tableIndex(index),
+                                showsAlbum: kind(of: page) == .playlist
+                            )
+                            smartRow(after: index, in: recommendations)
+                        }
                         .listRowInsets(EdgeInsets(top: 2, leading: 0, bottom: 2, trailing: 0))
                         .listRowBackground(Color.clear)
                         .onAppear {
@@ -1351,7 +1373,7 @@ struct DetailView: View {
                 .listStyle(.plain)
                 .scrollContentBackground(.hidden)
                 .scrollDisabled(true)
-                .frame(minHeight: CGFloat(max(songs.count, 1)) * (DS.Metrics.rowHeight + 4))
+                .frame(minHeight: CGFloat(max(songs.count, 1) + min(recommendations.count, songs.count / 3)) * (DS.Metrics.rowHeight + 4))
                 #if os(iOS)
                 // Owned playlists are reorderable, so they get a real edit mode
                 // with an explicit Reorder control rather than being permanently
@@ -1406,6 +1428,7 @@ struct DetailView: View {
                                 requestMoreIfNeeded()
                             }
                         }
+                        smartRow(after: index, in: recommendations)
                     }
                 }
                 .rowKeyboardNavigation(ids: songs.map { toEntry($0, fallbackArt: fallback).id })

@@ -263,7 +263,7 @@ extension NowPlayingView {
         // repeating, the shuffle mark when only shuffling.
         let modeSymbol = repeatOn
             ? (controller.repeatMode == .one ? "repeat.1" : "repeat")
-            : "shuffle"
+            : controller.shuffleSymbol
         return actionGlyph(.bchQueue, selected: queueOpen, label: "Up Next") {
             Haptics.play(.expand)
             pane = queueOpen ? .main : .queue
@@ -308,7 +308,7 @@ extension NowPlayingView {
 
     private var queueStateAccessibilityValue: String {
         var parts: [String] = []
-        if controller.shuffleEnabled { parts.append(String(localized: "Shuffle on")) }
+        if controller.shuffleEnabled { parts.append(controller.shuffleLabel) }
         if controller.repeatMode != .off { parts.append(String(localized: String.LocalizationValue(repeatLabel))) }
         if controller.autoplayEnabled { parts.append(String(localized: "AutoPlay on")) }
         if controller.automixEnabled { parts.append(String(localized: "AutoMix on")) }
@@ -434,11 +434,12 @@ extension NowPlayingView {
                 controller.toggleShuffle()
             } label: {
                 PlayerToggleGlyph(active: controller.shuffleEnabled) {
-                    Image(systemName: "shuffle").scaledFont(size: 19, weight: .regular)
+                    Image(systemName: controller.shuffleSymbol).scaledFont(size: 19, weight: .regular)
                 }
             }
             .buttonStyle(DSPressScale())
-            .accessibilityLabel(controller.shuffleEnabled ? "Shuffle on" : "Shuffle off")
+            .contextMenu { SmartShuffleToggle(controller: controller) }
+            .accessibilityLabel(controller.shuffleLabel)
             .accessibilityAddTraits(controller.shuffleEnabled ? .isSelected : [])
 
             Button {

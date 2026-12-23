@@ -44,17 +44,18 @@ extension PlaybackController {
         }
         let useShuffle = !DJSet.ownsContext(contextID) && (shuffleRequested ?? shuffleEnabled)
         let automix = automixSequencingEnabled(for: contextID)
+        // A late fill from the previous context must not invalidate this Play request.
+        smartShuffleTask?.cancel()
+        smartShuffleTask = nil
         let canonicalEntries = entries.enumerated().map { offset, value in
             var value = value
+            value.smartSuggestion = nil
             value.contextOrder = offset
             value.fromAutoplay = false
             return value
         }
-        var entries = canonicalEntries
-        var index = index
-        if shuffleStart, useShuffle, !automix {
-            entries = PlaybackQueuePolicy.startingWith(entries, seed: Int.random(in: entries.indices))
-            index = 0
+        let (entries, index) = PlaybackQueuePolicy.start(canonicalEntries, at: index, hero: shuffleStart, shuffle: useShuffle) {
+            Int.random(in: canonicalEntries.indices)
         }
         let install = { [weak self, index] (ordered: [QueueEntry]) in
             self?.installQueue(ordered, canonicalEntries: canonicalEntries, index: index, context: context,
@@ -123,6 +124,10 @@ extension PlaybackController {
         playbackContext = context
         playbackContextID = contextID
         shuffleEnabled = useShuffle
+        if !useShuffle { smartShuffleEnabled = false }
+        smartShuffleTask?.cancel()
+        smartShuffleTask = nil
+        suggestedIDs.removeAll()
         queueEditRevision &+= 1
         queueUndoManager.invalidate()
         autoplayRefresh.invalidate()
@@ -132,6 +137,7 @@ extension PlaybackController {
         playingIndex = materializedIndex
         contextWindowInstalling = false
         playbackContextRevision &+= 1
+        fillSmartShuffle()
         startEngineIfNeeded()
         if engineLoadedId == selected.id, current?.source == selected.source, state == .playing {
             current = queue[materializedIndex]
@@ -204,6 +210,7 @@ extension PlaybackController {
             let end = contextWindowCursor + append
             queue.append(contentsOf: contextWindowEntries[contextWindowCursor..<end])
             contextWindowCursor = end
+            fillSmartShuffle()
             queueEditRevision &+= 1
             syncEngineQueueNext()
             persistSession()
@@ -357,6 +364,7 @@ extension PlaybackController {
             isExplicit: entry.isExplicit
         )
         version.contextOrder = entry.contextOrder
+        version.smartSuggestion = entry.smartSuggestion
         songVersions[videoId] = entry
         OriginalVersion.shared.pin(videoId: videoId)
         queue[playingIndex] = version
@@ -423,7 +431,8 @@ extension PlaybackController {
                 settings.putString(key: "last_playback_context", value: playbackContext ?? "")
             }
             LastPlayed.save(
-                tracks: queue, index: playingIndex, position: position, repeatMode: repeatMode,
+                tracks: PlaybackQueuePolicy.withoutSuggestions(queue, after: playingIndex),
+                index: playingIndex, position: position, repeatMode: repeatMode,
                 shuffleEnabled: shuffleEnabled, volume: volume,
                 contextID: playbackContextID, contextTitle: playbackContext,
                 contextEntries: playbackContextEntries, orderedContextEntries: contextWindowEntries,
@@ -462,6 +471,7 @@ extension PlaybackController {
         position = snap.position
         duration = current?.durationSeconds ?? 0
         repeatMode = snap.repeatMode
+        smartShuffleEnabled = false
         shuffleEnabled = snap.shuffleEnabled
         volume = snap.volume
         repeatAllStash = []
@@ -509,6 +519,7 @@ extension PlaybackController {
         let wasEmpty = queue.isEmpty
         let prepared = entries.map { entry -> QueueEntry in
             var entry = entry
+            entry.smartSuggestion = nil
             entry.contextOrder = nil
             entry.fromAutoplay = false
             return entry
@@ -559,7 +570,7 @@ extension PlaybackController {
         if to == from || to < lo { return }
         var copy = queue
         var item = copy.remove(at: from)
-        if !inMix { item.contextOrder = nil }
+        if !inMix { item.contextOrder = nil; item.smartSuggestion = nil }
         let insertAt = min(max(to, 0), copy.count)
         copy.insert(item, at: insertAt)
         queue = copy
@@ -611,6 +622,7 @@ extension PlaybackController {
         noteLocalIntent()
         let wasEmpty = queue.isEmpty
         var entry = entry
+        entry.smartSuggestion = nil
         entry.contextOrder = nil
         entry.fromAutoplay = false
         removeAutoplayDuplicate(of: entry)
@@ -636,7 +648,7 @@ extension PlaybackController {
 
     private func removeAutoplayDuplicate(of entry: QueueEntry) {
         let duplicateIndices = queue.indices.filter {
-            $0 > playingIndex && queue[$0].fromAutoplay && queue[$0].id == entry.id
+            $0 > playingIndex && (queue[$0].fromAutoplay || queue[$0].smartSuggestion == true) && queue[$0].id == entry.id
         }
         guard !duplicateIndices.isEmpty else { return }
         queue.remove(atOffsets: IndexSet(duplicateIndices))

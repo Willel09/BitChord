@@ -462,7 +462,20 @@ extension PlaybackController {
     func toggleShuffle() {
         guard !DJSet.ownsContext(playbackContextID) else { return }
         LoadingMonitor.shared.noteAction(#function)
-        shuffleEnabled.toggle()
+        setShuffle(enabled: !shuffleEnabled)
+    }
+
+    func setShuffle(enabled: Bool, smart: Bool = false) {
+        guard shuffleEnabled != enabled || smartShuffleEnabled != smart else { return }
+        smartShuffleTask?.cancel()
+        smartShuffleTask = nil
+        smartShuffleEnabled = enabled && smart
+        if !smartShuffleEnabled && !suggestedIDs.isEmpty {
+            queue = PlaybackQueuePolicy.withoutSuggestions(queue, after: playingIndex)
+            suggestedIDs.removeAll()
+            queueUndoManager.invalidate()
+        }
+        shuffleEnabled = enabled
         applyListOrder()
     }
 
@@ -471,7 +484,10 @@ extension PlaybackController {
     func applyListOrder() {
         guard !DJSet.ownsContext(playbackContextID) else { return }
         pendingPlayOrder?.cancel()
-        let snapshot = queue
+        // Include the unmaterialized suffix so switching off restores the whole upcoming list.
+        let visible = queue
+        let cursor = contextWindowCursor
+        let snapshot = visible + contextWindowEntries.dropFirst(cursor)
         let index = playingIndex
         let automix = automixSequencingEnabled
         let shuffle = shuffleEnabled
@@ -480,8 +496,11 @@ extension PlaybackController {
         let install = { [weak self] (ordered: [QueueEntry]) in
             guard let self, self.queueEditRevision == revision, self.playingIndex == index,
                   self.shuffleEnabled == shuffle, self.automixSequencingEnabled == automix,
-                  self.queue == snapshot else { return }
-            self.queue = ordered
+                  self.queue == visible, self.contextWindowCursor == cursor else { return }
+            self.queue = Array(ordered.prefix(visible.count))
+            let remaining = ordered.dropFirst(visible.count)
+            self.contextWindowEntries.replaceSubrange(cursor..<(cursor + remaining.count), with: remaining)
+            self.fillSmartShuffle()
             self.persistSession()
             self.syncEngineQueueNext()
             self.scheduleSequencing()

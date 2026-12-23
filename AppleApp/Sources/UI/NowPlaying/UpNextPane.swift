@@ -511,6 +511,9 @@ struct UpNextPane: View {
                         .clipShape(.rect(cornerRadius: DS.Metrics.artRadius, style: .continuous))
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 4) {
+                            if item.entry.smartSuggestion == true {
+                                SmartShuffleMark()
+                            }
                             Text(item.entry.title)
                                 .scaledFont(size: 16, weight: .regular)
                                 .foregroundStyle(DS.Palette.textPrimary)
@@ -586,6 +589,9 @@ struct UpNextPane: View {
                         .clipShape(.rect(cornerRadius: DS.Metrics.artRadius, style: .continuous))
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 4) {
+                            if item.entry.smartSuggestion == true {
+                                SmartShuffleMark()
+                            }
                             Text(item.entry.title)
                                 .scaledFont(size: 16, weight: .regular)
                                 .foregroundStyle(DS.Palette.textPrimary)
@@ -706,16 +712,16 @@ struct UpNextPane: View {
                 Haptics.play(controller.shuffleEnabled ? .toggleOff : .toggleOn)
                 controller.toggleShuffle()
             } label: {
-                Image(systemName: "shuffle")
+                Image(systemName: controller.shuffleSymbol)
                     .scaledFont(size: 16, weight: .regular)
                     .modifier(QueueModeChip(active: controller.shuffleEnabled))
                     .contentShape(Capsule())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Shuffle")
-            .accessibilityValue(controller.shuffleEnabled ? "On" : "Off")
+            .contextMenu { SmartShuffleToggle(controller: controller) }
+            .accessibilityLabel(controller.shuffleLabel)
             .accessibilityAddTraits(controller.shuffleEnabled ? [.isButton, .isSelected] : .isButton)
-            .help(controller.shuffleEnabled ? "Shuffle on" : "Shuffle off")
+            .help(controller.shuffleLabel)
 
             // Repeat — cycles off → all → one
             Button {
@@ -1033,6 +1039,9 @@ struct UpNextPane: View {
                     .clipShape(.rect(cornerRadius: DS.Metrics.artRadius, style: .continuous))
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 5) {
+                        if controller.current?.smartSuggestion == true {
+                            SmartShuffleMark()
+                        }
                         Text(controller.current?.title ?? "Nothing playing")
                             .scaledFont(size: 16, weight: .semibold)
                             // Green as text, on the dark queue surface only.
