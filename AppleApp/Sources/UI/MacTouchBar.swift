@@ -125,6 +125,11 @@ final class MacTouchBarController: NSObject, NSTouchBarDelegate {
     private static let nextID = ID("app.bitchord.tb.next")
     private static let scrubberID = ID("app.bitchord.tb.scrubber")
     private static let likeID = ID("app.bitchord.tb.like")
+    private static let modeIDs: [PlaybackModeKind: ID] = [
+        .shuffle: ID("app.bitchord.tb.shuffle"),
+        .smartShuffle: ID("app.bitchord.tb.smartShuffle"),
+        .repeatMode: ID("app.bitchord.tb.repeat"),
+    ]
     private static let volumeID = ID("app.bitchord.tb.volume")
     private static let volumeSliderID = ID("app.bitchord.tb.volumeSlider")
 
@@ -175,8 +180,10 @@ final class MacTouchBarController: NSObject, NSTouchBarDelegate {
         bar.customizationIdentifier = NSTouchBar.CustomizationIdentifier("app.bitchord.touchbar")
         let ids: [ID] = [Self.nowPlayingID, Self.previousID, Self.playPauseID, Self.nextID,
                          Self.scrubberID, Self.likeID, Self.volumeID]
+        let modes = PlaybackModeKind.allCases.compactMap { Self.modeIDs[$0] }
         bar.defaultItemIdentifiers = ids
-        bar.customizationAllowedItemIdentifiers = ids + [.flexibleSpace, .fixedSpaceSmall]
+        // Shuffle, Smart Shuffle and Repeat are offered in Customize Touch Bar.
+        bar.customizationAllowedItemIdentifiers = ids + modes + [.flexibleSpace, .fixedSpaceSmall]
         self.bar = bar
         NSApplication.shared.touchBar = bar
         watchWindows()
@@ -294,8 +301,28 @@ final class MacTouchBarController: NSObject, NSTouchBarDelegate {
             volumePopover = item
             return item
         default:
+            if let kind = Self.modeIDs.first(where: { $0.value == identifier })?.key, let c = controller {
+                let item = button(identifier, symbol: c.modeSymbol(kind), label: Self.modeTitle(kind), action: #selector(toggleMode(_:)))
+                item.visibilityPriority = .low
+                return item
+            }
             return nil
         }
+    }
+
+    private static func modeTitle(_ kind: PlaybackModeKind) -> String {
+        switch kind {
+        case .shuffle: String(localized: "Shuffle")
+        case .smartShuffle: String(localized: "Smart Shuffle")
+        case .repeatMode: String(localized: "Repeat")
+        }
+    }
+
+    @objc private func toggleMode(_ sender: Any?) {
+        guard let c = controller,
+              let item = (sender as? NSButtonTouchBarItem) ?? buttons.values.first(where: { ($0.view as? NSButton) === (sender as? NSButton) }),
+              let kind = Self.modeIDs.first(where: { $0.value == item.identifier })?.key else { return }
+        c.toggleMode(kind)
     }
 
     private func button(_ id: ID, symbol: String, label: String, action: Selector) -> NSButtonTouchBarItem {
@@ -410,6 +437,9 @@ final class MacTouchBarController: NSObject, NSTouchBarDelegate {
             _ = controller?.canPlayNext
             _ = controller?.canPlayPrevious
             _ = controller?.isLiked
+            _ = controller?.shuffleEnabled
+            _ = controller?.smartShuffleEnabled
+            _ = controller?.repeatMode
             _ = controller?.volume
             _ = controller?.engineLoadedId
             _ = controller?.displayedLyrics
@@ -452,6 +482,9 @@ final class MacTouchBarController: NSObject, NSTouchBarDelegate {
         tint(Self.nextID, symbol: "forward.fill", color: .white, enabled: c.canPlayNext)
         tint(Self.playPauseID, symbol: (c.isPlaying || c.isBuffering) ? "pause.fill" : "play.fill",
              color: .white, enabled: hasTrack)
+        for (kind, id) in Self.modeIDs {
+            tint(id, symbol: c.modeSymbol(kind), color: c.isModeActive(kind) ? Self.green : .white, enabled: true)
+        }
         let liked = c.isLiked
         tint(Self.likeID, symbol: liked ? "heart.fill" : "heart",
              color: liked ? Self.green : .white, enabled: c.current?.videoId != nil)

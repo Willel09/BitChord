@@ -263,21 +263,9 @@ struct DownloadsView: View {
     private var heroActionBar: some View {
         let empty = filteredAndSortedTracks.isEmpty
         let row = HStack(spacing: 8) {
-            Button {
-                controller.toggleShuffle()
-            } label: {
-                Image(systemName: controller.shuffleSymbol)
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(controller.shuffleEnabled ? DS.Palette.accent : Color.primary)
-                    .frame(width: 44, height: 44)
-                    .background(Color.primary.opacity(0.08), in: Circle())
-                    .contentShape(Circle())
-            }
-            .contextMenu { SmartShuffleToggle(controller: controller) }
-            .buttonStyle(.plain)
-            .disabled(empty)
-            .opacity(empty ? 0.4 : 1)
-            .accessibilityLabel(controller.shuffleLabel)
+            PlaybackModeCircles()
+                .disabled(empty)
+                .opacity(empty ? 0.4 : 1)
 
             Button {
                 controller.togglePlaybackContext(filteredAndSortedTracks.map(QueueEntry.from), title: "Downloads", contextID: "downloads:songs")

@@ -83,12 +83,15 @@ struct MiniPlayerView: View {
                 }
             }
             progress
-            HStack(spacing: 24) {
+            HStack(spacing: compact ? 6 : 12) {
+                miniMode(.shuffle)
                 transportButton("backward.fill", help: "Previous", enabled: controller.canPlayPrevious) { controller.previous() }
                 playPauseButton
                 transportButton("forward.fill", help: "Next", enabled: controller.canPlayNext) { controller.next() }
+                miniMode(.repeatMode)
             }
             .frame(maxWidth: .infinity)
+            .overlay(alignment: .trailing) { miniMode(.smartShuffle) }
             if compact {
                 Rectangle()
                     .fill(DS.Palette.divider)
@@ -229,6 +232,18 @@ struct MiniPlayerView: View {
         .disabled(!enabled || (controller.current == nil && controller.queue.isEmpty))
         .help(help)
         .accessibilityLabel(help)
+    }
+
+    /// Shuffle, Smart Shuffle or Repeat in the mini player's glyph style.
+    private func miniMode(_ kind: PlaybackModeKind) -> some View {
+        PlaybackModeButton(kind: kind) { active, symbol in
+            Image(systemName: symbol)
+                .scaledFont(size: 13, weight: .semibold)
+                .foregroundStyle(active ? DS.Palette.accent : DS.Palette.textSubdued)
+                .frame(width: 28, height: 32)
+                .contentShape(.rect)
+        }
+        .buttonStyle(DSPressScale())
     }
 
     private static func clock(_ seconds: Double) -> String {

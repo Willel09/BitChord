@@ -168,21 +168,9 @@ struct OnDeviceView: View {
     private var heroActionBar: some View {
         let empty = local.visibleTracks.isEmpty
         let row = HStack(spacing: 8) {
-            Button {
-                controller.toggleShuffle()
-            } label: {
-                Image(systemName: controller.shuffleSymbol)
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(controller.shuffleEnabled ? DS.Palette.accent : Color.primary)
-                    .frame(width: 44, height: 44)
-                    .background(Color.primary.opacity(0.08), in: Circle())
-                    .contentShape(Circle())
-            }
-            .contextMenu { SmartShuffleToggle(controller: controller) }
-            .buttonStyle(.plain)
-            .disabled(empty)
-            .opacity(empty ? 0.4 : 1)
-            .accessibilityLabel(controller.shuffleLabel)
+            PlaybackModeCircles()
+                .disabled(empty)
+                .opacity(empty ? 0.4 : 1)
 
             Button {
                 controller.togglePlaybackContext(
@@ -466,15 +454,22 @@ struct OnDeviceView: View {
             .buttonStyle(LibraryPillButtonStyle())
             .clipShape(Capsule())
 
-            Button {
-                controller.toggleShuffle()
-            } label: {
-                Label(controller.shuffleLabel, systemImage: controller.shuffleSymbol)
+            PlaybackModeButton(kind: .shuffle) { _, symbol in
+                Label(controller.shuffleLabel, systemImage: symbol)
                     .font(.subheadline.weight(.semibold))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 8)
             }
-            .contextMenu { SmartShuffleToggle(controller: controller) }
+            .buttonStyle(.bordered)
+            .clipShape(Capsule())
+
+            PlaybackModeButton(kind: .smartShuffle) { active, symbol in
+                Image(systemName: symbol)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(active ? DS.Palette.accent : Color.primary)
+                    .padding(.vertical, 8)
+                    .padding(.horizontal, 4)
+            }
             .buttonStyle(.bordered)
             .clipShape(Capsule())
         }
@@ -626,13 +621,21 @@ struct LocalArtistDetailView: View {
                     .buttonStyle(LibraryPillButtonStyle())
                     .clipShape(Capsule())
 
-                    Button {
-                        controller.toggleShuffle()
-                    } label: {
-                        Label(controller.shuffleLabel, systemImage: controller.shuffleSymbol)
+                    PlaybackModeButton(kind: .shuffle) { _, symbol in
+                        Label(controller.shuffleLabel, systemImage: symbol)
                             .font(.subheadline.weight(.semibold))
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 8)
+                    }
+                    .buttonStyle(.bordered)
+                    .clipShape(Capsule())
+
+                    PlaybackModeButton(kind: .smartShuffle) { active, symbol in
+                        Image(systemName: symbol)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(active ? DS.Palette.accent : Color.primary)
+                            .padding(.vertical, 8)
+                            .padding(.horizontal, 4)
                     }
                     .buttonStyle(.bordered)
                     .clipShape(Capsule())

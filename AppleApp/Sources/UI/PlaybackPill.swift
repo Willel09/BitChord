@@ -363,12 +363,8 @@ struct PlaybackPill: View {
     private var macTransport: some View {
         let locked = PartyStore.shared.state.controlsLocked
         return HStack(spacing: 8) {
-            barButton(controller.shuffleLabel, system: controller.shuffleSymbol, active: controller.shuffleEnabled) {
-                controller.toggleShuffle()
-            }
-            barButton(controller.smartShuffleLabel, system: "sparkles", active: controller.smartShuffleEnabled) {
-                controller.toggleSmartShuffle()
-            }
+            barMode(.shuffle)
+            barMode(.smartShuffle)
 
             barButton("Previous", system: "backward.end.fill") {
                 controller.previous()
@@ -382,23 +378,19 @@ struct PlaybackPill: View {
             }
             .disabled(!controller.canPlayNext || locked)
 
-            Button {
-                withAnimation(.spring(response: 0.28, dampingFraction: 0.8)) {
-                    controller.cycleRepeat()
-                }
-            } label: {
-                Image(systemName: controller.repeatMode == .one ? "repeat.1" : "repeat")
-                    .font(.system(size: 15, weight: .semibold))
-                    .frame(width: 32, height: 32)
-                    .contentShape(.rect)
-                    .contentTransition(.symbolEffect(.replace))
-            }
-            .buttonStyle(BarIconStyle(active: controller.repeatMode != .off, showsDot: true))
-            .help(controller.repeatMode == .one ? "Repeat one" : controller.repeatMode == .all ? "Repeat all" : "Repeat off")
-            .accessibilityLabel("Repeat")
-            .accessibilityValue(controller.repeatMode == .one ? "One" : controller.repeatMode == .all ? "All" : "Off")
-            .accessibilityAddTraits(controller.repeatMode != .off ? .isSelected : [])
+            barMode(.repeatMode)
         }
+    }
+
+    /// A playback mode in the bar's icon style (see `PlaybackModeButton`).
+    private func barMode(_ kind: PlaybackModeKind) -> some View {
+        PlaybackModeButton(kind: kind) { _, symbol in
+            Image(systemName: symbol)
+                .font(.system(size: 15, weight: .semibold))
+                .frame(width: 32, height: 32)
+                .contentShape(.rect)
+        }
+        .buttonStyle(BarIconStyle(active: controller.isModeActive(kind), showsDot: true))
     }
 
     /// White circle, black glyph; a spinner inside while loading, which

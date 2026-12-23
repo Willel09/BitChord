@@ -242,15 +242,22 @@ struct LocalSongsBrowser: View {
             .buttonStyle(LibraryPillButtonStyle())
             .clipShape(Capsule())
 
-            Button {
-                controller.toggleShuffle()
-            } label: {
-                Label(controller.shuffleLabel, systemImage: controller.shuffleSymbol)
+            PlaybackModeButton(kind: .shuffle) { _, symbol in
+                Label(controller.shuffleLabel, systemImage: symbol)
                     .font(.subheadline.weight(.semibold))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 8)
             }
-            .contextMenu { SmartShuffleToggle(controller: controller) }
+            .buttonStyle(.bordered)
+            .clipShape(Capsule())
+
+            PlaybackModeButton(kind: .smartShuffle) { active, symbol in
+                Image(systemName: symbol)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(active ? DS.Palette.accent : Color.primary)
+                    .padding(.vertical, 8)
+                    .padding(.horizontal, 4)
+            }
             .buttonStyle(.bordered)
             .clipShape(Capsule())
         }
