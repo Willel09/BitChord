@@ -87,12 +87,9 @@ struct UnifiedSongsView: View {
                                 .buttonStyle(LibraryPillButtonStyle())
 
                                 Button {
-                                    controller.play(
-                                        allEntries, context: title, contextID: "library:all-songs",
-                                        shuffleRequested: true, shuffleStart: true
-                                    )
+                                    controller.toggleShuffle()
                                 } label: {
-                                    Label("Shuffle", systemImage: "shuffle")
+                                    Label(controller.shuffleLabel, systemImage: controller.shuffleSymbol)
                                         .scaledFont(size: 14, weight: .semibold)
                                         .foregroundStyle(DS.Palette.textPrimary)
                                         .padding(.horizontal, 20)
@@ -100,6 +97,7 @@ struct UnifiedSongsView: View {
                                         .background(Capsule().fill(DS.Palette.highlight))
                                         .contentShape(Capsule())
                                 }
+                                .contextMenu { SmartShuffleToggle(controller: controller) }
                                 .buttonStyle(DSPressScale())
                             }
                             .padding(.horizontal, inset)

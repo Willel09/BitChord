@@ -169,23 +169,20 @@ struct OnDeviceView: View {
         let empty = local.visibleTracks.isEmpty
         let row = HStack(spacing: 8) {
             Button {
-                controller.play(
-                    local.visibleTracks.map(QueueEntry.from),
-                    context: "On Device", contextID: "local:songs",
-                    shuffleRequested: true, shuffleStart: true
-                )
+                controller.toggleShuffle()
             } label: {
-                Image(systemName: "shuffle")
+                Image(systemName: controller.shuffleSymbol)
                     .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(Color.primary)
+                    .foregroundStyle(controller.shuffleEnabled ? DS.Palette.accent : Color.primary)
                     .frame(width: 44, height: 44)
                     .background(Color.primary.opacity(0.08), in: Circle())
                     .contentShape(Circle())
             }
+            .contextMenu { SmartShuffleToggle(controller: controller) }
             .buttonStyle(.plain)
             .disabled(empty)
             .opacity(empty ? 0.4 : 1)
-            .accessibilityLabel("Shuffle local music")
+            .accessibilityLabel(controller.shuffleLabel)
 
             Button {
                 controller.togglePlaybackContext(
@@ -470,17 +467,14 @@ struct OnDeviceView: View {
             .clipShape(Capsule())
 
             Button {
-                controller.play(
-                    local.visibleTracks.map(QueueEntry.from),
-                    context: "On Device", contextID: "local:songs",
-                    shuffleRequested: true, shuffleStart: true
-                )
+                controller.toggleShuffle()
             } label: {
-                Label("Shuffle", systemImage: "shuffle")
+                Label(controller.shuffleLabel, systemImage: controller.shuffleSymbol)
                     .font(.subheadline.weight(.semibold))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 8)
             }
+            .contextMenu { SmartShuffleToggle(controller: controller) }
             .buttonStyle(.bordered)
             .clipShape(Capsule())
         }

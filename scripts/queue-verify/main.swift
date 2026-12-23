@@ -92,6 +92,23 @@ check(sawShuffle, "Shuffle reorders eligible tracks when Automix is off")
 let duplicateManual = [track("seed", order: 0), track("same"), track("same", order: 1), track("best", order: 2)]
 let duplicateOrdered = PlaybackQueuePolicy.orderList(duplicateManual, after: 0, automix: true, shuffle: false, scores: [0, 0, 0, 1])
 check(duplicateOrdered[1].contextOrder == nil && duplicateOrdered[2].id == "best", "A manual copy of a list song stays protected")
+let list = (0..<7).map { (index: Int) in track("original-\(index)", order: index) }
+let (hero, heroIndex) = PlaybackQueuePolicy.start(list, at: 0, hero: true, shuffle: true) { 5 }
+check(heroIndex == 0 && hero.first == list[5] && Set(hero) == Set(list), "Shuffled Play uses the rolled seed and retains earlier rows")
+let (tapped, tappedIndex) = PlaybackQueuePolicy.start(list, at: 3, hero: false, shuffle: true) { fatalError() }
+check(tapped == list && tappedIndex == 3, "A song tap never rolls a new seed")
+let (plain, _) = PlaybackQueuePolicy.start(list, at: 0, hero: true, shuffle: false) { fatalError() }
+check(plain == list, "Ordinary Play starts in source order")
+var originalQueue = list + [track("tail", autoplay: true)]
+originalQueue.insert(track("manual"), at: 1)
+let smart = PlaybackQueuePolicy.interleaved(originalQueue, from: 0,
+    candidates: [list[1], track("manual"), track("unloaded"), track("a"), track("a"), track("b")],
+    excluding: [track("unloaded")])
+check(smart.map(\.id) == ["original-0", "manual", "original-1", "original-2", "a", "original-3", "original-4", "original-5", "b", "original-6", "tail"], "Related songs skip duplicates, preserve manual priority and follow every third original")
+check(PlaybackQueuePolicy.tier(of: smart[4]) == .context && !PlaybackQueuePolicy.listIndices(smart, after: 0).contains(4), "Recommendations appear in the playlist and stay fixed during sequencing")
+check(PlaybackQueuePolicy.withoutSuggestions(smart, after: 0) == originalQueue, "Turning off restores every original and manual row")
+check(PlaybackQueuePolicy.withoutSuggestions(smart, after: 4)[4] == smart[4], "Turning off leaves a playing recommendation alone")
+check(PlaybackQueuePolicy.interleaved(smart, from: 1, candidates: [track("c")], excluding: []) == smart, "Refill waits for three more originals")
 let shuffledSeed = PlaybackQueuePolicy.startingWith(queue, seed: 4)
 check(shuffledSeed.first?.id == "high" && Set(shuffledSeed.map(\.id)) == Set(queue.map(\.id)), "A random Shuffle seed keeps all earlier candidates")
 let mixed = [track("played-auto", autoplay: true), track("seed"), track("manual"), track("old-auto", autoplay: true)]

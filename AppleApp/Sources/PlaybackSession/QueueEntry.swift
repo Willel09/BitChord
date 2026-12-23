@@ -28,6 +28,7 @@ struct QueueEntry: Identifiable, Hashable, Sendable, Codable {
     var removedVideoId: String? = nil
     /// Original position in the list that started this queue. Manual additions have none.
     var contextOrder: Int? = nil
+    var smartSuggestion: Bool? = nil
 
     /// Clean or uncensored edition, or nil when the originating catalogue did not
     /// say.

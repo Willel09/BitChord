@@ -1009,11 +1009,12 @@ struct BrowseActionButtons: View {
             appModel.pendingDetail = .detail(browseId: browseId, title: card.title)
         }
         Button("Play", systemImage: "play.fill") {
-            Task { await playCollection(browseId, shuffle: false) }
+            Task { await playCollection(browseId) }
         }
-        Button("Shuffle", systemImage: "shuffle") {
-            Task { await playCollection(browseId, shuffle: true) }
-        }
+        Toggle("Shuffle", systemImage: "shuffle", isOn: Binding(
+            get: { controller.shuffleEnabled }, set: { controller.setShuffle(enabled: $0) }
+        ))
+        SmartShuffleToggle(controller: controller)
         // Pinning is a local list of ids, not an account write — upstream
         // offers it signed out too, and only for playlists
         // (MainActivity.kt:4672).
@@ -1075,11 +1076,15 @@ struct BrowseActionButtons: View {
         CollectionDownloadActions(browseId: browseId, title: card.title)
     }
 
-    private func playCollection(_ browseId: String, shuffle: Bool) async {
+    private func playCollection(_ browseId: String) async {
+        if controller.isPlaybackContextActive(browseId) {
+            if !controller.isPlaybackContextPlaying(browseId) { controller.togglePlayPause() }
+            return
+        }
         guard let page = try? await InnertubeDetail.shared.browse(browseId: browseId) else { return }
         let entries = page.songs.map { $0.asEntry(fallbackArt: page.thumbnailUrl) }
         if !entries.isEmpty {
-            controller.play(entries, context: page.title, contextID: browseId, shuffleRequested: shuffle || controller.shuffleEnabled, shuffleStart: true)
+            controller.togglePlaybackContext(entries, title: page.title, contextID: browseId, continuationToken: page.continuation)
         }
     }
 }

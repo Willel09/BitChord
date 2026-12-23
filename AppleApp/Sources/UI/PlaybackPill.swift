@@ -375,9 +375,10 @@ struct PlaybackPill: View {
     private var macTransport: some View {
         let locked = PartyStore.shared.state.controlsLocked
         return HStack(spacing: 8) {
-            barButton("Shuffle", system: "shuffle", active: controller.shuffleEnabled) {
+            barButton(controller.shuffleLabel, system: controller.shuffleSymbol, active: controller.shuffleEnabled) {
                 controller.toggleShuffle()
             }
+            .contextMenu { SmartShuffleToggle(controller: controller) }
 
             barButton("Previous", system: "backward.end.fill") {
                 controller.previous()

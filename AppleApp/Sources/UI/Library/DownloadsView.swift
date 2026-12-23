@@ -264,19 +264,20 @@ struct DownloadsView: View {
         let empty = filteredAndSortedTracks.isEmpty
         let row = HStack(spacing: 8) {
             Button {
-                controller.play(filteredAndSortedTracks.map(QueueEntry.from), context: "Downloads", contextID: "downloads:songs", shuffleRequested: true, shuffleStart: true)
+                controller.toggleShuffle()
             } label: {
-                Image(systemName: "shuffle")
+                Image(systemName: controller.shuffleSymbol)
                     .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(Color.primary)
+                    .foregroundStyle(controller.shuffleEnabled ? DS.Palette.accent : Color.primary)
                     .frame(width: 44, height: 44)
                     .background(Color.primary.opacity(0.08), in: Circle())
                     .contentShape(Circle())
             }
+            .contextMenu { SmartShuffleToggle(controller: controller) }
             .buttonStyle(.plain)
             .disabled(empty)
             .opacity(empty ? 0.4 : 1)
-            .accessibilityLabel("Shuffle downloads")
+            .accessibilityLabel(controller.shuffleLabel)
 
             Button {
                 controller.togglePlaybackContext(filteredAndSortedTracks.map(QueueEntry.from), title: "Downloads", contextID: "downloads:songs")

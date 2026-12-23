@@ -123,6 +123,7 @@ struct PlaybackCommands: Commands {
                 set: { _ in controller.toggleShuffle() }
             ))
             .keyboardShortcut("s", modifiers: [.command, .shift])
+            SmartShuffleToggle(controller: controller)
 
             Button(repeatTitle) { controller.cycleRepeat() }
                 .keyboardShortcut("r", modifiers: [.command, .shift])

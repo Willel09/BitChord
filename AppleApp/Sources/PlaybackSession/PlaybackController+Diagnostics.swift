@@ -464,9 +464,16 @@ extension PlaybackController {
         checks["local_audio_loaded"] = isPlaying && lastError == nil
         togglePlaybackContext([entry], title: "First list", contextID: "first")
         checks["same_list_pauses"] = state == .paused && !isPlaybackContextPlaying("first")
+        let pausedPosition = position
+        setShuffle(enabled: true, smart: true)
+        checks["smart_shuffle_keeps_pause"] = smartShuffleEnabled && shuffleEnabled
+            && state == .paused && current?.id == entry.id && position == pausedPosition
         togglePlaybackContext([entry], title: "First list", contextID: "first")
         for _ in 0..<30 { if isPlaying { break }; try? await Task.sleep(for: .milliseconds(100)) }
         checks["same_list_resumes"] = isPlaying && isPlaybackContextPlaying("first")
+        toggleShuffle()
+        checks["shuffle_off_keeps_playing"] = !smartShuffleEnabled && !shuffleEnabled
+            && isPlaying && current?.id == entry.id
         let beforeInvalidSeek = position
         seek(to: .nan)
         seek(to: .infinity)
@@ -494,10 +501,10 @@ extension PlaybackController {
         setAutomixEnabled(true)
         play(list, at: 1, context: "Automix list", contextID: "automix-list", shuffleRequested: true)
         checks["automix_row_keeps_selected_and_prefix"] = current?.id == second.id && playingIndex == 1 && queue[0].id == entry.id
-        play(list, context: "Automix hero", contextID: "automix-hero", shuffleRequested: true, shuffleStart: true)
-        checks["automix_overrides_shuffle_seed"] = current?.id == entry.id && playingIndex == 0
+        play(list, context: "Automix hero", contextID: "automix-hero", shuffleRequested: true, shuffleStart: true, installSynchronously: true)
+        checks["automix_preserves_shuffle_seed"] = current?.id == queue.first?.id && playingIndex == 0 && Set(queue.map(\.id)) == Set(list.map(\.id))
         setAutomixEnabled(false)
-        play(list, context: "Shuffle list", contextID: "shuffle-list", shuffleRequested: true, shuffleStart: true)
+        play(list, context: "Shuffle list", contextID: "shuffle-list", shuffleRequested: true, shuffleStart: true, installSynchronously: true)
         checks["shuffle_hero_keeps_all_tracks"] = Set(queue.map(\.id)) == Set(list.map(\.id)) && playingIndex == 0
         for _ in 0..<100 { if isPlaying || lastError != nil { break }; try? await Task.sleep(for: .milliseconds(100)) }
         pausePlayback()
