@@ -7,18 +7,215 @@ import kotlin.random.Random
  * Port of upstream `playback/QueueShuffle.kt`, reshaped for an Apple-side
  * queue owner: upstream drives ExoPlayer's live queue with move operations;
  * here the queue is an immutable list the Swift controller applies. The
- * decision logic — picked track leads, rest at random, AutoPlay below the
- * user's own, pre-shuffle order remembered for restore — is upstream's.
+ * decision logic — picked track leads, AutoPlay below the user's own,
+ * pre-shuffle order remembered for restore — is upstream's; the ordering
+ * itself is a spread-constrained "smart shuffle" (see [smartOrder]).
  */
 object QueueShuffle {
 
     /** Media ids in their pre-shuffle order. Empty while shuffle is off. */
     private var original: List<String> = emptyList()
 
-    fun isShuffledStart(songs: List<Song>, startIndex: Int): List<Song> {
-        original = songs.map { it.videoId }
-        val rest = songs.filterIndexed { i, _ -> i != startIndex }.shuffled(Random.Default)
-        return listOf(songs[startIndex]) + rest
+    /** How many upcoming slots must not replay a recently heard track when avoidable. */
+    private const val MAX_RECENT_WINDOW = 10
+
+    /** How many tracks of the previous repeat-all cycle stay out of the next cycle's opening. */
+    const val CYCLE_AVOID = 5
+
+    /** Candidates examined per slot; bounds the cost on very long queues. */
+    private const val SCAN_CAP = 48
+
+    private fun remember(ids: List<String>) {
+        // Re-shuffling an already shuffled queue must not lose the real order.
+        if (original.isNotEmpty() && original.sorted() == ids.sorted()) return
+        original = ids
+    }
+
+    fun isShuffledStart(
+        songs: List<Song>,
+        startIndex: Int,
+        random: Random = Random.Default,
+    ): List<Song> {
+        remember(songs.map { it.videoId })
+        val head = songs[startIndex]
+        val rest = songs.filterIndexed { i, _ -> i != startIndex }
+        return listOf(head) + smartOrder(rest, listOf(head), emptySet(), random)
+    }
+
+    /**
+     * Smart shuffle of [songs]: a Fisher-Yates permutation repaired slot by slot so
+     * the same artist is not played back-to-back (or within a few tracks when the
+     * pool allows it), tracks of one album are spread apart, and anything in
+     * [recentIds] is kept out of the opening slots. [before] is what plays
+     * immediately ahead (last element = directly preceding track), so the
+     * boundary is respected too. Deterministic for a given [random].
+     *
+     * Works on interned int keys; each slot looks at a bounded window of
+     * candidates, so 5k tracks cost a few million cheap operations.
+     */
+    fun smartOrder(
+        songs: List<Song>,
+        before: List<Song> = emptyList(),
+        recentIds: Set<String> = emptySet(),
+        random: Random = Random.Default,
+    ): List<Song> {
+        if (songs.size < 2) return songs
+        val n = songs.size
+        // Items 0 until n are the pool, n until n + m the preceding tracks.
+        val tail = before.takeLast(4)
+        val m = tail.size
+        val all = songs + tail
+        val artistIntern = HashMap<String, Int>()
+        val albumIntern = HashMap<String, Int>()
+        val primary = IntArray(n + m)
+        val album = IntArray(n + m)
+        val artistSets = arrayOfNulls<IntArray>(n + m)
+        for (i in all.indices) {
+            val k = Keys.of(all[i])
+            primary[i] = if (k.primary.isEmpty()) -1 else artistIntern.getOrPut(k.primary) { artistIntern.size }
+            album[i] = if (k.album.isEmpty()) -1 else albumIntern.getOrPut(k.album) { albumIntern.size }
+            artistSets[i] = k.artists.map { artistIntern.getOrPut(it) { artistIntern.size } }.toIntArray()
+        }
+        fun shares(x: Int, y: Int): Boolean {
+            if (primary[x] < 0 || primary[y] < 0) return false
+            val sx = artistSets[x]!!
+            val sy = artistSets[y]!!
+            for (u in sx) for (v in sy) if (u == v) return true
+            return false
+        }
+
+        // Fisher-Yates (unbiased) base permutation.
+        val pool = IntArray(n) { it }
+        for (i in n - 1 downTo 1) {
+            val j = random.nextInt(i + 1)
+            val t = pool[i]; pool[i] = pool[j]; pool[j] = t
+        }
+        var size = n
+        val isRecent = BooleanArray(n) { songs[it].videoId in recentIds }
+        val distinctArtists = (0 until n + m).map { primary[it] }.toSet().size
+        val artistWindow = minOf(3, distinctArtists - 1)
+        val recentWindow = minOf(MAX_RECENT_WINDOW, maxOf(1, n / 2))
+
+        val artistGroups = Groups(artistIntern.size, (0 until n).map { primary[it] })
+        val albumGroups = Groups(albumIntern.size, (0 until n).map { album[it] })
+        // Tight groups (that could no longer be spread if not placed now) are
+        // forced, but only when a clean spread exists at all.
+        val feasibleArtists = artistWindow >= 1 && artistGroups.max * (artistWindow + 1) - artistWindow <= n
+        val feasibleAlbums = albumGroups.max * 2 - 1 <= n
+
+        val seq = ArrayList<Int>(n + m)
+        for (i in n until n + m) seq += i
+        val out = ArrayList<Song>(n)
+        while (size > 0) {
+            val slot = out.size
+            var forcedArtist = -1
+            var forcedAlbum = -1
+            if (feasibleArtists && artistGroups.max * (artistWindow + 1) - artistWindow >= size) {
+                val top = artistGroups.topKey()
+                var recentlyUsed = false
+                for (b in 1..artistWindow) if (seq.size >= b && primary[seq[seq.size - b]] == top) recentlyUsed = true
+                if (!recentlyUsed) forcedArtist = top
+            }
+            if (forcedArtist < 0 && feasibleAlbums && albumGroups.max * 2 - 1 >= size) {
+                val top = albumGroups.topKey()
+                if (seq.isEmpty() || album[seq[seq.size - 1]] != top) forcedAlbum = top
+            }
+            var bestIdx = -1
+            var bestCost = Int.MAX_VALUE
+            val limit = minOf(size, SCAN_CAP)
+            var i = 0
+            while (i < size && (i < limit || bestIdx < 0)) {
+                val c = pool[i]
+                if ((forcedArtist < 0 || primary[c] == forcedArtist) && (forcedAlbum < 0 || album[c] == forcedAlbum)) {
+                    var cost = 0
+                    if (slot < recentWindow && isRecent[c]) cost += 5000
+                    for (back in 1..artistWindow) {
+                        if (seq.size < back) break
+                        if (shares(c, seq[seq.size - back])) cost += when (back) { 1 -> 1000; 2 -> 200; else -> 100 }
+                    }
+                    if (album[c] >= 0) {
+                        for (back in 1..2) {
+                            if (seq.size < back) break
+                            if (album[c] == album[seq[seq.size - back]]) cost += if (back == 1) 30 else 10
+                        }
+                    }
+                    if (cost < bestCost) { bestCost = cost; bestIdx = i }
+                    if (cost == 0) break
+                }
+                i++
+            }
+            if (bestIdx < 0) bestIdx = 0
+            val pick = pool[bestIdx]
+            pool.copyInto(pool, bestIdx, bestIdx + 1, size)
+            size--
+            artistGroups.remove(primary[pick])
+            albumGroups.remove(album[pick])
+            out += songs[pick]
+            seq += pick
+        }
+        return out
+    }
+
+    /** Remaining tracks per group key, with the largest count kept current. */
+    private class Groups(keys: Int, members: List<Int>) {
+        private val count = IntArray(maxOf(keys, 1))
+        private val histogram = IntArray(members.size + 2)
+        var max = 0
+            private set
+
+        init {
+            for (k in members) if (k >= 0) count[k]++
+            for (c in count) if (c > 0) histogram[c]++
+            max = count.max()
+        }
+
+        /** A key holding the current maximum count. */
+        fun topKey(): Int = count.indices.first { count[it] == max }
+
+        fun remove(key: Int) {
+            if (key < 0) return
+            val c = count[key]
+            histogram[c]--
+            count[key] = c - 1
+            if (c > 1) histogram[c - 1]++
+            while (max > 0 && histogram[max] == 0) max--
+        }
+    }
+
+    /**
+     * Next repeat-all cycle: reshuffles [songs] so the last [CYCLE_AVOID] tracks of
+     * [lastCycle] do not open it (when the list is longer than that) and the seam
+     * respects the artist/album spread.
+     */
+    fun nextCycle(
+        songs: List<Song>,
+        lastCycle: List<Song>,
+        random: Random = Random.Default,
+    ): List<Song> {
+        val avoid = lastCycle.takeLast(minOf(CYCLE_AVOID, maxOf(0, songs.size - 1)))
+        return smartOrder(songs, before = lastCycle.takeLast(4), recentIds = avoid.map { it.videoId }.toSet(), random = random)
+    }
+
+    private class Keys(val primary: String, val artists: Set<String>, val album: String) {
+        fun sharesArtist(o: Keys): Boolean =
+            primary.isNotEmpty() && o.primary.isNotEmpty() && artists.any { it in o.artists }
+
+        companion object {
+            private val splitter = Regex("\\s*(?:,|&|;|/|\\bfeat\\.?|\\bft\\.?)\\s*", RegexOption.IGNORE_CASE)
+            fun of(s: Song): Keys {
+                val lower = s.artist.lowercase()
+                val simple = lower.none { it == ',' || it == '&' || it == ';' || it == '/' } &&
+                    !lower.contains("feat") && !lower.contains("ft")
+                val names = if (simple) listOf(lower.trim()).filter { it.isNotEmpty() } else s.artist.split(splitter).map { it.trim().lowercase() }.filter { it.isNotEmpty() }
+                    .ifEmpty { listOfNotNull(s.artist.trim().lowercase().takeIf { it.isNotEmpty() }) }
+                val id = s.artistId?.takeIf { it.isNotBlank() }
+                val all = (names + listOfNotNull(id)).toSet()
+                val primary = id ?: names.firstOrNull() ?: ""
+                val album = s.albumId?.takeIf { it.isNotBlank() }
+                    ?: s.albumName?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: ""
+                return Keys(primary, all, album)
+            }
+        }
     }
 
     /** The moves that take [current] into [target] from [from] onwards. */
@@ -41,20 +238,21 @@ object QueueShuffle {
     }
 
     /** Applies the shuffle to the queue tail after the playing index. */
-    fun shuffleQueue(queue: List<Song>, playingIndex: Int): List<Song> {
+    fun shuffleQueue(
+        queue: List<Song>,
+        playingIndex: Int,
+        random: Random = Random.Default,
+        recentIds: Set<String> = emptySet(),
+    ): List<Song> {
         if (queue.isEmpty() || playingIndex >= queue.size) return queue
-        original = queue.map { it.videoId }
+        remember(queue.map { it.videoId })
         val from = playingIndex + 1
-        val autoplay = queue.drop(from)
-            .mapIndexedNotNull { i, s -> if (s.fromAutoplay) i else null }
-            .toSet()
-        val ownShuffled = queue.drop(from)
-            .filterIndexed { i, _ -> i !in autoplay }
-            .shuffled(Random.Default)
-        val mixShuffled = queue.drop(from)
-            .filterIndexed { i, _ -> i in autoplay }
-            .shuffled(Random.Default)
-        return queue.take(from) + ownShuffled + mixShuffled
+        val head = queue.take(from)
+        val tail = queue.drop(from)
+        val recent = recentIds + head.map { it.videoId }
+        val own = smartOrder(tail.filterNot { it.fromAutoplay }, head, recent, random)
+        val mix = smartOrder(tail.filter { it.fromAutoplay }, (head + own).takeLast(4), recent, random)
+        return head + own + mix
     }
 
     /** Puts the tracks still to come back into the order they were queued in. */

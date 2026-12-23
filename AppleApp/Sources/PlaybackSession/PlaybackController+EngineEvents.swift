@@ -98,6 +98,7 @@ extension PlaybackController {
             playingIndex = next
         } else if repeatMode == .all, !queue.isEmpty {
             playingIndex = 0
+            cycleShuffleMark = nil
         } else {
             return
         }

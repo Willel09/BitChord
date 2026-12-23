@@ -86,11 +86,59 @@ enum PlaybackQueuePolicy {
         if automix {
             ordered = ranked(positions, scores: scores)
         } else if shuffle {
-            ordered = positions.shuffled()
+            ordered = smartShuffled(positions, in: queue, after: index)
         } else {
             ordered = positions.sorted { (queue[$0].contextOrder ?? 0) < (queue[$1].contextOrder ?? 0) }
         }
         return replacing(queue, at: positions, with: ordered.map { queue[$0] })
+    }
+
+    /// What the spread-aware shuffle reads from one row (artist/album, and whether
+    /// it was heard recently). Short keys match the shared module's JSON bridge.
+    struct ShuffleRow: Encodable, Equatable, Sendable {
+        var a: String
+        var ai: String?
+        var al: String?
+        var ali: String?
+        var r: Bool = false
+
+        init(_ entry: QueueEntry, recent: Bool = false) {
+            a = entry.artist
+            ai = entry.artistId
+            al = entry.albumName
+            ali = entry.albumId
+            r = recent
+        }
+    }
+
+    /// Set by the app to the shared module's smart shuffle. Returns the new
+    /// order as indices into its first argument, or nil when it cannot answer;
+    /// nil (and an unset provider) fall back to a plain shuffle.
+    nonisolated(unsafe) static var smartOrderProvider: (@Sendable (_ rows: [ShuffleRow], _ before: [ShuffleRow]) -> [Int]?)?
+
+    /// Spread-aware shuffle of the given queue slots: no same artist back to
+    /// back, albums spread, tracks already played this session kept out of the
+    /// opening. The played prefix (up to [index]) supplies the recent ids and
+    /// the tracks directly ahead of the shuffled part. Always a permutation.
+    static func smartShuffled(_ positions: [Int], in queue: [QueueEntry], after index: Int) -> [Int] {
+        guard positions.count > 1 else { return positions }
+        let played = queue.indices.contains(index) ? Array(queue[...index]) : []
+        let recent = Set(played.map(\.id))
+        let rows = positions.map { ShuffleRow(queue[$0], recent: recent.contains(queue[$0].id)) }
+        let before = played.suffix(4).map { ShuffleRow($0) }
+        return shuffled(positions, rows: rows, before: before)
+    }
+
+    /// The provider's answer when it is a valid permutation of [positions],
+    /// otherwise a plain shuffle.
+    static func shuffled(_ positions: [Int], rows: [ShuffleRow], before: [ShuffleRow]) -> [Int] {
+        guard let provider = smartOrderProvider,
+              let order = provider(rows, before),
+              order.count == positions.count,
+              Set(order).count == order.count,
+              order.allSatisfy({ positions.indices.contains($0) })
+        else { return positions.shuffled() }
+        return order.map { positions[$0] }
     }
 
     static func ranked(_ positions: [Int], scores: [Double]) -> [Int] {
