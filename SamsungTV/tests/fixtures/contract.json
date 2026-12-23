@@ -1,0 +1,13 @@
+{
+  "_comment": "Response shapes the TV app relies on. test_companion.py checks the real server against these keys and types; the JS tests replay them.",
+  "info": {"name": "BitChord TV Companion", "version": "1.0.0", "apiVersion": 1, "host": "studio", "pairing": "pin", "paired": false, "scanning": false},
+  "pair": {"token": "tok_abc", "clientId": "c0ffee000001", "name": "studio"},
+  "library": {"tracks": 3, "albums": 1, "artists": 1, "scanning": false, "scannedAt": 1766500000},
+  "track": {"id": "t1", "title": "First Light", "artist": "The Harbour", "album": "Tidelines", "albumId": "a1", "artistId": "r1", "trackNumber": 1, "discNumber": 1, "year": 2024, "duration": 201.5, "mime": "audio/mpeg", "format": "MP3", "artUrl": "/media/art/a1?e=1&c=c0ffee000001&s=ab"},
+  "album": {"id": "a1", "title": "Tidelines", "artist": "The Harbour", "artistId": "r1", "year": 2024, "trackCount": 3, "duration": 600.0, "artUrl": "/media/art/a1?e=1&c=c0ffee000001&s=ab"},
+  "artist": {"id": "r1", "name": "The Harbour", "albumCount": 1, "trackCount": 3, "artUrl": null},
+  "page": {"total": 1, "offset": 0, "items": []},
+  "search": {"query": "light", "tracks": [], "albums": [], "artists": []},
+  "source": {"id": "t1", "url": "/media/stream/t1?e=1&c=c0ffee000001&s=ab", "mime": "audio/mpeg", "format": "MP3", "size": 1000, "duration": 201.5, "expires": 1766521600},
+  "error": {"error": "unpaired", "message": "Pair this TV with the PIN shown by the companion."}
+}
