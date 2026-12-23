@@ -78,19 +78,6 @@ struct SleeveArt: View {
         }
         .frame(width: side, height: side)
         .clipShape(.rect(cornerRadius: PlayerArtStyle.radius(for: side), style: .continuous))
-        // A thin inner highlight, brighter at the top, like light on the
-        // edge of a printed sleeve.
-        .overlay {
-            if side >= 120 {
-                RoundedRectangle(cornerRadius: PlayerArtStyle.radius(for: side), style: .continuous)
-                    .strokeBorder(
-                        LinearGradient(colors: [.white.opacity(0.26), .white.opacity(0.04)],
-                                       startPoint: .top, endPoint: .bottom),
-                        lineWidth: 0.75
-                    )
-                    .allowsHitTesting(false)
-            }
-        }
         .modifier(SleeveMotion(isPlaying: isPlaying, large: side >= 120))
         .frame(width: side, height: side)
     }

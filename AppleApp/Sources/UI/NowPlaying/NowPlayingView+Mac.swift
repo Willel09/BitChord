@@ -22,15 +22,7 @@ extension NowPlayingView {
         // that is not wide enough gets the portrait player rather than a
         // two-column layout whose columns cannot hold what they are given.
         GeometryReader { geo in
-            if usesLockScreenPlayer(size: geo.size) {
-                ZStack {
-                    lockScreenPlayer(size: geo.size)
-                    artZoomOverlay(in: geo.size)
-                }
-                .coordinateSpace(.named(Self.artZoomSpace))
-            } else {
-                classicMacPlayer(size: geo.size)
-            }
+            classicMacPlayer(size: geo.size)
         }
         .toolbar { macPlayerToolbar }
         .toolbar(removing: .title)

@@ -1,11 +1,7 @@
 #include <metal_stdlib>
-#include <SwiftUI/SwiftUI_Metal.h>
 using namespace metal;
 
-// "Living illustration": the Mac lock-screen player's backdrop shaders.
-// Driven by one `time` uniform from a TimelineView (≤ 24 fps, only while
-// playing and visible). Everything is low-frequency and low-contrast: the
-// enlarged cover breathes rather than wobbles.
+// One seamless loop for system artwork. No clock or controls baked into the image.
 
 // Smooth value noise, cheap: a hash on the lattice, cubic blend.
 static float hash21(float2 p) {
@@ -30,7 +26,7 @@ static float organic(float2 p) {
 /// Slow organic warp: each pixel samples from a point displaced by a
 /// drifting noise field. `amplitude` is in points of the layer being
 /// distorted; `scale` is the noise feature size in points.
-[[ stitchable ]] float2 livingWarp(float2 position, float time, float amplitude, float scale) {
+static float2 livingWarp(float2 position, float time, float amplitude, float scale) {
     float2 p = position / scale;
     float t = time * 0.11;
     float dx = organic(p + float2(t, t * 0.63));
@@ -46,7 +42,7 @@ static float organic(float2 p) {
 ///   cover. `glints` packs x, y, size, intensity per glint (points, 0…1);
 ///   intensity is 0 for glints that are not flashing this frame. `count` is
 ///   the number of floats (SwiftUI passes the array's length).
-[[ stitchable ]] half4 livingLight(float2 position, half4 color, float time, float2 size,
+static half4 livingLight(float2 position, half4 color, float time, float2 size,
                                    float light, device const float *glints, int count) {
     float3 c = float3(color.rgb);
     float2 uv = position / max(size, float2(1));
@@ -76,4 +72,21 @@ static float organic(float2 p) {
     c = min(c, float3(1.0));
     c += (1.0 - c) * tint * min(g, 1.0);
     return half4(half3(c), color.a);
+}
+
+kernel void livingArtwork(texture2d<half, access::sample> cover [[texture(0)]],
+                          texture2d<half, access::write> output [[texture(1)]],
+                          constant float2 &animation [[buffer(0)]],
+                          device const float *glints [[buffer(1)]],
+                          uint2 pixel [[thread_position_in_grid]]) {
+    constexpr sampler linearSampler(coord::normalized, address::clamp_to_edge, filter::linear);
+    float2 size(output.get_width(), output.get_height());
+    float2 pos = float2(pixel) + 0.5;
+    float phase = animation.x, intensity = animation.y;
+    float t = (1 - cos(phase)) * 0.5;
+    float2 warped = livingWarp(pos, t * 5, 3 * intensity * t, 160);
+    float2 uv = (warped / size - 0.5) / (1 + 0.035 * intensity * t) + 0.5;
+    uv.x += 0.005 * sin(phase) * t * intensity;
+    half4 color = cover.sample(linearSampler, uv);
+    output.write(livingLight(pos, color, t * 36, size, t * 0.1 * intensity, glints, 8), pixel);
 }

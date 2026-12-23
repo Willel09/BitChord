@@ -52,6 +52,7 @@ enum NowPlayingCanvasPolicy {
 final class NowPlayingController {
     private var metadataKey: String?
     private var artwork: MPMediaItemArtwork?
+    private var posterData: Data?
     /// URL that `artwork` was built from — not the in-flight request.
     private var artworkURL: String?
     private var lastRequestedURL: String?
@@ -227,6 +228,7 @@ final class NowPlayingController {
         } else if let artwork, artworkURL == thumbnailUrl {
             info[MPMediaItemPropertyArtwork] = artwork
         }
+        addSystemArtwork(to: &info)
         publishLegacy(info)
 #if os(macOS)
         MPNowPlayingInfoCenter.default().playbackState = isPlaying ? .playing : .paused
@@ -314,6 +316,7 @@ final class NowPlayingController {
         if metadataKey != id {
             hasPublishedMetadata = false
             artwork = nil
+            posterData = nil
             artworkURL = nil
             lastRequestedURL = nil
             canvasURL = nil
@@ -468,6 +471,7 @@ final class NowPlayingController {
     }
 
     func stop() {
+        posterData = nil
 #if os(iOS)
         if #available(iOS 27, *), let model = modern as? ModernNowPlaying {
             model.stop()
@@ -504,8 +508,38 @@ final class NowPlayingController {
 #endif
     }
 
+    private func addSystemArtwork(to info: inout [String: Any]) {
+        guard #available(macOS 26, iOS 26, *), let id = metadataKey, let data = posterData,
+              info[MPMediaItemPropertyArtwork] != nil else { return }
+        for key in MPNowPlayingInfoCenter.supportedAnimatedArtworkKeys {
+            let tall = key == MPNowPlayingInfoProperty3x4AnimatedArtwork
+            guard tall || key == MPNowPlayingInfoProperty1x1AnimatedArtwork else { continue }
+            let ratio: CGFloat = tall ? 0.75 : 1
+            let clip = NowPlayingCanvasPolicy.videoURL(primary: canvasURL, square: canvasSquareURL,
+                                                       backdrop: canvasBackdropURL, tall: tall) ?? canvasFallbackURL
+            let strength = SystemCoverMovie.strength
+            guard clip != nil || strength != nil else { continue }
+            let identity = DiskCache.hashName("\(id)|\(artworkURL ?? "embedded")|\(clip?.absoluteString ?? "living-v1")|\(tall)|\(strength ?? 0)")
+            info[key] = MPMediaItemAnimatedArtwork(artworkID: identity, previewImageRequestHandler: { _ in
+                guard let image = CanvasPreviewImage.centerCropped(from: data, aspectRatio: ratio) else { return nil }
+                #if os(iOS)
+                return UIImage(cgImage: image)
+                #else
+                return NSImage(cgImage: image, size: .zero)
+                #endif
+            }, videoAssetFileURLRequestHandler: { size in
+                if let clip {
+                    return await CanvasFileCache.shared.cachedLockScreenVideo(for: clip, aspectRatio: ratio, requestedSize: size)
+                }
+                guard let strength else { return nil }
+                return await SystemCoverMovie.shared.video(data: data, id: identity, tall: tall, intensity: strength)
+            })
+        }
+    }
+
     private func artworkFromBytes(_ data: Data?) -> MPMediaItemArtwork? {
         guard let data else { return nil }
+        posterData = data
 #if os(iOS)
         guard let image = UIImage(data: data) else { return nil }
         let size = image.size
@@ -544,6 +578,7 @@ final class NowPlayingController {
                 self.artworkURL = url
                 var info = MPNowPlayingInfoCenter.default().nowPlayingInfo ?? [:]
                 info[MPMediaItemPropertyArtwork] = item
+                self.addSystemArtwork(to: &info)
                 info[MPNowPlayingInfoPropertyMediaType] = MPNowPlayingInfoMediaType.audio.rawValue
                 if let isExplicit = self.isExplicit {
                     info[MPMediaItemPropertyIsExplicit] = NSNumber(value: isExplicit)
@@ -639,18 +674,21 @@ private final class ModernNowPlaying: MediaSessionRepresentable {
             let tallURL = NowPlayingCanvasPolicy.videoURL(
                 primary: primary, square: canvasSquare, backdrop: canvasBackdrop, tall: true
             )
-            guard squareURL != nil || tallURL != nil else { return nil }
+            let strength = SystemCoverMovie.strength
+            let animateStill = squareURL == nil && tallURL == nil && fallback == nil && strength != nil
+            guard squareURL != nil || tallURL != nil || animateStill else { return nil }
             let compatible = AnimatedArtwork.compatibleAspectRatios
             var ratios: [AnimatedArtwork.AspectRatio] = []
-            if squareURL != nil, compatible.isEmpty || compatible.contains(.square) {
+            if squareURL != nil || animateStill, compatible.isEmpty || compatible.contains(.square) {
                 ratios.append(.square)
             }
-            if tallURL != nil, compatible.isEmpty || compatible.contains(.tall) {
+            if tallURL != nil || animateStill, compatible.isEmpty || compatible.contains(.tall) {
                 ratios.append(.tall)
             }
             if ratios.isEmpty { ratios = [.square] }
+            let identity = DiskCache.hashName("\(contentID)|\(imageURL ?? "embedded")|living-v1|\(strength ?? 0)")
             return AnimatedArtwork(
-                id: "\(contentID)|canvas-v2|\(squareURL?.absoluteString ?? "")|\(tallURL?.absoluteString ?? "")",
+                id: animateStill ? identity : "\(contentID)|canvas-v2|\(squareURL?.absoluteString ?? "")|\(tallURL?.absoluteString ?? "")",
                 supportedAspectRatios: ratios,
                 preview: { requestedSize, aspectRatio in
                     let targetRatio: CGFloat = aspectRatio == .tall ? 3.0 / 4.0 : 1.0
@@ -687,6 +725,18 @@ private final class ModernNowPlaying: MediaSessionRepresentable {
                 },
                 video: { requestedSize, aspectRatio in
                     let targetRatio: CGFloat = aspectRatio == .tall ? 3.0 / 4.0 : 1.0
+                    if animateStill, let strength {
+                        var data = imageData
+                        if data == nil, let imageURL {
+                            let sized = SharedArtwork.sized(imageURL, 1080) ?? imageURL
+                            let headers = LocalArtwork.isReference(sized) ? [:] : WebDavBridge.shared.playbackHeaders(fileUrl: sized)
+                            data = await ArtworkRequests.shared.data(url: sized, headers: headers)
+                        }
+                        guard let data, let url = await SystemCoverMovie.shared.video(
+                            data: data, id: identity, tall: aspectRatio == .tall, intensity: strength
+                        ) else { throw ArtworkRepresentation.ArtworkRepresentationError.noRepresentationAvailable }
+                        return url
+                    }
                     guard let selected = NowPlayingCanvasPolicy.videoURL(
                         primary: primary, square: canvasSquare, backdrop: canvasBackdrop, tall: aspectRatio == .tall
                     ) else {

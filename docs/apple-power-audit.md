@@ -38,10 +38,10 @@ Source review for iOS and macOS. Rates below are timer opportunities or requeste
 ## 1.2.11 follow-up
 
 - `App/LoadingMonitor.swift`: active sampling requests 5 probes/s instead of 10 outside the five seconds after a recorded action. The first action requests an immediate probe and restores 10/s. The 300 ms reporting threshold remains; outside that window a short stall can now escape sampling more often. Inactive scenes suspend the timer.
-- `UI/NowPlaying/LivingArtBackdrop.swift` and `LivingArtCore.swift`: only an eligible backdrop checks input idle time. Sleep until the earliest possible five-minute idle deadline, retaining the five-second resume check. Cache three random values per highlight at analysis time (up to 576 fewer random draws/s at 24 fps with eight points). Skip the zero-amplitude warp when effects are disabled. The Mac clock keeps updating in unfocused visible windows and drops its minute timeline while covered, asleep or switched out.
+- `PlaybackSession/SystemCoverMovie.swift`: the system requests an eight-second loop on demand for still artwork. The renderer checks thermal, battery and motion settings and caches up to 32 MiB. The in-app Mac player no longer runs a lock-screen clock or backdrop.
 - `LivingCover.swift`: pause and disappearance stop an in-flight drift and its completion task. The next eligible appearance retains the normal six-second first delay. `PlaybackSession/NowPlayingController.swift`: iOS requests a play/pause control reload on first publish and after playing-state changes, including coalesced pause/resume. Artwork and metadata alone still refresh the media widget.
 
-Standalone Mac check for seeded timing parity, inactive hang suppression, attribution and rate limiting:
+Standalone Mac check for loop boundaries, inactive hang suppression, attribution and rate limiting:
 
 ```sh
 xcrun swiftc -parse-as-library AppleApp/Sources/App/LoadingMonitor.swift AppleApp/Sources/UI/NowPlaying/LivingArtCore.swift scripts/power-verify/check.swift -o .power-check

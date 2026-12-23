@@ -15,17 +15,14 @@ final class PlaybackDebugLog {
                             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
         ctx.setFillColor(gray: 1, alpha: 1)
         for i in 0..<8 {
-            ctx.fill(CGRect(x: 16 + 30 * (i % 4), y: 30 + 60 * (i / 4), width: 1, height: 1))
+            ctx.fill(CGRect(x: 16 + 30 * (i % 4), y: 30 + 60 * (i / 4), width: 3, height: 3))
         }
-        let source = LivingArtSource.analyse(ctx.makeImage()!, seed: "track")
-        precondition(source.glints.count == 8)
-        var rng = LivingArtRandom(seed: LivingArtRandom.seed("track"))
-        for glint in source.glints {
-            let period = Double.random(in: LivingArtTuning.glintPeriod, using: &rng)
-            precondition(glint.period == period)
-            precondition(glint.fade == Double.random(in: LivingArtTuning.glintFade, using: &rng))
-            precondition(glint.phase == Double.random(in: 0..<period, using: &rng))
-        }
+        let points = LivingArtLoop.highlights(ctx.makeImage()!)
+        precondition(points.count == 2)
+        let size = CGSize(width: 480, height: 640)
+        let start = LivingArtLoop.glints(points, frame: 0, size: size, intensity: 1)
+        precondition(start == LivingArtLoop.glints(points, frame: LivingArtLoop.frames, size: size, intensity: 1))
+        precondition(LivingArtLoop.glints(points, frame: 32, size: size, intensity: 1)[3] > 0)
 
         let monitor = LoadingMonitor.shared
         monitor.setActive(false)
@@ -41,6 +38,6 @@ final class PlaybackDebugLog {
         }
         let lines = PlaybackDebugLog.shared.lines
         precondition(lines.count == 1 && lines[0].contains("action=tap"))
-        print("PASS 8 glint schedules, inactive suppression, action attribution and hang rate limit")
+        print("PASS seamless glints, inactive suppression, action attribution and hang rate limit")
     }
 }
