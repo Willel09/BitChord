@@ -1014,6 +1014,10 @@ final class WidgetStatePublisher {
     private var lastPublishedKey: String?
     private var committedRevision = 0   // bumped on every state change
     private var reloadedRevision = 0
+    #if os(iOS)
+    private var lastWrittenPlaying: Bool?
+    private var controlNeedsReload = false
+    #endif
     private var lastTintKey: Int?
     private var lastTint: Int?
     /// Position/duration/up-next for the widget's progress line and "Up next"
@@ -1152,15 +1156,20 @@ final class WidgetStatePublisher {
                 DispatchQueue.main.async { MainActor.assumeIsolated { self?.lastTintKey = artworkDigest; self?.lastTint = tint } }
             }
             // DispatchQueue.main is FIFO, so hops keep the write order.
-            DispatchQueue.main.async { MainActor.assumeIsolated { self?.scheduleReload(revision: revision) } }
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.scheduleReload(revision: revision, playing: isPlaying) } }
         }
     }
 
     /// Coalesced reload: at most one per second; a trailing reload always
     /// follows any committed change since the last reload (even if the final
     /// state equals the previous one, e.g. pause then resume).
-    private func scheduleReload(revision: Int) {
+    private func scheduleReload(revision: Int, playing: Bool) {
         guard revision > reloadedRevision else { return }
+        #if os(iOS)
+        // The control reads only this flag. Retain even a coalesced pause/resume.
+        if lastWrittenPlaying != playing { controlNeedsReload = true }
+        lastWrittenPlaying = playing
+        #endif
         pendingReload?.cancel()
         // Give the initial artwork fetch a chance to join the track change.
         let delay = max(artFetchFor == nil ? 0 : 0.65, 1 - Date().timeIntervalSince(lastReloadAt))
@@ -1172,7 +1181,10 @@ final class WidgetStatePublisher {
             PowerDiagnostics.shared.note(.widgetReload)
             WidgetCenter.shared.reloadTimelines(ofKind: "BitChordMediaWidget")
             #if os(iOS)
-            ControlCenter.shared.reloadControls(ofKind: "BitChordPlayPauseControl")
+            if self.controlNeedsReload {
+                self.controlNeedsReload = false
+                ControlCenter.shared.reloadControls(ofKind: "BitChordPlayPauseControl")
+            }
             #endif
         }
         pendingReload = work

@@ -57,12 +57,16 @@ enum LivingArtTuning {
 /// What the backdrop needs from one cover, computed once off the main thread.
 struct LivingArtSource: @unchecked Sendable {
     let image: CGImage
-    /// Specular points of the cover, unit coordinates.
-    let glints: [CGPoint]
+    /// The same random sequence used to be replayed on every frame.
+    struct Glint {
+        let point: CGPoint
+        let period, fade, phase: Double
+    }
+    let glints: [Glint]
     /// Clock tints: light, mid, deep.
     let tint: [Color]
 
-    nonisolated static func analyse(_ image: CGImage) -> LivingArtSource {
+    nonisolated static func analyse(_ image: CGImage, seed: String) -> LivingArtSource {
         let n = 128
         var px = [UInt8](repeating: 0, count: n * n * 4)
         let ok = px.withUnsafeMutableBytes { bytes -> Bool in
@@ -113,7 +117,13 @@ struct LivingArtSource: @unchecked Sendable {
             let p = CGPoint(x: (CGFloat(f.x) + 0.5) / CGFloat(n), y: (CGFloat(f.y) + 0.5) / CGFloat(n))
             if picked.allSatisfy({ hypot($0.x - p.x, $0.y - p.y) > 0.11 }) { picked.append(p) }
         }
-        return LivingArtSource(image: image, glints: picked, tint: LockScreenPalette.tints(average))
+        var rng = LivingArtRandom(seed: LivingArtRandom.seed(seed))
+        let glints = picked.map { point in
+            let period = Double.random(in: LivingArtTuning.glintPeriod, using: &rng)
+            let fade = Double.random(in: LivingArtTuning.glintFade, using: &rng)
+            return Glint(point: point, period: period, fade: fade, phase: Double.random(in: 0..<period, using: &rng))
+        }
+        return LivingArtSource(image: image, glints: glints, tint: LockScreenPalette.tints(average))
     }
 }
 
@@ -164,7 +174,6 @@ struct LivingArtLayer: View {
     let time: Double
     let intensity: CGFloat
     let animated: Bool
-    let seed: String
     /// Width (half-resolution points) of the centred band the card covers:
     /// no glint flashes where nobody can see it.
     var clearWidth: CGFloat = 0
@@ -191,7 +200,8 @@ struct LivingArtLayer: View {
             .frame(width: half.width, height: half.height)
             .distortionEffect(
                 ShaderLibrary.livingWarp(.float(t), .float(warp), .float(T.warpScale / T.downscale)),
-                maxSampleOffset: CGSize(width: warp + 1, height: warp + 1)
+                maxSampleOffset: CGSize(width: warp + 1, height: warp + 1),
+                isEnabled: animated
             )
             .blur(radius: T.blur / T.downscale, opaque: true)
             .saturation(T.saturation)
@@ -205,14 +215,11 @@ struct LivingArtLayer: View {
     /// x, y, size, intensity per glint in the half-resolution layer. Each
     /// point flashes on its own deterministic period; at most three at once.
     private func glintUniforms(side: CGFloat, pan: CGSize) -> [Float] {
-        var rng = LivingArtRandom(seed: LivingArtRandom.seed(seed))
         var live: [(x: CGFloat, y: CGFloat, e: CGFloat)] = []
         let size = side * T.glintSize
-        for p in source.glints {
-            let period = Double.random(in: T.glintPeriod, using: &rng)
-            let fade = Double.random(in: T.glintFade, using: &rng)
-            let phase = Double.random(in: 0..<period, using: &rng)
-            let x = (time + phase).truncatingRemainder(dividingBy: period)
+        for glint in source.glints {
+            let p = glint.point, fade = glint.fade
+            let x = (time + glint.phase).truncatingRemainder(dividingBy: glint.period)
             guard x < 2 * fade else { continue }
             let e = CGFloat(sin(.pi * x / (2 * fade)))
             let pos = CGPoint(x: half.width / 2 + (p.x - 0.5) * side + pan.width,
@@ -321,18 +328,19 @@ enum LockScreenMetrics {
 /// a minute.
 struct LockScreenClock: View {
     let height: CGFloat
+    var date = Date()
 
     var body: some View {
         let tint = LockScreenPalette.shared.tint
         let clockSize = min(230, max(64, height * LockScreenMetrics.clockShare))
         let dateSize = min(30, max(14, height * LockScreenMetrics.dateShare))
-        TimelineView(.everyMinute) { context in
+        Group {
             VStack(spacing: -clockSize * 0.12) {
-                Text(context.date, format: .dateTime.weekday(.abbreviated).month(.abbreviated).day())
+                Text(date, format: .dateTime.weekday(.abbreviated).month(.abbreviated).day())
                     .font(.system(size: dateSize, weight: .semibold, design: .serif))
                     .foregroundStyle(tint[0].opacity(0.92))
                     .shadow(color: .black.opacity(0.25), radius: 2, y: 1)
-                Text(context.date, format: .dateTime.hour(.defaultDigits(amPM: .omitted)).minute(.twoDigits))
+                Text(date, format: .dateTime.hour(.defaultDigits(amPM: .omitted)).minute(.twoDigits))
                     .font(.system(size: clockSize, weight: .bold, design: .serif))
                     .tracking(-clockSize * 0.02)
                     .monospacedDigit()

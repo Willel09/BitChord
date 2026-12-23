@@ -13,12 +13,17 @@ final class LoadingMonitor: @unchecked Sendable {
     private let timer: DispatchSourceTimer
     private init() {
         timer = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "app.bitchord.BitChord.loading-monitor", qos: .utility))
-        timer.schedule(deadline: .now() + 1, repeating: .milliseconds(100), leeway: .milliseconds(20))
+        scheduleIdle(deadline: .now() + 1)
         timer.setEventHandler { [weak self] in self?.sample() }
         timer.resume()
     }
     func noteAction(_ name: StaticString) {
         lock.lock(); defer { lock.unlock() }
+        guard active else { return }
+        // Keep the finer probe cadence throughout the action attribution window.
+        if action == nil {
+            timer.schedule(deadline: .now(), repeating: .milliseconds(100), leeway: .milliseconds(20))
+        }
         action = (name.description, DispatchTime.now().uptimeNanoseconds)
     }
 
@@ -27,15 +32,27 @@ final class LoadingMonitor: @unchecked Sendable {
     func setActive(_ value: Bool) {
         lock.lock()
         let changed = active != value
-        if changed { epoch &+= 1; action = nil }
+        if changed {
+            epoch &+= 1
+            action = nil
+            if value { scheduleIdle() }
+        }
         active = value
         lock.unlock()
         guard changed else { return }
         if value { timer.resume() } else { timer.suspend() }
     }
+    private func scheduleIdle(deadline: DispatchTime = .now() + .milliseconds(200)) {
+        timer.schedule(deadline: deadline, repeating: .milliseconds(200), leeway: .milliseconds(40))
+    }
+
     private func sample() {
         lock.lock()
         guard active, !outstanding else { lock.unlock(); return }
+        if let action, DispatchTime.now().uptimeNanoseconds > action.time + 5_000_000_000 {
+            self.action = nil
+            scheduleIdle()
+        }
         let generation = epoch
         outstanding = true; lock.unlock()
         let start = DispatchTime.now().uptimeNanoseconds

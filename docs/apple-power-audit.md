@@ -35,6 +35,20 @@ Source review for iOS and macOS. Rates below are timer opportunities or requeste
 | `PlaybackSession/DiscordGateway.swift:97,154`, `Connect/ConnectManager.swift:310,655` | Authenticated reconnect/heartbeat, pairing timeout or connected session. Protocol work can continue without visual motion. |
 | `PlaybackSession/PlaybackController.swift:870` | Existing engine timer also checks widget commands and recovery while paused. History/scrobbling follows playback. Explicit sleep countdown runs once per second until the last 6 s fade. |
 
+## 1.2.11 follow-up
+
+- `App/LoadingMonitor.swift`: active sampling requests 5 probes/s instead of 10 outside the five seconds after a recorded action. The first action requests an immediate probe and restores 10/s. The 300 ms reporting threshold remains; outside that window a short stall can now escape sampling more often. Inactive scenes suspend the timer.
+- `UI/NowPlaying/LivingArtBackdrop.swift` and `LivingArtCore.swift`: only an eligible backdrop checks input idle time. Sleep until the earliest possible five-minute idle deadline, retaining the five-second resume check. Cache three random values per highlight at analysis time (up to 576 fewer random draws/s at 24 fps with eight points). Skip the zero-amplitude warp when effects are disabled. The Mac clock keeps updating in unfocused visible windows and drops its minute timeline while covered, asleep or switched out.
+- `LivingCover.swift`: pause and disappearance stop an in-flight drift and its completion task. The next eligible appearance retains the normal six-second first delay. `PlaybackSession/NowPlayingController.swift`: iOS requests a play/pause control reload on first publish and after playing-state changes, including coalesced pause/resume. Artwork and metadata alone still refresh the media widget.
+
+Standalone Mac check for seeded timing parity, inactive hang suppression, attribution and rate limiting:
+
+```sh
+xcrun swiftc -parse-as-library AppleApp/Sources/App/LoadingMonitor.swift AppleApp/Sources/UI/NowPlaying/LivingArtCore.swift scripts/power-verify/check.swift -o .power-check
+./.power-check
+rm .power-check
+```
+
 ## Hardware checks
 
 Compare matched 10-minute runs with the same queue, output route, volume, network, brightness and charge state. Record Instruments Energy Log, Time Profiler, System Trace, Core Animation and audio underruns. Compare foreground, paused, locked, Low Power Mode, Reduce Motion, art motion off, Mac minimized/covered and display sleep. Check resume, seeking, track boundaries, Bluetooth, PiP, DACs, Touch Bar, widget rapid skips and a self-refresh after suspension. Check `power:` deltas for `backdropFrames` (running timeline evaluations), `widgetReloads` (requests) and `wgWakeups` (receive returns including traffic). Counts do not measure screen presentation, system-granted reloads or hardware wakeups. Confirm no audio dropouts and inspect actual I/O durations and first Core ML errors before attributing battery savings.
