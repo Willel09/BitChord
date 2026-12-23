@@ -161,6 +161,19 @@ enum LibraryActions {
         return generation == PageSession.generation() ? list : []
     }
 
+    /// Playlist ids (no VL prefix) that already hold the song. Empty when unknown.
+    static func playlistsContaining(videoId: String) async -> Set<String> {
+        let generation = PageSession.generation()
+        let json: String? = await withCheckedContinuation { cont in
+            LibraryActionsBridge.shared.playlistsContaining(videoId: videoId, callback: JsonCB { json, _ in
+                cont.resume(returning: json)
+            })
+        }
+        guard generation == PageSession.generation(), let json,
+              let ids = try? JSONDecoder().decode([String].self, from: Data(json.utf8)) else { return [] }
+        return Set(ids)
+    }
+
     static func songMenu(videoId: String) async -> SongMenuDTO? {
         await withCheckedContinuation { cont in
             LibraryActionsBridge.shared.songMenu(videoId: videoId, callback: JsonCB { json, _ in

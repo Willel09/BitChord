@@ -941,6 +941,32 @@ object Innertube {
         return response
     }
 
+    /** Playlist ids (without the VL prefix) that already hold [videoId]. */
+    suspend fun playlistsContaining(videoId: String): Set<String> {
+        val response = postMusic("playlist/get_add_to_playlist") {
+            put("videoId", videoId)
+            put("excludeWatchLater", false)
+        }
+        val found = mutableSetOf<String>()
+        fun walk(node: JsonElement) {
+            when (node) {
+                is JsonObject -> {
+                    val option = node["playlistAddToOptionRenderer"] as? JsonObject
+                    if (option != null) {
+                        val id = (option["playlistId"] as? JsonPrimitive)?.contentOrNull
+                        val has = (option["containsSelectedVideos"] as? JsonPrimitive)?.contentOrNull
+                        if (id != null && has != null && has != "NONE") found += id.removePrefix("VL")
+                    }
+                    node.values.forEach(::walk)
+                }
+                is JsonArray -> node.forEach(::walk)
+                else -> {}
+            }
+        }
+        walk(response)
+        return found
+    }
+
     suspend fun addToPlaylist(playlistId: String, videoIds: List<String>): Map<String, String> {
         val response = editPlaylist(playlistId) {
             videoIds.forEach { videoId ->

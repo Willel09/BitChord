@@ -1169,6 +1169,8 @@ struct PlaylistPickerView: View {
     @State private var error: String?
     /// Several at once (upstream v1.8): tick the playlists, then Add.
     @State private var selected: Set<String> = []
+    /// Playlists that already hold the song, so they show as added.
+    @State private var containing: Set<String> = []
     @State private var adding = false
     /// Finds a playlist by name, narrowing the list as it is typed. Ticks on
     /// playlists the search hides are kept — the selection is a set of ids,
@@ -1223,12 +1225,18 @@ struct PlaylistPickerView: View {
             }
             .task {
                 guard !createsOnly else { return }
+                async let held = LibraryActions.playlistsContaining(videoId: request.videoId)
                 let lists = await LibraryActions.userPlaylists()
                 let pins = HomePins.shared.pins.filter { $0.kind == .playlist }.map(\.id)
                 func rank(_ list: UserPlaylistDTO) -> Int {
                     pins.firstIndex { $0 == list.playlistId || $0 == "VL" + list.playlistId } ?? pins.count
                 }
-                playlists = lists.sorted { rank($0) < rank($1) }
+                // Playlists that already have the song first, then pinned, then the rest.
+                containing = await held
+                func has(_ list: UserPlaylistDTO) -> Bool { containing.contains(list.playlistId.removingVLPrefix) }
+                playlists = lists.sorted {
+                    has($0) != has($1) ? has($0) : rank($0) < rank($1)
+                }
                 loadingPlaylists = false
             }
             .alert("Playlist", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
@@ -1260,6 +1268,10 @@ struct PlaylistPickerView: View {
             }
         }
         .disabled(adding || title.trimmingCharacters(in: .whitespaces).isEmpty)
+    }
+
+    private func alreadyIn(_ list: UserPlaylistDTO) -> Bool {
+        containing.contains(list.playlistId.removingVLPrefix)
     }
 
     private var playlistChoices: some View {
@@ -1303,20 +1315,29 @@ struct PlaylistPickerView: View {
                             .accessibilityHidden(true)
                         VStack(alignment: .leading) {
                             Text(list.title)
-                            if !list.subtitle.isEmpty {
+                            if alreadyIn(list) {
+                                Text("Already added").font(.caption).foregroundStyle(DS.Palette.accent)
+                            } else if !list.subtitle.isEmpty {
                                 Text(list.subtitle).font(.caption).foregroundStyle(.secondary)
                             }
                         }
                         Spacer()
-                        Image(systemName: selected.contains(list.playlistId) ? "checkmark.circle.fill" : "circle")
-                            .foregroundStyle(selected.contains(list.playlistId) ? DS.Palette.accent : .secondary)
-                            .font(.title3)
+                        if alreadyIn(list) {
+                            Image(systemName: "checkmark")
+                                .foregroundStyle(DS.Palette.accent)
+                                .font(.callout.weight(.bold))
+                                .accessibilityLabel("Already in this playlist")
+                        } else {
+                            Image(systemName: selected.contains(list.playlistId) ? "checkmark.circle.fill" : "circle")
+                                .foregroundStyle(selected.contains(list.playlistId) ? DS.Palette.accent : .secondary)
+                                .font(.title3)
+                        }
                     }
                     .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
-                .disabled(adding)
-                .accessibilityAddTraits(selected.contains(list.playlistId) ? .isSelected : [])
+                .disabled(adding || alreadyIn(list))
+                .accessibilityAddTraits(selected.contains(list.playlistId) || alreadyIn(list) ? .isSelected : [])
             }
         }
     }
@@ -1611,4 +1632,8 @@ struct SpotifyCanvasSettingsView: View {
         .onChange(of: autoHide) { _, value in PlatformSettings.shared.putBoolean(key: "canvas_autohide", value: value) }
         .onChange(of: prioritizeSpotify) { _, value in PlatformSettings.shared.putBoolean(key: "prioritize_spotify_canvas", value: value) }
     }
+}
+
+private extension String {
+    var removingVLPrefix: String { hasPrefix("VL") ? String(dropFirst(2)) : self }
 }

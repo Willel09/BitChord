@@ -10,6 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 
 /**
@@ -209,6 +210,21 @@ object LibraryActionsBridge {
                     json.encodeToString(ListSerializer(UserPlaylist.serializer()), list),
                     null,
                 )
+            } catch (e: Throwable) {
+                callback.onResult(null, e.message ?: e.toString())
+            }
+        }
+    }
+
+    /** JSON array of the playlist ids that already contain [videoId]. */
+    fun playlistsContaining(videoId: String, callback: JsonCallback) {
+        val generation = Innertube.sessionGeneration
+        scope.launch {
+            try {
+                Innertube.checkSession(generation)
+                val ids = Innertube.playlistsContaining(videoId)
+                Innertube.checkSession(generation)
+                callback.onResult(json.encodeToString(ListSerializer(String.serializer()), ids.toList()), null)
             } catch (e: Throwable) {
                 callback.onResult(null, e.message ?: e.toString())
             }
