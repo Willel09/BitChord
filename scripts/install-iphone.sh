@@ -162,6 +162,13 @@ fi
 entitlements="$cache/BitChord-personal.entitlements"
 cp "$repo/AppleApp/BitChord.entitlements" "$entitlements"
 /usr/libexec/PlistBuddy -c 'Delete :com.apple.developer.ubiquity-kvstore-identifier' "$entitlements" 2>/dev/null || true
+# Free teams can't register App Groups either (the widget shares data with the
+# app through one), so both are signed without it: the app works as normal, the
+# widgets have no data to show.
+/usr/libexec/PlistBuddy -c 'Delete :com.apple.security.application-groups' "$entitlements" 2>/dev/null || true
+widget_entitlements="$cache/BitChordWidget-personal.entitlements"
+cp "$repo/AppleApp/BitChordWidget.entitlements" "$widget_entitlements"
+/usr/libexec/PlistBuddy -c 'Delete :com.apple.security.application-groups' "$widget_entitlements" 2>/dev/null || true
 
 build_log="$state/build.log"
 if ! xcodebuild \
@@ -173,7 +180,7 @@ if ! xcodebuild \
   BITCHORD_BUNDLE_ID="$bundle_id" BITCHORD_APP_GROUP="$app_group" \
   CODE_SIGN_ENTITLEMENTS='$(BITCHORD_ENTITLEMENTS_$(TARGET_NAME))' \
   BITCHORD_ENTITLEMENTS_BitChord="$entitlements" \
-  BITCHORD_ENTITLEMENTS_BitChordWidget=BitChordWidget.entitlements \
+  BITCHORD_ENTITLEMENTS_BitChordWidget="$widget_entitlements" \
   BITCHORD_BUILD_REVISION="$(git -C "$repo" rev-parse --short=12 HEAD 2>/dev/null || echo unknown)" \
   > "$build_log" 2>&1; then
   hint="$(grep -E "error:" "$build_log" | sort -u | head -5)"
