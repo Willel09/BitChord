@@ -299,6 +299,21 @@ struct BitChordApp: App {
                     // link reached the player only by accident of ordering. On the
                     // scene it runs before the view hierarchy exists, which is what
                     // a cold launch from a link actually needs.
+                    // Pinned & Recent widget tiles: a pin opens its page, a
+                    // recent track plays (through the same intake as a shared link).
+                    if url.scheme == "bitchord", url.host == "open-page" || url.host == "play-track",
+                       let id = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+                           .queryItems?.first(where: { $0.name == "id" })?.value, !id.isEmpty {
+                        if url.host == "open-page" {
+                            let title = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+                                .queryItems?.first(where: { $0.name == "title" })?.value ?? ""
+                            appModel.pendingDetail = .detail(browseId: id, title: title)
+                        } else {
+                            _ = MusicLink.shared.submitUrl(url: "https://music.youtube.com/watch?v=\(id)")
+                            consumeMusicLink(appModel: appModel, controller: controller)
+                        }
+                        return
+                    }
                     if url.absoluteString.contains("open-player") {
                         let requestedScreen = URLComponents(url: url, resolvingAgainstBaseURL: false)?
                             .queryItems?.first(where: { $0.name == "screen" })?.value

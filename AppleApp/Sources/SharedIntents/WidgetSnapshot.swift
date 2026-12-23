@@ -21,6 +21,89 @@ enum WidgetKeys {
     static let duration = "widget.duration"
     static let upNextTitle = "widget.upNextTitle"
     static let upNextArtist = "widget.upNextArtist"
+    /// Artwork file *name* inside the App Group container. Preferred over the
+    /// absolute `artworkPath`, which goes stale if the container moves.
+    static let artworkFile = "widget.artworkFile"
+    /// Last artwork problem the widget hit (read/decode); the app logs and clears it.
+    static let artworkReadError = "widget.artworkReadError"
+    /// JSON `[WidgetShortcut]` for the Pinned & Recent widget.
+    static let shortcuts = "widget.shortcuts"
+}
+
+/// One tile of the Pinned & Recent widget: a Home pin (playlist/album/artist)
+/// or a recently played track. Artwork is a pre-sized JPEG in the container.
+struct WidgetShortcut: Codable, Hashable, Identifiable {
+    enum Kind: String, Codable { case pin, recent }
+    var id: String
+    var kind: Kind
+    var title: String
+    var subtitle: String?
+    /// File name in the App Group container (nil: draw a placeholder).
+    var artworkFile: String?
+    /// Opens it in the app: `bitchord://open-page?id=…` or `bitchord://play-track?id=…`.
+    var link: String
+
+    static func load(from defaults: UserDefaults?) -> [WidgetShortcut] {
+        guard let data = defaults?.data(forKey: WidgetKeys.shortcuts),
+              let items = try? JSONDecoder().decode([WidgetShortcut].self, from: data) else { return [] }
+        return items
+    }
+}
+
+/// Artwork files in the App Group container, shared by the app (writer) and
+/// the widget (reader). Widgets may not fetch remote URLs, so every cover
+/// they draw must be one of these local files.
+enum WidgetArtworkFiles {
+    static var container: URL? {
+        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: BitChordAppGroup.id)
+    }
+
+    static func url(_ file: String) -> URL? {
+        // Only a bare name: never let a stored value walk out of the container.
+        guard !file.isEmpty, !file.contains("/") else { return nil }
+        return container?.appendingPathComponent(file)
+    }
+
+    /// Writes readable-while-locked (Lock Screen widgets render on a locked
+    /// device; `.complete` files are unreadable then).
+    static func write(_ data: Data, to url: URL) throws {
+        #if os(iOS)
+        try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        #else
+        try data.write(to: url, options: .atomic)
+        #endif
+    }
+
+    /// JPEG of `data` downscaled so its longest edge is <= `maxEdge` px.
+    static func jpeg(_ data: Data, maxEdge: Int, quality: Double = 0.82) -> Data? {
+        guard let image = thumbnail(data, maxEdge: maxEdge) else { return nil }
+        let out = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(out, "public.jpeg" as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(dest, image, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
+        return CGImageDestinationFinalize(dest) ? out as Data : nil
+    }
+
+    /// Decoded, downscaled image. WidgetKit refuses to archive a widget whose
+    /// images exceed its pixel budget, which renders a blank or placeholder
+    /// widget, so the widget always decodes through this at its own size.
+    static func thumbnail(_ data: Data, maxEdge: Int) -> CGImage? {
+        guard let src = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        return CGImageSourceCreateThumbnailAtIndex(src, 0, [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceThumbnailMaxPixelSize: max(16, maxEdge),
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+        ] as CFDictionary)
+    }
+
+    /// Deletes files with `prefix` that are not in `keep`.
+    static func prune(prefix: String, keeping keep: Set<String>) {
+        guard let container,
+              let names = try? FileManager.default.contentsOfDirectory(atPath: container.path) else { return }
+        for name in names where name.hasPrefix(prefix) && !keep.contains(name) {
+            try? FileManager.default.removeItem(at: container.appendingPathComponent(name))
+        }
+    }
 }
 
 /// The artwork's dominant colour from a tiny thumbnail: a saturation-weighted

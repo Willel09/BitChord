@@ -16,7 +16,7 @@ import UniformTypeIdentifiers
 ///    Downloads, On Device, Playlists, and conditional WebDAV and SMB.
 /// The category chips on the Library landing page.
 enum LibraryFilter: String, CaseIterable, Identifiable {
-    case all, playlists, artists, albums, songs, downloads, onDevice
+    case all, playlists, albums, artists, songs, downloads, onDevice
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -85,6 +85,11 @@ struct LibraryLandingView: View {
             VStack(alignment: .leading, spacing: 26) {
                 libraryHeader
 
+                // iPhone: playlists one tap from the Library tab, before anything else.
+                if sizeClass != .regular, shows(.playlists) {
+                    playlistQuickStrip
+                }
+
                 // 1. Replay hero: cards when there is listening data, banner before.
                 if filter == .all {
                     ReplayHeroSection(inset: inset) { page in appModel.openReplay(at: page) }
@@ -145,6 +150,103 @@ struct LibraryLandingView: View {
             downloadStore.refresh()
             await loadShelves()
         }
+    }
+
+    // MARK: - Playlist quick strip (iPhone)
+
+    private struct QuickPlaylist: Identifiable {
+        let id: String
+        let title: String
+        let artworkUrl: String?
+        let pinned: Bool
+        let liked: Bool
+    }
+
+    /// Home-pinned playlists first, then Liked Music, then the rest of the
+    /// listener's playlists, de-duplicated.
+    private var quickPlaylists: [QuickPlaylist] {
+        var seen = Set<String>()
+        var out: [QuickPlaylist] = []
+        func add(_ item: QuickPlaylist) {
+            let key = item.id.hasPrefix("VL") ? String(item.id.dropFirst(2)) : item.id
+            guard !item.id.isEmpty, seen.insert(key).inserted else { return }
+            out.append(item)
+        }
+        for pin in HomePins.shared.pins where pin.kind == .playlist {
+            add(QuickPlaylist(id: pin.id, title: pin.title, artworkUrl: pin.artworkUrl, pinned: true, liked: false))
+        }
+        if auth.signedIn {
+            add(QuickPlaylist(id: "VLLM", title: String(localized: "Liked Music"), artworkUrl: nil, pinned: false, liked: true))
+        }
+        let shelf = pinnedShelves(shelves).first { isPlaylistsShelf($0) }
+        for card in shelf.map(displayPlaylistItems) ?? [] {
+            guard let id = card.browseId else { continue }
+            add(QuickPlaylist(id: id, title: card.title, artworkUrl: card.thumbnailUrl, pinned: false, liked: false))
+        }
+        return out
+    }
+
+    /// Two rows of compact playlist tiles (Spotify-style quick access) that
+    /// open the playlist directly, with "Show all" to the full Playlists page.
+    @ViewBuilder
+    private var playlistQuickStrip: some View {
+        let items = quickPlaylists
+        if !items.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                shelfHeader(.libraryPlaylists, title: String(localized: "Your playlists")) {
+                    SavedPlaylistsView()
+                }
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHGrid(rows: Array(repeating: GridItem(.fixed(56), spacing: 8), count: items.count > 2 ? 2 : 1),
+                              spacing: 8) {
+                        ForEach(items) { item in quickTile(item) }
+                    }
+                    .padding(.vertical, 2)
+                }
+                .contentMargins(.horizontal, inset, for: .scrollContent)
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Your playlists")
+        }
+    }
+
+    private func quickTile(_ item: QuickPlaylist) -> some View {
+        PushLink(destination: DetailView(browseId: item.id, initialTitle: item.title)) {
+            HStack(spacing: 10) {
+                Group {
+                    if item.liked {
+                        LikedMusicArtwork(side: 56, cornerRadius: 0)
+                    } else {
+                        ArtworkView(url: item.artworkUrl, data: nil, side: 56)
+                    }
+                }
+                .frame(width: 56, height: 56)
+                .clipped()
+                Text(item.title)
+                    .scaledFont(size: 13, weight: .bold, relativeTo: .subheadline)
+                    .foregroundStyle(DS.Palette.textPrimary)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if item.pinned {
+                    Image(systemName: "pin.fill")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(DS.Palette.accent)
+                        .rotationEffect(.degrees(45))
+                        .accessibilityHidden(true)
+                }
+            }
+            .padding(.trailing, 10)
+            .frame(width: min(220, max(170, shelfWidth * 0.48)), height: 56, alignment: .leading)
+            .background(DS.Palette.highlight, in: RoundedRectangle(cornerRadius: DS.Metrics.artRadius, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: DS.Metrics.artRadius, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: DS.Metrics.artRadius, style: .continuous))
+        }
+        .buttonStyle(DSPressScale(scale: 0.98))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: item.title))
+        .accessibilityHint(item.pinned ? Text("Pinned playlist") : Text("Playlist"))
+        .accessibilityAddTraits(.isButton)
     }
 
     private var signedInPrompt: some View {
