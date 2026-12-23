@@ -245,6 +245,7 @@ extension PlaybackController {
     /// arms a gapless loop of the current file.
     /// Repeat-one *with* Automix arms a self-mix into the same track.
     func syncEngineQueueNext() {
+        reshuffleRepeatAllCycleIfNeeded()
         nextPreparationTask?.cancel()
         nextPreparationTask = nil
         guard !sleepAfterTrack else { return }

@@ -269,6 +269,8 @@ extension PlaybackController {
             // Asked for by name: a stepped-over track still gets its ask.
             target = playingIndex + 1
         } else if repeatMode == .all {
+            reshuffleRepeatAllCycleIfNeeded()
+            cycleShuffleMark = nil
             target = 0
         } else {
             return

@@ -23,7 +23,7 @@ object QueueShuffle {
     const val CYCLE_AVOID = 5
 
     /** Candidates examined per slot; bounds the cost on very long queues. */
-    private const val SCAN_CAP = 256
+    private const val SCAN_CAP = 48
 
     private fun remember(ids: List<String>) {
         // Re-shuffling an already shuffled queue must not lose the real order.
@@ -49,6 +49,9 @@ object QueueShuffle {
      * [recentIds] is kept out of the opening slots. [before] is what plays
      * immediately ahead (last element = directly preceding track), so the
      * boundary is respected too. Deterministic for a given [random].
+     *
+     * Works on interned int keys; each slot looks at a bounded window of
+     * candidates, so 5k tracks cost a few million cheap operations.
      */
     fun smartOrder(
         songs: List<Song>,
@@ -57,64 +60,84 @@ object QueueShuffle {
         random: Random = Random.Default,
     ): List<Song> {
         if (songs.size < 2) return songs
+        val n = songs.size
+        // Items 0 until n are the pool, n until n + m the preceding tracks.
+        val tail = before.takeLast(4)
+        val m = tail.size
+        val all = songs + tail
+        val artistIntern = HashMap<String, Int>()
+        val albumIntern = HashMap<String, Int>()
+        val primary = IntArray(n + m)
+        val album = IntArray(n + m)
+        val artistSets = arrayOfNulls<IntArray>(n + m)
+        for (i in all.indices) {
+            val k = Keys.of(all[i])
+            primary[i] = if (k.primary.isEmpty()) -1 else artistIntern.getOrPut(k.primary) { artistIntern.size }
+            album[i] = if (k.album.isEmpty()) -1 else albumIntern.getOrPut(k.album) { albumIntern.size }
+            artistSets[i] = k.artists.map { artistIntern.getOrPut(it) { artistIntern.size } }.toIntArray()
+        }
+        fun shares(x: Int, y: Int): Boolean {
+            if (primary[x] < 0 || primary[y] < 0) return false
+            val sx = artistSets[x]!!
+            val sy = artistSets[y]!!
+            for (u in sx) for (v in sy) if (u == v) return true
+            return false
+        }
+
         // Fisher-Yates (unbiased) base permutation.
-        val pool = songs.toMutableList()
-        for (i in pool.lastIndex downTo 1) {
+        val pool = IntArray(n) { it }
+        for (i in n - 1 downTo 1) {
             val j = random.nextInt(i + 1)
             val t = pool[i]; pool[i] = pool[j]; pool[j] = t
         }
-        val keys = HashMap<Song, Keys>(pool.size * 2)
-        fun keysOf(s: Song) = keys.getOrPut(s) { Keys.of(s) }
-        val distinctArtists = (pool + before).map { keysOf(it).primary }.toSet().size
+        var size = n
+        val isRecent = BooleanArray(n) { songs[it].videoId in recentIds }
+        val distinctArtists = (0 until n + m).map { primary[it] }.toSet().size
         val artistWindow = minOf(3, distinctArtists - 1)
-        val recentWindow = minOf(MAX_RECENT_WINDOW, maxOf(1, pool.size / 2))
+        val recentWindow = minOf(MAX_RECENT_WINDOW, maxOf(1, n / 2))
 
-        // Tight groups (artist/album that could no longer be spread out if not
-        // placed now) are forced; only attempted when a clean spread exists at all.
-        val artistCounts = HashMap<String, Int>()
-        val albumCounts = HashMap<String, Int>()
-        pool.forEach {
-            val k = keysOf(it)
-            if (k.primary.isNotEmpty()) artistCounts[k.primary] = (artistCounts[k.primary] ?: 0) + 1
-            if (k.album.isNotEmpty()) albumCounts[k.album] = (albumCounts[k.album] ?: 0) + 1
-        }
-        val feasibleArtists = artistWindow >= 1 &&
-            artistCounts.values.all { it * (artistWindow + 1) - artistWindow <= pool.size }
-        val feasibleAlbums = albumCounts.values.all { it * 2 - 1 <= pool.size }
+        val artistGroups = Groups(artistIntern.size, (0 until n).map { primary[it] })
+        val albumGroups = Groups(albumIntern.size, (0 until n).map { album[it] })
+        // Tight groups (that could no longer be spread if not placed now) are
+        // forced, but only when a clean spread exists at all.
+        val feasibleArtists = artistWindow >= 1 && artistGroups.max * (artistWindow + 1) - artistWindow <= n
+        val feasibleAlbums = albumGroups.max * 2 - 1 <= n
 
-        val seq = ArrayList<Song>(before.takeLast(4))
-        val out = ArrayList<Song>(pool.size)
-        while (pool.isNotEmpty()) {
+        val seq = ArrayList<Int>(n + m)
+        for (i in n until n + m) seq += i
+        val out = ArrayList<Song>(n)
+        while (size > 0) {
             val slot = out.size
-            var forcedArtist: String? = null
-            var forcedAlbum: String? = null
-            fun urgent(counts: Map<String, Int>, w: Int, recentKeys: List<String>): String? {
-                val top = counts.maxByOrNull { it.value } ?: return null
-                return top.key.takeIf { top.value * (w + 1) - w >= pool.size && it !in recentKeys }
+            var forcedArtist = -1
+            var forcedAlbum = -1
+            if (feasibleArtists && artistGroups.max * (artistWindow + 1) - artistWindow >= size) {
+                val top = artistGroups.topKey()
+                var recentlyUsed = false
+                for (b in 1..artistWindow) if (seq.size >= b && primary[seq[seq.size - b]] == top) recentlyUsed = true
+                if (!recentlyUsed) forcedArtist = top
             }
-            if (feasibleArtists) {
-                forcedArtist = urgent(artistCounts, artistWindow, seq.takeLast(artistWindow).map { keysOf(it).primary })
-            }
-            if (forcedArtist == null && feasibleAlbums) {
-                forcedAlbum = urgent(albumCounts, 1, seq.takeLast(1).map { keysOf(it).album })
+            if (forcedArtist < 0 && feasibleAlbums && albumGroups.max * 2 - 1 >= size) {
+                val top = albumGroups.topKey()
+                if (seq.isEmpty() || album[seq[seq.size - 1]] != top) forcedAlbum = top
             }
             var bestIdx = -1
             var bestCost = Int.MAX_VALUE
-            val limit = minOf(pool.size, SCAN_CAP)
+            val limit = minOf(size, SCAN_CAP)
             var i = 0
-            while (i < pool.size && (i < limit || bestIdx < 0)) {
+            while (i < size && (i < limit || bestIdx < 0)) {
                 val c = pool[i]
-                val k = keysOf(c)
-                if ((forcedArtist == null || k.primary == forcedArtist) && (forcedAlbum == null || k.album == forcedAlbum)) {
+                if ((forcedArtist < 0 || primary[c] == forcedArtist) && (forcedAlbum < 0 || album[c] == forcedAlbum)) {
                     var cost = 0
-                    if (slot < recentWindow && c.videoId in recentIds) cost += 5000
+                    if (slot < recentWindow && isRecent[c]) cost += 5000
                     for (back in 1..artistWindow) {
-                        val other = seq.getOrNull(seq.size - back) ?: break
-                        if (k.sharesArtist(keysOf(other))) cost += when (back) { 1 -> 1000; 2 -> 200; else -> 100 }
+                        if (seq.size < back) break
+                        if (shares(c, seq[seq.size - back])) cost += when (back) { 1 -> 1000; 2 -> 200; else -> 100 }
                     }
-                    for (back in 1..2) {
-                        val other = seq.getOrNull(seq.size - back) ?: break
-                        if (k.album.isNotEmpty() && k.album == keysOf(other).album) cost += if (back == 1) 30 else 10
+                    if (album[c] >= 0) {
+                        for (back in 1..2) {
+                            if (seq.size < back) break
+                            if (album[c] == album[seq[seq.size - back]]) cost += if (back == 1) 30 else 10
+                        }
                     }
                     if (cost < bestCost) { bestCost = cost; bestIdx = i }
                     if (cost == 0) break
@@ -122,16 +145,41 @@ object QueueShuffle {
                 i++
             }
             if (bestIdx < 0) bestIdx = 0
-            val pick = pool.removeAt(bestIdx)
-            val pk = keysOf(pick)
-            val la = (artistCounts[pk.primary] ?: 1) - 1
-            if (la > 0) artistCounts[pk.primary] = la else artistCounts.remove(pk.primary)
-            val lb = (albumCounts[pk.album] ?: 1) - 1
-            if (lb > 0) albumCounts[pk.album] = lb else albumCounts.remove(pk.album)
-            out += pick
+            val pick = pool[bestIdx]
+            pool.copyInto(pool, bestIdx, bestIdx + 1, size)
+            size--
+            artistGroups.remove(primary[pick])
+            albumGroups.remove(album[pick])
+            out += songs[pick]
             seq += pick
         }
         return out
+    }
+
+    /** Remaining tracks per group key, with the largest count kept current. */
+    private class Groups(keys: Int, members: List<Int>) {
+        private val count = IntArray(maxOf(keys, 1))
+        private val histogram = IntArray(members.size + 2)
+        var max = 0
+            private set
+
+        init {
+            for (k in members) if (k >= 0) count[k]++
+            for (c in count) if (c > 0) histogram[c]++
+            max = count.max()
+        }
+
+        /** A key holding the current maximum count. */
+        fun topKey(): Int = count.indices.first { count[it] == max }
+
+        fun remove(key: Int) {
+            if (key < 0) return
+            val c = count[key]
+            histogram[c]--
+            count[key] = c - 1
+            if (c > 1) histogram[c - 1]++
+            while (max > 0 && histogram[max] == 0) max--
+        }
     }
 
     /**
@@ -155,7 +203,10 @@ object QueueShuffle {
         companion object {
             private val splitter = Regex("\\s*(?:,|&|;|/|\\bfeat\\.?|\\bft\\.?)\\s*", RegexOption.IGNORE_CASE)
             fun of(s: Song): Keys {
-                val names = s.artist.split(splitter).map { it.trim().lowercase() }.filter { it.isNotEmpty() }
+                val lower = s.artist.lowercase()
+                val simple = lower.none { it == ',' || it == '&' || it == ';' || it == '/' } &&
+                    !lower.contains("feat") && !lower.contains("ft")
+                val names = if (simple) listOf(lower.trim()).filter { it.isNotEmpty() } else s.artist.split(splitter).map { it.trim().lowercase() }.filter { it.isNotEmpty() }
                     .ifEmpty { listOfNotNull(s.artist.trim().lowercase().takeIf { it.isNotEmpty() }) }
                 val id = s.artistId?.takeIf { it.isNotBlank() }
                 val all = (names + listOfNotNull(id)).toSet()
