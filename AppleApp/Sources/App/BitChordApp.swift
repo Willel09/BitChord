@@ -49,6 +49,11 @@ struct BitChordApp: App {
         // to start with the artwork, and the pill's toggle to turn the picture
         // on for this session only.
         UserDefaults.standard.set(false, forKey: "show_music_videos")
+        #if os(iOS)
+        // Self-signed installs re-sign themselves (Sources/SelfRefresh); the
+        // BGTaskScheduler handler must be registered before launch finishes.
+        SelfRefreshManager.registerBackgroundTask()
+        #endif
     }
 
     @ViewBuilder
@@ -66,6 +71,9 @@ struct BitChordApp: App {
                 .environment(auth)
                 .environment(toast)
                 .environment(party)
+                #if os(iOS)
+                .modifier(SelfRefreshHost())
+                #endif
                 .task {
                     #if DEBUG
                     if ProcessInfo.processInfo.arguments.contains("--verify-queue") {

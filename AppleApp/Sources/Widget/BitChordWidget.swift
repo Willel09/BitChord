@@ -10,7 +10,7 @@ import ImageIO
 // WidgetStatePublisher. The extension never links native-core and never
 // touches the network. Tapping opens the player (deep link §9).
 
-private let groupDefaults = UserDefaults(suiteName: BitChordAppGroup.id)
+private let groupDefaults = BitChordAppGroup.defaults
 
 struct MediaWidgetEntry: TimelineEntry {
     let date: Date

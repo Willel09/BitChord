@@ -189,6 +189,17 @@ extension SettingsView {
 
     func buildAboutRows(_ rows: inout SettingsRows) {
         buildUpdateRows(&rows)
+        #if os(iOS)
+        if SelfSignStore.isSelfSigned {
+            rows.row("Self-signing", "signing", "signed", "refresh", "expiry", "expires", "wireguard", "localdevvpn", "apple id", "sideload") {
+                PushLink {
+                    SelfSignSettingsView()
+                } label: {
+                    Label("Self-signing", systemImage: "signature")
+                }
+            }
+        }
+        #endif
         rows.row("Open-source licenses", "open source", "licenses", "license", "acknowledgements", "third party") {
             PushLink {
                 LicenseAcknowledgementsView()
