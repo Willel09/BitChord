@@ -34,9 +34,8 @@ struct LivingArtBackdrop: View {
     /// effects on, the window visible and the app active (all folded into
     /// `backdropMotionAllowed` with Reduce Motion, Low Power Mode and Cover
     /// Art Motion), not hot, and someone at the computer.
-    private var running: Bool {
-        isPlaying && still && level != .off && motion && !hot && !idle && source != nil
-    }
+    private var canAnimate: Bool { isPlaying && effects && motion && !hot && source != nil }
+    private var running: Bool { canAnimate && !idle }
 
     private var effects: Bool { still && level != .off }
 
@@ -51,7 +50,7 @@ struct LivingArtBackdrop: View {
                         let _ = running ? PowerDiagnostics.shared.note(.lockFrame) : ()
                         let t = frozenAt ?? context.date.timeIntervalSince(epoch)
                         LivingArtLayer(source: source, half: half, time: t, intensity: level.intensity,
-                                       animated: effects, seed: entry?.id ?? "-",
+                                       animated: effects,
                                        clearWidth: clearWidth / T.downscale)
                     }
                     .frame(width: half.width, height: half.height)
@@ -70,13 +69,14 @@ struct LivingArtBackdrop: View {
         .animation(.easeInOut(duration: 0.8), value: loadedKey)
         .task(id: key) { await load() }
         .onAppear { setClock(running) }
+        .onDisappear { setClock(false) }
         .onChange(of: running) { _, now in setClock(now) }
         .onReceive(NotificationCenter.default.publisher(for: ProcessInfo.thermalStateDidChangeNotification)
             .receive(on: RunLoop.main)) { _ in
             hot = ProcessInfo.processInfo.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue
         }
         #if os(macOS)
-        .task(id: isPlaying && motion) { await watchIdle() }
+        .task(id: canAnimate) { await watchIdle() }
         #endif
     }
 
@@ -103,16 +103,15 @@ struct LivingArtBackdrop: View {
     }
 
     #if os(macOS)
-    /// System-wide input idle time, checked once a minute (every 5 s while
-    /// idle, so a touch of the mouse brings the motion back quickly).
+    /// Input can only postpone the idle deadline. Keep the 5 s resume check.
     private func watchIdle() async {
-        guard isPlaying, motion else { idle = false; return }
+        guard canAnimate else { idle = false; return }
         while !Task.isCancelled {
             let any = CGEventType(rawValue: ~0)!
             let seconds = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: any)
-            let nowIdle = seconds > T.idleAfter
+            let nowIdle = seconds >= T.idleAfter
             if nowIdle != idle { idle = nowIdle }
-            try? await Task.sleep(for: .seconds(nowIdle ? 5 : 60))
+            try? await Task.sleep(for: .seconds(nowIdle ? 5 : max(1, T.idleAfter - seconds)))
         }
     }
     #endif
@@ -132,7 +131,8 @@ struct LivingArtBackdrop: View {
             #endif
         }
         guard !Task.isCancelled, let cg else { return }
-        let analysed = await Task.detached(priority: .utility) { LivingArtSource.analyse(cg) }.value
+        let seed = entry.id
+        let analysed = await Task.detached(priority: .utility) { LivingArtSource.analyse(cg, seed: seed) }.value
         guard !Task.isCancelled, wanted == key else { return }
         source = analysed
         loadedKey = wanted

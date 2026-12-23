@@ -51,7 +51,7 @@ extension NowPlayingView {
                     switch pane {
                     case .main:
                         VStack(spacing: h * 0.022) {
-                            if lockClockShown { LockScreenClock(height: h) }
+                            if lockClockShown { VisibleLockClock(height: h) }
                             artworkStage(side: side, collapsed: false)
                         }
                     case .lyrics:
@@ -79,6 +79,21 @@ extension NowPlayingView {
             .frame(width: w, height: h)
         }
         .animation(.easeInOut(duration: 0.25), value: pane)
+    }
+}
+
+private struct VisibleLockClock: View {
+    let height: CGFloat
+    @Environment(\.windowVisibleForClock) private var visible
+
+    var body: some View {
+        if visible {
+            TimelineView(.everyMinute) { context in
+                LockScreenClock(height: height, date: context.date)
+            }
+        } else {
+            LockScreenClock(height: height)
+        }
     }
 }
 

@@ -9,6 +9,8 @@ extension EnvironmentValues {
     @Entry var backdropMotionAllowed = false
     @Entry var playbackMotionAllowed = false
     @Entry var windowOnScreen = false
+    // A visible Mac clock must keep time even when another app has focus.
+    @Entry var windowVisibleForClock = true
 }
 
 /// One set of visibility and power observations per window, shared by rows,
@@ -40,6 +42,7 @@ struct WindowMotionPolicy: ViewModifier {
             .environment(\.visualMotionAllowed, motion && controller.state != .paused)
             .environment(\.playbackMotionAllowed, playing)
             #if os(macOS)
+            .environment(\.windowVisibleForClock, visible)
             .onWindowVisibilityChange { windowVisible = $0 }
             .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.screensDidSleepNotification)) { _ in screensAwake = false }
             .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.screensDidWakeNotification)) { _ in screensAwake = true }

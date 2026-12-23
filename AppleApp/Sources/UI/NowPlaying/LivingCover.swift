@@ -197,11 +197,11 @@ struct LivingCover: View {
 
     private var level: CoverFXLevel { CoverFXLevel(rawValue: levelRaw) ?? CoverFXLevel.defaultLevel }
 
-    /// Every gate except play state. `backdropMotionAllowed` already folds in
+    /// `backdropMotionAllowed` already folds in
     /// Reduce Motion, Reduce Animation, Cover Art Motion, Low Power Mode, the
     /// scene phase, screen dimming and (Mac) window occlusion.
     private var eligible: Bool {
-        level != .off && motion && still && side >= 120 && entry != nil
+        isPlaying && level != .off && motion && still && side >= 120 && entry != nil
     }
 
     var body: some View {
@@ -219,17 +219,18 @@ struct LivingCover: View {
         }
         .frame(width: side, height: side)
         .onChange(of: eligible) { _, now in if !now { engine.stopAll() } }
+        .onDisappear { engine.stopAll() }
         .task(id: loopKey) { await runLoop() }
     }
 
     private var loopKey: String {
-        "\(entry?.id ?? "-")|\(eligible && isPlaying)|\(levelRaw)"
+        "\(entry?.id ?? "-")|\(eligible)|\(levelRaw)"
     }
 
     /// The per-track schedule. Runs only while eligible and playing and
     /// sleeps between drifts.
     private func runLoop() async {
-        guard eligible, isPlaying, let entry else { return }
+        guard eligible, let entry else { return }
         var rng = CoverFXRandom(seed: CoverFXRandom.seed(entry.id))
         engine.intensity = level.intensity
 
