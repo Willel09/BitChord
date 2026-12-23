@@ -47,7 +47,7 @@ struct PlayerBackdrop: View {
 ///
 /// Cost: the blobs are drawn at 1/8 of the screen and blurred there, then
 /// scaled up — 64× fewer pixels through the blur than a full-size pass — and
-/// the timeline ticks at 15 fps. It ticks only while playing (or paused for
+/// the timeline ticks at 12 fps on battery and 15 fps while charging. It ticks only while playing (or paused for
 /// under 2 s), the scene is active, the Mac window is visible, Low Power
 /// Mode is off and motion is allowed; otherwise the blobs freeze where they
 /// are into a static gradient and nothing is evaluated at all.
@@ -55,24 +55,18 @@ struct FluidArtworkBackdrop: View {
     let entry: QueueEntry?
     let isPlaying: Bool
 
-    @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @AppStorage(PlayerArtMotion.enabledKey) private var motionOn = true
+    @Environment(\.backdropMotionAllowed) private var motion
+    @State private var charging = AnalysisResourceGovernor.shared.snapshot.isCharging
     @State private var palette: [Color] = FluidPalette.fallback
-    @State private var windowVisible = true
-    @State private var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
     /// Paused for longer than the grace period.
-    @State private var settled = false
+    @State private var settled = true
     /// The drift clock: effective time = now − offset, or the frozen value.
     @State private var clockOffset: Double = 0
     @State private var frozenAt: Double? = 0
 
     private typealias Tuning = PlayerArtMotion.Backdrop
 
-    private var running: Bool {
-        !settled && windowVisible && !lowPower && scenePhase == .active
-            && !PlayerArtMotion.reduced(reduceMotion, enabled: motionOn)
-    }
+    private var running: Bool { !settled && motion }
 
     var body: some View {
         GeometryReader { geo in
@@ -81,7 +75,8 @@ struct FluidArtworkBackdrop: View {
                                height: max(1, size.height / Tuning.downscale))
             ZStack {
                 Color(hex: 0x0A0A0A)
-                TimelineView(.animation(minimumInterval: 1 / Tuning.fps, paused: !running)) { context in
+                TimelineView(.animation(minimumInterval: 1 / (charging ? Tuning.fps : 12), paused: !running)) { context in
+                    let _ = running ? PowerDiagnostics.shared.note(.backdropFrame) : ()
                     let now = context.date.timeIntervalSinceReferenceDate
                     FluidBlobs(palette: palette, time: frozenAt ?? (now - clockOffset), size: small)
                 }
@@ -113,15 +108,11 @@ struct FluidArtworkBackdrop: View {
         .ignoresSafeArea()
         .allowsHitTesting(false)
         .accessibilityHidden(true)
-        .onWindowVisibilityChange { windowVisible = $0 }
-        .onReceive(
-            NotificationCenter.default
-                .publisher(for: .NSProcessInfoPowerStateDidChange)
-                .receive(on: RunLoop.main)
-        ) { _ in
-            let now = ProcessInfo.processInfo.isLowPowerModeEnabled
-            if now != lowPower { lowPower = now }
+        #if os(iOS)
+        .onReceive(NotificationCenter.default.publisher(for: UIDevice.batteryStateDidChangeNotification)) { _ in
+            charging = UIDevice.current.batteryState != .unplugged
         }
+        #endif
         .onAppear { setClock(running: running) }
         .onChange(of: running) { _, now in setClock(running: now) }
         .task(id: isPlaying) {
@@ -133,10 +124,14 @@ struct FluidArtworkBackdrop: View {
                 settled = true
             }
         }
-        .task(id: paletteKey) { await loadPalette() }
+        .task(id: paletteKey) { if onScreen { await loadPalette() } }
     }
 
+    @Environment(\.windowOnScreen) private var onScreen
+    @State private var loadedKey: String?
+
     private var paletteKey: String {
+        guard onScreen else { return "hidden" }
         guard let entry else { return "none" }
         return "\(entry.id)|\(entry.thumbnailUrl ?? "")|\(entry.artworkData?.count ?? 0)"
     }
@@ -152,7 +147,8 @@ struct FluidArtworkBackdrop: View {
     }
 
     private func loadPalette() async {
-        guard let entry else { return }
+        guard let entry, loadedKey != paletteKey else { return }
+        let key = paletteKey
         var data = entry.artworkData
         if data == nil, let url = entry.thumbnailUrl,
            let image = await ArtworkCache.shared.load(SharedArtwork.sized(url, 120) ?? url) {
@@ -164,6 +160,7 @@ struct FluidArtworkBackdrop: View {
             FluidPalette.vivid(from: source, seed: seed)
         }.value
         guard !Task.isCancelled else { return }
+        if source != nil { loadedKey = key }
         // A colour cross-fade, not motion: it runs under Reduce Motion too.
         withAnimation(.easeInOut(duration: Tuning.colorFade)) { palette = colors }
         PlayerAccent.shared.update(from: colors, animated: true)

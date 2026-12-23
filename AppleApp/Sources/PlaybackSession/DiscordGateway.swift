@@ -159,6 +159,7 @@ final class DiscordGateway: NSObject, URLSessionWebSocketDelegate {
             }
             self.beat()
         }
+        heartbeat?.tolerance = min(1, seconds * 0.05)
     }
 
     private func beat() {

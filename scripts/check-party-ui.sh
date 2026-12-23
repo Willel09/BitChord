@@ -65,6 +65,9 @@ mkdir -p "$CHECK_DIR"
 cat > "$CHECK_DIR/Stubs.swift" <<'STUBS'
 import Foundation
 import SwiftUI
+extension EnvironmentValues {
+    @Entry var visualMotionAllowed = true
+}
 import Observation
 import BitChordShared
 

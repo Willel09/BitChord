@@ -120,6 +120,7 @@ struct LyricStripSweepRenderer: TextRenderer {
 
 struct LyricStripView: View {
     let lines: [LyricLineDto]
+    @Environment(\.playbackMotionAllowed) private var motion
     let clock: LyricsClock
     let offsetMs: Int32
     let loading: Bool
@@ -197,7 +198,7 @@ struct LyricStripView: View {
         } else if let activeIndex = currentFocus.active.first,
                   document.rows.indices.contains(activeIndex) {
             let row = document.rows[activeIndex]
-            if row.timed, let swept = strippedSweptText(for: row) {
+            if motion, row.timed, let swept = strippedSweptText(for: row) {
                 // Word-synced: sweep each word on the playback clock.
                 wordSweptLine(row: row, swept: swept)
                     .transition(lineTransition)
@@ -261,7 +262,7 @@ struct LyricStripView: View {
 
     @ViewBuilder
     private func wordSweptLine(row: LyricRow, swept: Text) -> some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !clock.playing)) { timeline in
+        TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !motion || !clock.playing)) { timeline in
             swept
                 .textRenderer(LyricStripSweepRenderer(
                     ms: clock.lyricMs(at: timeline.date, offsetMs: offsetMs),
@@ -299,7 +300,7 @@ struct LyricStripView: View {
     /// cycling — the break is announced by the accessibility label either way.
     @ViewBuilder
     private func gapDots(for row: LyricRow) -> some View {
-        if reduceMotion {
+        if !motion || reduceMotion {
             HStack(spacing: LyricStripStyle.dotSpacing) {
                 ForEach(0..<3, id: \.self) { _ in
                     Circle()
@@ -312,7 +313,7 @@ struct LyricStripView: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Instrumental break")
         } else {
-            TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !clock.playing)) { timeline in
+            TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !motion || !clock.playing)) { timeline in
                 let now = clock.lyricMs(at: timeline.date, offsetMs: offsetMs)
                 let span = max(1, row.untilMs - row.timeMs)
                 let through = min(1, max(0, Double(now - row.timeMs) / Double(span)))

@@ -1,5 +1,4 @@
 import SwiftUI
-import Combine
 import BitChordShared
 #if os(macOS)
 import AppKit
@@ -151,33 +150,17 @@ struct ArtworkSwap<Content: View>: View {
 /// `inhaled` flips only when the drift starts or stops; the frames between
 /// are interpolated by the renderer and never re-run `body`.
 struct AmbientArtBreathing: ViewModifier {
+    @Environment(\.playbackMotionAllowed) private var motion
     var active: Bool
     var drift: PlayerArtMotion.Drift = PlayerArtMotion.heroDrift
-    @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @AppStorage(PlayerArtMotion.enabledKey) private var motionOn = true
-    @State private var windowVisible = true
-    @State private var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
     @State private var inhaled = false
 
-    private var running: Bool {
-        active && windowVisible && !lowPower && scenePhase == .active
-            && !PlayerArtMotion.reduced(reduceMotion, enabled: motionOn)
-    }
+    private var running: Bool { active && motion }
 
     func body(content: Content) -> some View {
         content
             .scaleEffect(inhaled ? 1 + drift.scale : 1)
             .offset(inhaled ? drift.pan : .zero)
-            .onWindowVisibilityChange { windowVisible = $0 }
-            .onReceive(
-                NotificationCenter.default
-                    .publisher(for: .NSProcessInfoPowerStateDidChange)
-                    .receive(on: RunLoop.main)
-            ) { _ in
-                let now = ProcessInfo.processInfo.isLowPowerModeEnabled
-                if now != lowPower { lowPower = now }
-            }
             .onAppear { apply(running) }
             .onChange(of: running) { _, now in apply(now) }
             .onDisappear { inhaled = false }

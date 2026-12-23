@@ -823,6 +823,7 @@ private struct PartySheetSubtitle: ViewModifier {
 /// lands entirely in the first one. So the real field is invisible and the cells are
 /// only ever a picture of what it holds.
 struct PartyCodeField: View {
+    @Environment(\.visualMotionAllowed) private var motion
     @Binding var code: String
     var onSubmit: () -> Void
 
@@ -894,8 +895,9 @@ struct PartyCodeField: View {
                         .fill(Color.accentColor)
                         .frame(width: 2, height: 22)
                         .opacity(caretOn ? 1 : 0.15)
+                        .id(motion)
                         .animation(
-                            focused && !reduceMotion
+                            motion && focused && !reduceMotion
                                 ? .easeInOut(duration: 0.6).repeatForever(autoreverses: true)
                                 : .default,
                             value: caretOn

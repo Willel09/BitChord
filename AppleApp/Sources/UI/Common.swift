@@ -397,6 +397,7 @@ enum SharedArtwork {
 
 /// Upstream `Skeletons.kt`'s shimmer — the loading look on every feed.
 struct SkeletonBlock: View {
+    @Environment(\.visualMotionAllowed) private var motion
     var height: CGFloat
     var cornerRadius: CGFloat = DS.Metrics.artRadius
     @State private var phase: Bool = false
@@ -412,8 +413,8 @@ struct SkeletonBlock: View {
             // animation also caught any size change, so a block resized by
             // its layout bounced in and out forever.
             .animation(
-                reduceMotion ? nil : .easeInOut(duration: 0.9).repeatForever(autoreverses: true)
-            ) { $0.opacity(reduceMotion ? 0.75 : (phase ? 0.5 : 0.9)) }
+                !motion || reduceMotion ? nil : .easeInOut(duration: 0.9).repeatForever(autoreverses: true)
+            ) { $0.opacity(!motion || reduceMotion ? 0.75 : (phase ? 0.5 : 0.9)) }
             .onAppear { phase = true }
             .accessibilityHidden(true)
     }
@@ -593,11 +594,12 @@ struct EmptyStateView: View {
 /// display-list rebuild per frame). Layer animations are run by the render
 /// server, so the app does no per-frame work at all.
 struct PlayingBars: View {
+    @Environment(\.playbackMotionAllowed) private var motion
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var color: Color = DS.Palette.accent
 
     var body: some View {
-        PlayingBarsLayers(color: color, animated: !reduceMotion)
+        PlayingBarsLayers(color: color, animated: motion && !reduceMotion)
             .frame(width: 14, height: 11)
             .accessibilityElement()
             .accessibilityLabel("Playing")
@@ -1524,10 +1526,11 @@ struct ThinSlider: View {
 /// breathes like pearlescent liquid glass rather than flashing a harsh band.
 /// Under Reduce Motion it settles to a calm static pearlescent gradient.
 private struct LiquidMixBar: View {
+    @Environment(\.playbackMotionAllowed) private var motion
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        if reduceMotion {
+        if reduceMotion || !motion {
             // Static pearlescent gradient: warm white bleeding gently into
             // a whisper of accent, brightest at the centre.
             Capsule()
@@ -1546,9 +1549,7 @@ private struct LiquidMixBar: View {
                 )
                 .shadow(color: .white.opacity(0.28), radius: 6)
         } else {
-            // Half the frame rate under Low Power Mode: the shimmer reads the
-            // same at 30 fps and the Canvas redraw is the whole cost.
-            TimelineView(.animation(minimumInterval: ProcessInfo.processInfo.isLowPowerModeEnabled ? 1.0 / 30.0 : 1.0 / 60.0)) { timeline in
+            TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { timeline in
                 Canvas { context, size in
                     guard size.width > 0, size.height > 0 else { return }
                     let t = timeline.date.timeIntervalSinceReferenceDate

@@ -238,18 +238,30 @@ pub fn run_mixer(
                 state.observed_underruns = count;
             }
         }
-        if state.playing {
+        let wait_ms = if state.playing {
             render_available(&mut state, &mut ring);
-            if state.flush_ring.load(Ordering::Acquire)
-                || state.bail_flush.load(Ordering::Acquire)
-                || state.buffered_frames.load(Ordering::Relaxed)
-                    >= state.device_rate as u64 * state.queue_target_ms / 1000
+            // A full queue has at least 250 ms of audio. Batch refills, but
+            // keep the short retry for flushes and draining track tails.
+            if state.buffered_frames.load(Ordering::Relaxed)
+                >= state.device_rate as u64 * state.queue_target_ms / 1000
+                && !state.flush_ring.load(Ordering::Acquire)
+                && !state.bail_flush.load(Ordering::Acquire)
             {
-                std::thread::sleep(Duration::from_millis(4));
+                16
+            } else {
+                4
             }
         } else {
-            // Idle: still service commands promptly, low CPU.
-            std::thread::sleep(Duration::from_millis(20));
+            500
+        };
+        // A command wakes the mixer immediately, including when paused.
+        // The timeout also observes shutdown in hosts retaining a sender.
+        match commands.recv_timeout(Duration::from_millis(wait_ms)) {
+            Ok(cmd) if !shutdown.load(Ordering::Acquire) => {
+                handle_command(&mut state, cmd, &mut ring);
+            }
+            Err(crossbeam_channel::RecvTimeoutError::Timeout) => {}
+            _ => return,
         }
     }
 }

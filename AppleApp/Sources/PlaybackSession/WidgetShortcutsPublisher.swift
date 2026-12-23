@@ -19,6 +19,7 @@ final class WidgetShortcutsPublisher {
     private var lastPublished: [WidgetShortcut] = []
     private var pinTask: Task<Void, Never>?
     private var pendingReload: DispatchWorkItem?
+    private var lastReload = Date.distantPast
 
     private init() {
         let saved = WidgetShortcut.load(from: BitChordAppGroup.defaults)
@@ -54,7 +55,7 @@ final class WidgetShortcutsPublisher {
             }
             guard !Task.isCancelled, let self else { return }
             self.pins = next
-            self.commit()
+            self.commit(pinChange: true)
         }
     }
 
@@ -86,7 +87,7 @@ final class WidgetShortcutsPublisher {
         commit()
     }
 
-    private func commit() {
+    private func commit(pinChange: Bool = false) {
         let all = pins + recents
         guard all != lastPublished else { return }
         lastPublished = all
@@ -98,10 +99,16 @@ final class WidgetShortcutsPublisher {
             WidgetArtworkFiles.prune(prefix: "widget-recent-", keeping: keep)
         }
         pendingReload?.cancel()
-        let work = DispatchWorkItem { WidgetCenter.shared.reloadTimelines(ofKind: Self.kind) }
+        // Pins are explicit edits. Coalesce rapid skips on the recents shelf.
+        let delay = pinChange ? 0.5 : max(1, 60 - Date().timeIntervalSince(lastReload))
+        let work = DispatchWorkItem { [weak self] in
+            self?.lastReload = Date()
+            PowerDiagnostics.shared.note(.widgetReload)
+            WidgetCenter.shared.reloadTimelines(ofKind: Self.kind)
+        }
         pendingReload = work
         // After the write above lands (same serial queue, then a main hop).
-        writeQueue.async { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work) }
+        writeQueue.async { DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work) }
     }
 
     private static func cacheCover(remote: String, file: String, label: String) async -> String? {

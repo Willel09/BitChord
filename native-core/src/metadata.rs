@@ -113,7 +113,11 @@ pub fn write_track_tags_with_lyrics(
     plain_lyrics: Option<&str>,
     synced_lyrics: Option<&str>,
 ) -> bool {
-    let mut tagged = match Probe::open(path).and_then(|p| p.read()) {
+    // Tagging needs no duration or bitrate scan. Fragmented MP4 downloads
+    // may have readable tags but no ordinary sample tables for that scan.
+    let mut tagged = match Probe::open(path).and_then(|p| {
+        p.options(lofty::config::ParseOptions::new().read_properties(false)).read()
+    }) {
         Ok(t) => t,
         Err(e) => {
             log::warn!("tag write: open {path}: {e}");

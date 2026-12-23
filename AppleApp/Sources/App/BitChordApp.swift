@@ -69,6 +69,7 @@ struct BitChordApp: App {
                 .allowsWindowActivationEvents(true)
                 #endif
                 .modifier(PlaylistCoverEditorHost())
+                .modifier(WindowMotionPolicy())
                 .environment(controller)
                 .environment(appModel)
                 .environment(auth)
@@ -383,6 +384,7 @@ struct BitChordApp: App {
         WindowGroup(id: MacBrowseWindow.sceneID, for: MacBrowseWindowRoute.self) { $route in
             MacBrowseWindowView(route: route)
                 .allowsWindowActivationEvents(true)
+                .modifier(WindowMotionPolicy())
                 .environment(controller)
                 .environment(appModel)
                 .environment(auth)
@@ -394,6 +396,7 @@ struct BitChordApp: App {
         Window("Mini Player", id: MiniPlayerWindow.id) {
             MiniPlayerView()
                 .allowsWindowActivationEvents(true)
+                .modifier(WindowMotionPolicy())
                 .environment(controller)
                 .environment(appModel)
                 .environment(auth)
@@ -409,6 +412,7 @@ struct BitChordApp: App {
         MenuBarExtra(isInserted: $menuBarPlayer) {
             MiniPlayerView(compact: true)
                 .allowsWindowActivationEvents(true)
+                .modifier(WindowMotionPolicy())
                 .environment(controller)
                 .environment(appModel)
                 .environment(auth)
@@ -426,6 +430,7 @@ struct BitChordApp: App {
         Settings {
             SettingsView()
                 .allowsWindowActivationEvents(true)
+                .modifier(WindowMotionPolicy())
                 .environment(controller)
                 .environment(appModel)
                 .environment(auth)

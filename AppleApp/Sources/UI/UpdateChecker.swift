@@ -14,6 +14,7 @@ import UIKit
     private(set) var latest: AppReleaseUpdate?
     private(set) var checking = false
     private(set) var lastCheckedAt: Date?
+    private var lastAttempt: Date?
     var problem: String?
 
     /// Read per check, so a channel switch is honoured without a restart.
@@ -52,17 +53,16 @@ import UIKit
     }
     func pollOnce() async {
         if let lastCheckedAt, Date().timeIntervalSince(lastCheckedAt) < 6 * 3600 { return }
+        if let lastAttempt, Date().timeIntervalSince(lastAttempt) < 3600 { return }
         _ = await refresh(notify: true)
     }
     @discardableResult func check() async -> AppReleaseUpdate? { await refresh(notify: false) }
-    /// Background self-update check: like the launch poll, at most hourly.
-    func checkQuietly() async {
-        if let lastCheckedAt, Date().timeIntervalSince(lastCheckedAt) < 3600 { return }
-        _ = await refresh(notify: true)
-    }
+    /// The BG task shares the launch poll's throttle, including failed attempts.
+    func checkQuietly() async { await pollOnce() }
     private func refresh(notify: Bool) async -> AppReleaseUpdate? {
         guard !checking else { return available }
         checking = true
+        lastAttempt = Date()
         problem = nil
         defer { checking = false }
         guard let release = await fetchLatest() else {
@@ -90,6 +90,7 @@ import UIKit
     func switchChannel(_ channel: UpdateChannel) async {
         UpdateChannel.set(channel)
         lastCheckedAt = nil
+        lastAttempt = nil
         latest = nil
         available = nil
         problem = nil

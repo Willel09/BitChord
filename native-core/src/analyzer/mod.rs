@@ -93,6 +93,9 @@ pub(crate) fn f32_from_le_bytes(bytes: &[u8]) -> Option<Vec<f32>> {
 /// rten, so one analysis never mixes backends.
 #[uniffi::export(callback_interface)]
 pub trait BeatAccelerator: Send + Sync {
+    /// Ask before allocating and copying a window across the FFI boundary.
+    fn available(&self) -> bool;
+
     /// `mel` is the window's `1500 × 128` values as little-endian `f32` bytes,
     /// frame-major, exactly as rten reads them.
     fn infer(&self, mel: Vec<u8>) -> Option<BeatLogits>;

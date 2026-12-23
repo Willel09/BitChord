@@ -79,6 +79,12 @@ final class BeatThisCoreML: BeatAccelerator, @unchecked Sendable {
         scheduleRelease()
     }
 
+    // Background suspension is transient. A failed prediction on a loaded
+    // model disables that instance until the model is replaced or we relaunch.
+    func available() -> Bool {
+        !MusicUnderstandingAnalyzer.isBackgrounded && failureLock.withLock { !loggedFailure }
+    }
+
     /// `mel` is little-endian `f32` bytes (the bridge's layout; Apple silicon
     /// and Intel are both little-endian, so it is copied as is).
     func infer(mel: Data) -> BeatLogits? {
@@ -90,10 +96,11 @@ final class BeatThisCoreML: BeatAccelerator, @unchecked Sendable {
         // A backgrounded iOS app must not start accelerator work, even on the
         // Neural Engine. rten's CPU pass is always available, so returning nil
         // is the safe answer and the planner recomputes the track there.
-        guard !MusicUnderstandingAnalyzer.isBackgrounded else { return nil }
+        guard available() else { return nil }
 
         predictionLock.lock()
         defer { predictionLock.unlock() }
+        guard available() else { return nil }
 
         // Its own pool per window. This runs on the planner's thread inside one
         // long synchronous FFI call, so Core ML's autoreleased prediction
@@ -174,7 +181,12 @@ final class BeatThisCoreML: BeatAccelerator, @unchecked Sendable {
             logOnce("unexpected output type or length")
             return nil
         }
-        return Data(bytes: array.dataPointer, count: array.count * MemoryLayout<Float>.size)
+        let values = UnsafeBufferPointer(start: array.dataPointer.assumingMemoryBound(to: Float.self), count: array.count)
+        guard values.allSatisfy(\.isFinite) else {
+            logOnce("prediction returned non-finite logits")
+            return nil
+        }
+        return Data(buffer: values)
     }
 
     private func logOnce(_ message: String) {
@@ -183,6 +195,7 @@ final class BeatThisCoreML: BeatAccelerator, @unchecked Sendable {
         loggedFailure = true
         failureLock.unlock()
         if first {
+            PlaybackDebugLog.shared.record("Beat This! Core ML disabled: \(message)")
             Self.logFailure(message)
         }
     }

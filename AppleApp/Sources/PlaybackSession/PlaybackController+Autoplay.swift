@@ -179,7 +179,7 @@ extension PlaybackController {
             // or serious heat. Taste order covers the rest, as it always did
             // for files that are not cached.
             let governor = AnalysisResourceGovernor.shared
-            let candidateCap = governor.budget.allowSpeculativeLookahead == 0 ? 0
+            let candidateCap = governor.budget.allowSpeculativeLookahead == 0 || AutomixModelLoader.beatFallbackActive ? 0
                 : (governor.allowsBatchAnalysis ? 12 : 2)
             var transitionFits: [Int: Double] = [:]
             var analyzedChain: [Int] = []

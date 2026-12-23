@@ -28,6 +28,11 @@ extension PlaybackController {
         guard PowerPolicy.backgrounded != background else { return }
         PowerPolicy.set(backgrounded: background)
         PowerDiagnostics.shared.noteVisibility(background: background)
+        #if os(iOS)
+        let batteryPlayback = isPlaying && !AnalysisResourceGovernor.shared.snapshot.isCharging
+            && !bitPerfectOutput && !smartMixInProgress && dolbyRenderer == nil && !mixWithOtherAudio
+        AudioSessionManager.setBackgroundBuffer(background && batteryPlayback)
+        #endif
         retunePositionTimer()
         // The playhead jumped while the UI was not sampling it at 4 Hz.
         if !background, state == .playing {
@@ -63,6 +68,8 @@ final class PowerDiagnostics: @unchecked Sendable {
         case sequencerDeferred = "seqDeferred"
         case rankedCandidates = "rankedCands"
         case sessionWrite = "sessionWrites"
+        case backdropFrame = "backdropFrames"
+        case widgetReload = "widgetReloads"
         case downloadSaved = "downloads"
     }
 
@@ -103,11 +110,16 @@ final class PowerDiagnostics: @unchecked Sendable {
         var background = backgroundSeconds
         if let since = backgroundSince { background += now - max(since, windowStart) }
         background = min(background, elapsed)
+        #if os(iOS) && canImport(SideloadFFI)
+        let wakeups = takeLoopbackWakeups()
+        #else
+        let wakeups = 0
+        #endif
         let counted = Source.allCases.map { "\($0.rawValue)=\(counts[$0] ?? 0)" }.joined(separator: " ")
         let line = String(
             format: "power: window=%.0fs fg=%.0fs bg=%.0fs %@ %@ %@",
             elapsed, elapsed - background, background,
-            counted as NSString, Self.systemState() as NSString,
+            "\(counted) wgWakeups=\(wakeups)" as NSString, Self.systemState() as NSString,
             "tick=\(Self.currentTickLabel())" as NSString
         )
         counts.removeAll()

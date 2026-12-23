@@ -78,6 +78,7 @@ struct NowPlayingView: View {
     @AppStorage("hide_status_bar_in_player") private var hideStatusBarInPlayer = false
     /// Upstream `AppSettings.keepScreenOn`: holds off the display's idle
     /// timeout while the Now Playing surface is open.
+    @Environment(\.windowOnScreen) private var onScreen
     @AppStorage("keep_screen_on") private var keepScreenOn = false
     /// Upstream `AppSettings.showTotalDuration`: the trailing timestamp shows
     /// the track's total duration rather than the remaining time.
@@ -140,7 +141,7 @@ struct NowPlayingView: View {
         #if os(iOS)
         .statusBarHidden(hideStatusBarInPlayer)
         #endif
-        .modifier(KeepAwakeModifier(enabled: keepScreenOn))
+        .modifier(KeepAwakeModifier(enabled: keepScreenOn && controller.isPlaying && onScreen))
         .sheet(isPresented: $showPipeline) {
             NavigationStack {
                 AudioPipelineSheet()
@@ -440,28 +441,25 @@ extension View {
 struct KeepAwakeModifier: ViewModifier {
     let enabled: Bool
 
-    #if os(iOS)
+    @State private var held = false
+
     func body(content: Content) -> some View {
         content
-            .onAppear { UIApplication.shared.isIdleTimerDisabled = enabled }
-            .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
-            .onChange(of: enabled) { _, value in
-                UIApplication.shared.isIdleTimerDisabled = value
-            }
+            .onAppear { update(enabled) }
+            .onDisappear { update(false) }
+            .onChange(of: enabled) { _, value in update(value) }
     }
-    #else
-    func body(content: Content) -> some View {
-        content
-            .onAppear {
-                if enabled { KeepAwakeAssertion.shared.acquire() }
-            }
-            .onDisappear { KeepAwakeAssertion.shared.release() }
-            .onChange(of: enabled) { _, value in
-                if value { KeepAwakeAssertion.shared.acquire() }
-                else { KeepAwakeAssertion.shared.release() }
-            }
+
+    private func update(_ value: Bool) {
+        guard held != value else { return }
+        held = value
+        #if os(iOS)
+        UIApplication.shared.isIdleTimerDisabled = value
+        #else
+        if value { KeepAwakeAssertion.shared.acquire() }
+        else { KeepAwakeAssertion.shared.release() }
+        #endif
     }
-    #endif
 }
 
 #if os(macOS)

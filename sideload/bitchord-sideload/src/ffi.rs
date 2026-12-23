@@ -162,6 +162,11 @@ pub struct ProxyStatus {
 }
 
 #[uniffi::export]
+pub fn take_loopback_wakeups() -> u64 {
+    crate::wg::WAKEUPS.swap(0, std::sync::atomic::Ordering::Relaxed)
+}
+
+#[uniffi::export]
 pub fn loopback_proxy_status() -> ProxyStatus {
     let g = PROXY.lock().unwrap_or_else(|p| p.into_inner());
     let Some(p) = g.as_ref() else {

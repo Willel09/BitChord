@@ -1023,21 +1023,27 @@ final class WidgetStatePublisher {
     private var artFile: (entryId: String, digest: Int, name: String?) = ("", 0, nil)
     private var lastArgs: (entry: QueueEntry, isPlaying: Bool, canNext: Bool, canPrevious: Bool)?
     private var artFetchFor: String?
+    private var artFetchTask: Task<Void, Never>?
+    private var failedCover: (id: String, url: String, at: Date)?
 
     /// The widget's own cover fetch, for publishes that arrive without bytes
     /// and no cover yet: the player's artwork refresh normally supplies them,
     /// but the widget must not depend on that re-publish landing.
     private func fetchMissingArtwork(for entry: QueueEntry) {
         guard artFetchFor != entry.id, let raw = entry.thumbnailUrl, !raw.isEmpty else { return }
+        if let failedCover, failedCover.id == entry.id, failedCover.url == raw,
+           Date().timeIntervalSince(failedCover.at) < 60 { return }
+        artFetchTask?.cancel()
         artFetchFor = entry.id
         let sized = SharedArtwork.sized(raw, 544) ?? raw
         let headers = LocalArtwork.isReference(sized) ? [:] : WebDavBridge.shared.playbackHeaders(fileUrl: sized)
         let id = entry.id
-        Task { [weak self] in
+        artFetchTask = Task { [weak self] in
             let data = await ArtworkRequests.shared.data(url: sized, headers: headers)
-            guard let self, self.artFetchFor == id else { return }
+            guard !Task.isCancelled, let self, self.artFetchFor == id else { return }
             self.artFetchFor = nil
             guard let data, !data.isEmpty else {
+                self.failedCover = (id, raw, Date())
                 PlaybackDebugLog.shared.record("Widget artwork: cover fetch returned nothing", about: id)
                 return
             }
@@ -1066,6 +1072,7 @@ final class WidgetStatePublisher {
         let keepPrevious = entry.artworkData == nil && artFile.entryId == entry.id && artFile.name != nil
         let artwork = entry.artworkData
         if artwork == nil && !keepPrevious { fetchMissingArtwork(for: entry) }
+        else if artFetchFor != nil { artFetchTask?.cancel(); artFetchFor = nil }
         let isExplicit = entry.isExplicit ?? false
         let progress = progressSource?()
         let upNext = progress?.upNext
@@ -1081,7 +1088,7 @@ final class WidgetStatePublisher {
         // A new file name per cover: the widget never reads a half-replaced
         // file, and a changed name is a changed snapshot for WidgetKit.
         let newArtName = "widget-art-\(String(UInt(bitPattern: artworkDigest), radix: 16)).jpg"
-        let keptName = keepPrevious ? artFile.name : nil
+        let keptName = artFile.entryId == entry.id && artworkDigest == artFile.digest ? artFile.name : nil
         if let artwork, artFile.digest != artworkDigest || artFile.entryId != entry.id {
             artFile = (entry.id, artworkDigest, newArtName)
             WidgetShortcutsPublisher.shared.notePlayed(
@@ -1155,12 +1162,14 @@ final class WidgetStatePublisher {
     private func scheduleReload(revision: Int) {
         guard revision > reloadedRevision else { return }
         pendingReload?.cancel()
-        let delay = max(0, 1 - Date().timeIntervalSince(lastReloadAt))
+        // Give the initial artwork fetch a chance to join the track change.
+        let delay = max(artFetchFor == nil ? 0 : 0.65, 1 - Date().timeIntervalSince(lastReloadAt))
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
             self.reloadedRevision = max(self.reloadedRevision, revision)
             self.lastReloadAt = Date()
             self.pendingReload = nil
+            PowerDiagnostics.shared.note(.widgetReload)
             WidgetCenter.shared.reloadTimelines(ofKind: "BitChordMediaWidget")
             #if os(iOS)
             ControlCenter.shared.reloadControls(ofKind: "BitChordPlayPauseControl")

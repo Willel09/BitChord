@@ -705,18 +705,32 @@ struct VideoSurface<Fallback: View>: View {
 struct VideoSurfaceLifecycle: ViewModifier {
     let controller: PlaybackController
     @Environment(\.scenePhase) private var scenePhase
+    #if os(macOS)
+    @Environment(\.windowOnScreen) private var onScreen
+    #else
+    // Let the iOS scene and PiP gate own background video.
+    private let onScreen = true
+    #endif
     @AppStorage("show_music_videos") private var showMusicVideos = false
     @AppStorage("video_over_cellular") private var videoOverCellular = false
     @State private var registered = false
     @State private var windowVisible = true
+    @State private var counted = false
+
+    private func countSurface(_ visible: Bool) {
+        guard visible != counted else { return }
+        counted = visible
+        VideoPlayback.shared.setSurfaceVisible(visible, videoId: visible ? controller.current?.videoId : nil)
+    }
 
     func body(content: Content) -> some View {
         content
         .onWindowVisibilityChange { visible in
-            guard windowVisible != visible else { return }
             windowVisible = visible
-            guard registered else { return }
-            VideoPlayback.shared.setSurfaceVisible(visible, videoId: controller.current?.videoId)
+            if registered { countSurface(visible && onScreen) }
+        }
+        .onChange(of: onScreen) { _, visible in
+            if registered { countSurface(visible && windowVisible) }
         }
         .onAppear {
             guard !registered else { return }
@@ -746,12 +760,12 @@ struct VideoSurfaceLifecycle: ViewModifier {
             VideoPlayback.shared.setActive(scenePhase == .active)
             VideoPlayback.shared.refreshNetworkPolicy()
             VideoPlayback.shared.setEnabled(showMusicVideos)
-            if windowVisible { VideoPlayback.shared.setSurfaceVisible(true, videoId: controller.current?.videoId) }
+            countSurface(windowVisible && onScreen)
         }
         .onDisappear {
             guard registered else { return }
             registered = false
-            if windowVisible { VideoPlayback.shared.setSurfaceVisible(false, videoId: nil) }
+            countSurface(false)
         }
         .onChange(of: controller.current?.videoId) { _, id in
             guard registered else { return }

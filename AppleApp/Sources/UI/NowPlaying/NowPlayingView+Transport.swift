@@ -390,6 +390,7 @@ extension NowPlayingView {
 }
 
 private struct QualityCaption: View {
+    @Environment(\.playbackMotionAllowed) private var motion
     let badge: PlaybackQualityBadge
     let reducedMotion: Bool
 
@@ -408,7 +409,7 @@ private struct QualityCaption: View {
         .foregroundStyle(.white.opacity(badge.premium ? 0.7 : 0.45))
         .opacity(badge.searching && active ? 0.48 : 1)
         .overlay {
-            if badge.premium && !reducedMotion {
+            if badge.premium && motion && !reducedMotion {
                 GeometryReader { area in
                     LinearGradient(colors: [.clear, .white.opacity(0.7), .clear],
                                    startPoint: .leading, endPoint: .trailing)
@@ -417,9 +418,9 @@ private struct QualityCaption: View {
                 .mask { label }
             }
         }
-        .task(id: [badge.searching, badge.premium, reducedMotion]) {
+        .task(id: [badge.searching, badge.premium, reducedMotion, motion]) {
             active = false
-            guard !reducedMotion, badge.searching || badge.premium else { return }
+            guard motion, !reducedMotion, badge.searching || badge.premium else { return }
             withAnimation(.easeInOut(duration: badge.searching ? 0.9 : 2.8)
                 .repeatForever(autoreverses: badge.searching)) { active = true }
         }

@@ -625,6 +625,7 @@ private struct HomeFeedSkeleton: View {
 /// The Recents placeholder uses the same moving highlight sweep as upstream's
 /// shimmer blocks, while respecting the listener's Reduce Motion setting.
 private struct RecentsSkeletonBlock: View {
+    @Environment(\.visualMotionAllowed) private var motion
     let height: CGFloat
     var cornerRadius: CGFloat = 6
     @State private var sweep = false
@@ -635,7 +636,7 @@ private struct RecentsSkeletonBlock: View {
             ZStack(alignment: .leading) {
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                     .fill(DS.Palette.highlight)
-                if !reduceMotion {
+                if motion && !reduceMotion {
                     LinearGradient(
                         colors: [.clear, .white.opacity(0.10), .clear],
                         startPoint: .leading,

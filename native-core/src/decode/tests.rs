@@ -361,6 +361,26 @@ fn sbr_and_ps_aot_are_he_aac() {
 }
 
 #[test]
+fn batched_compaction_preserves_cursor_and_seek_history() {
+    const MIB: usize = 1 << 20;
+    let mut buf = StreamBuffer {
+        data: vec![0; 6 * MIB],
+        start: 17,
+        read_pos: 17,
+        total_len: None,
+        fetch_dead: false,
+        fetch_error: None,
+    };
+    buf.data[5 * MIB] = 42;
+    buf.advance(5 * MIB - 1);
+    assert_eq!(buf.start, 17);
+    buf.advance(1);
+    assert_eq!(buf.cursor(), Some(4 * MIB));
+    assert_eq!(buf.data[buf.cursor().unwrap()], 42);
+    assert_eq!(buf.loaded(), MIB as u64);
+}
+
+#[test]
 fn stream_buffer_loaded_is_zero_when_cursor_is_behind_window() {
     let buf = StreamBuffer {
         data: vec![],

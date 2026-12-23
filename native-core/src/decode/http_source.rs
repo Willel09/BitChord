@@ -48,6 +48,19 @@ pub(super) struct StreamBuffer {
 }
 
 impl StreamBuffer {
+    pub(super) fn advance(&mut self, count: usize) {
+        self.read_pos += count as u64;
+        // Retain at least 4 MiB for seeks. Moving the whole read-ahead
+        // window on every small decoder read costs gigabytes of copies.
+        const KEEP_BEHIND: u64 = 4 * HTTP_CHUNK;
+        let consumed = self.read_pos - self.start;
+        if consumed >= KEEP_BEHIND + HTTP_CHUNK {
+            let cut = consumed - KEEP_BEHIND;
+            self.data.drain(..cut as usize);
+            self.start += cut;
+        }
+    }
+
     pub(super) fn end(&self) -> u64 {
         self.start + self.data.len() as u64
     }
@@ -100,6 +113,18 @@ pub(super) struct HttpMediaSource {
 }
 
 impl HttpMediaSource {
+    fn stop_fetch(&self) {
+        // Serialize the stop with the producer entering the full-buffer wait.
+        {
+            let _guard = lock_buf(&self.state.buffer);
+            self.state.kill.store(true, Ordering::SeqCst);
+            self.state.cond.notify_all();
+        }
+        if let Some(handle) = lock_handle(&self.fetcher).take() {
+            let _ = handle.join();
+        }
+    }
+
     pub(super) fn open(url: &str, headers: &HashMap<String, String>) -> Result<Self, String> {
         let state = Arc::new(FetchState {
             buffer: Mutex::new(StreamBuffer {
@@ -160,6 +185,8 @@ impl HttpMediaSource {
 /// upstream `ChunkedDataSource` (2 MiB there; 1 MiB here because some
 /// networks 403 a first range larger than that).
 pub(super) const HTTP_CHUNK: u64 = 1 * 1024 * 1024;
+const READ_AHEAD: u64 = 32 * HTTP_CHUNK;
+const RESUME_AT: u64 = READ_AHEAD - HTTP_CHUNK;
 
 pub(super) fn fetch_loop(
     url: String,
@@ -269,21 +296,11 @@ pub(super) fn fetch_loop(
                     let mut buf = lock_buf(&state.buffer);
                     buf.data.extend_from_slice(&chunk[..n]);
                     state.cond.notify_all();
-                }
-                loop {
-                    if state.kill.load(Ordering::SeqCst)
-                        || state.generation.load(Ordering::SeqCst) != generation
-                    {
-                        return Ok(());
+                    if buf.loaded() >= READ_AHEAD {
+                        while buf.loaded() > RESUME_AT && !state.kill.load(Ordering::SeqCst) {
+                            buf = state.cond.wait(buf).unwrap_or_else(|e| e.into_inner());
+                        }
                     }
-                    let buffered = {
-                        let buf = lock_buf(&state.buffer);
-                        buf.loaded() as i64
-                    };
-                    if buffered < 32 * 1024 * 1024 {
-                        break;
-                    }
-                    std::thread::sleep(std::time::Duration::from_millis(50));
                 }
             }
             if got == 0 {
@@ -321,18 +338,9 @@ impl Read for HttpMediaSource {
                 if available > 0 {
                     let take = out.len().min(available);
                     out[..take].copy_from_slice(&buf.data[offset..offset + take]);
-                    buf.read_pos += take as u64;
-                    // Drop consumed bytes behind a 4 MB window so the buffer does
-                    // not grow without bound on long tracks.
-                    const KEEP_BEHIND: usize = 4 * 1024 * 1024;
-                    let consumed = buf
-                        .read_pos
-                        .saturating_sub(buf.start)
-                        .min(buf.data.len() as u64) as usize;
-                    if consumed > KEEP_BEHIND {
-                        let cut = consumed - KEEP_BEHIND;
-                        buf.data.drain(..cut);
-                        buf.start += cut as u64;
+                    buf.advance(take);
+                    if available as u64 > RESUME_AT && buf.loaded() <= RESUME_AT {
+                        self.state.cond.notify_all();
                     }
                     return Ok(take);
                 }
@@ -370,13 +378,11 @@ impl Seek for HttpMediaSource {
         // `start` or the next read underflows.
         if target < buf.start || target > buf.end() {
             drop(buf);
-            self.state.kill.store(true, Ordering::SeqCst);
-            if let Some(handle) = lock_handle(&self.fetcher).take() {
-                let _ = handle.join();
-            }
+            self.stop_fetch();
             self.spawn_fetch(target);
         } else {
             buf.read_pos = target;
+            self.state.cond.notify_all();
         }
         Ok(target)
     }
@@ -394,11 +400,7 @@ impl MediaSource for HttpMediaSource {
 
 impl Drop for HttpMediaSource {
     fn drop(&mut self) {
-        self.state.kill.store(true, Ordering::SeqCst);
-        self.state.cond.notify_all();
-        if let Some(handle) = lock_handle(&self.fetcher).take() {
-            let _ = handle.join();
-        }
+        self.stop_fetch();
     }
 }
 
