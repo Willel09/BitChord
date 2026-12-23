@@ -792,6 +792,7 @@ private struct RecentTrackRow: View {
             } label: {
                 HStack(spacing: 12) {
                     ArtworkView(url: card.thumbnailUrl, data: nil, side: 48)
+                        .playlistCover(card.browseId)
                         .clipShape(.rect(cornerRadius: DS.Metrics.artRadius, style: .continuous))
                         .modifier(NowPlayingCardAccent(
                             isCurrent: isCurrentTrack,

@@ -68,6 +68,7 @@ struct BitChordApp: App {
                 .modifier(MacWindowAccountToolbar())
                 .allowsWindowActivationEvents(true)
                 #endif
+                .modifier(PlaylistCoverEditorHost())
                 .environment(controller)
                 .environment(appModel)
                 .environment(auth)

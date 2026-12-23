@@ -285,6 +285,7 @@ private struct HomePinTile: View {
     private var tileContent: some View {
         HStack(spacing: 10) {
             ArtworkView(url: pin.artworkUrl, data: nil, side: art)
+                .playlistCover(pin.id)
                 .frame(width: art, height: art)
                 .clipShape(pin.kind == .artist
                     ? AnyShape(.circle)

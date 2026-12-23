@@ -659,6 +659,7 @@ struct RootView: View {
                                 artworkUrl: playlist.thumbnailUrl
                             ) {
                                 ArtworkView(url: playlist.thumbnailUrl, data: nil, side: DS.Metrics.rowArt)
+                                    .playlistCover(playlist.browseId)
                                     .frame(width: DS.Metrics.rowArt, height: DS.Metrics.rowArt)
                                     .clipShape(.rect(cornerRadius: DS.Metrics.artRadius, style: .continuous))
                             }
@@ -775,6 +776,7 @@ struct RootView: View {
         }
         .contextMenu {
             HomePinMenuButton(browseId: id, title: title, subtitle: subtitle, artworkUrl: artworkUrl)
+            PlaylistCoverMenuItems(playlistId: id, title: title)
         }
     }
 
@@ -944,7 +946,7 @@ struct RootView: View {
                             Label {
                                 Text(playlist.title)
                             } icon: {
-                                if let art = sidebarArtwork[playlist.playlistId] {
+                                if let art = PlaylistCovers.shared.sidebarTile(for: "VL" + playlist.playlistId, side: SidebarArtwork.side) ?? sidebarArtwork[playlist.playlistId] {
                                     Image(uiImage: art).renderingMode(.original)
                                 } else {
                                     Image(systemName: "music.note.list")

@@ -1029,6 +1029,7 @@ struct BrowseActionButtons: View {
                 Button("Rename Playlist…", systemImage: "pencil") {
                     appModel.playlistRename = PlaylistRenameRequest(browseId: browseId, title: card.title)
                 }
+                PlaylistCoverMenuItems(playlistId: browseId, title: card.title)
             }
             if browseId.hasPrefix("VL") || browseId.hasPrefix("MPRE") || browseId.hasPrefix("OLAK") {
                 Button("Save to Library", systemImage: "plus.app") {

@@ -337,13 +337,14 @@ struct DetailView: View {
                 pageWash(tint: tint)
             }
         }
-        .task(id: page.thumbnailUrl) {
+        .task(id: "\(page.thumbnailUrl ?? "")|\(PlaylistCovers.shared.revision(browseId) ?? 0)") {
             // A pinned item keeps its Home tile current from the page itself.
             HomePins.shared.refresh(
                 browseId: browseId, title: page.title,
                 subtitle: page.subtitle, artworkUrl: page.thumbnailUrl
             )
-            headerArt = await loadHeaderArt(page.thumbnailUrl)
+            // A custom playlist cover is the header art (and so the page's tint).
+            if let cover = PlaylistCovers.shared.data(for: browseId) { headerArt = cover } else { headerArt = await loadHeaderArt(page.thumbnailUrl) }
             await loadCanvas(page)
         }
     }
@@ -389,6 +390,7 @@ struct DetailView: View {
                     } label: {
                         Label("Rename Playlist", systemImage: "pencil")
                     }
+                    PlaylistCoverMenuItems(playlistId: browseId, title: page.title)
                     Button {
                         privacyPresented = true
                     } label: {
@@ -621,6 +623,7 @@ struct DetailView: View {
         ZStack {
             ArtworkView(url: page.thumbnailUrl, data: headerArt, side: side)
                 .clipShape(RoundedRectangle(cornerRadius: DS.Metrics.artRadius, style: .continuous))
+                .playlistCoverDropTarget(browseId, title: page.title, enabled: page.playlistOwned == true)
             if let canvasURL {
                 CanvasPlayer(url: canvasURL, fallbackURL: canvasFallbackURL, isPlaying: true)
                     .frame(width: side, height: side)
@@ -881,6 +884,7 @@ struct DetailView: View {
                     renameTitle = page.title
                     renamePresented = true
                 }
+                PlaylistCoverMenuItems(playlistId: browseId, title: page.title)
                 Button("Privacy: \(privacy.capitalized)") {
                     privacyPresented = true
                 }

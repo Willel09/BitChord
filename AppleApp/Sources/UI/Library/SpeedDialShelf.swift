@@ -129,6 +129,7 @@ private struct SpeedDialTile: View {
         ShelfCardTap(card: card, preferTrack: preferTrack) {
             HStack(spacing: 12) {
                 ArtworkView(url: card.thumbnailUrl, data: nil, side: speedDialTileHeight, fill: true)
+                    .playlistCover(card.browseId)
                     .frame(width: speedDialTileHeight, height: speedDialTileHeight)
                     .clipped()
                     .overlay {
