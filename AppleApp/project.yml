@@ -20,8 +20,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5"
-    MARKETING_VERSION: "1.2.15"
-    CURRENT_PROJECT_VERSION: "35"
+    MARKETING_VERSION: "1.2.16"
+    CURRENT_PROJECT_VERSION: "36"
     BITCHORD_BUILD_REVISION: "unknown"
     # Stable unless a release script overrides it; the app reads this stamp to
     # decide which update channel a build belongs to by default.
