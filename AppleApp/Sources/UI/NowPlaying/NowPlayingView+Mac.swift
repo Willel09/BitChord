@@ -23,11 +23,7 @@ extension NowPlayingView {
         // two-column layout whose columns cannot hold what they are given.
         GeometryReader { geo in
             ZStack {
-                MeshBackdrop(
-                    seed: controller.current?.id.hashValue ?? 0,
-                    artwork: controller.current?.artworkData,
-                    style: .player
-                )
+                PlayerBackdrop(entry: controller.current, isPlaying: controller.isPlaying)
                 .ignoresSafeArea()
                 .allowsHitTesting(false)
                 if usesBlurredArtworkBackdrop(width: geo.size.width, height: geo.size.height) {
@@ -43,7 +39,7 @@ extension NowPlayingView {
                         .ignoresSafeArea()
                         .allowsHitTesting(false)
                         .transition(.opacity)
-                    } else {
+                    } else if !fluidBackdropOn || videoShowing {
                         FullArtworkBlurBackdrop(entry: controller.current)
                             .ignoresSafeArea()
                             .allowsHitTesting(false)

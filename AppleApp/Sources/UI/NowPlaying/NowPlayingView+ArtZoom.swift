@@ -15,14 +15,14 @@ extension NowPlayingView {
         controller.current != nil && !VideoPlayback.shared.showsVideo
     }
 
-    /// `shrinksOnPause`: the contained sleeve is drawn at the paused scale
-    /// inside its slot; the full-bleed banner is not.
-    func artZoomSource(shrinksOnPause: Bool) -> MacArtZoomSource {
+    /// `pausedScale`: how far the art is drawn shrunk inside its slot while
+    /// paused (the card and the banner shrink by different amounts).
+    func artZoomSource(pausedScale: CGFloat) -> MacArtZoomSource {
         MacArtZoomSource(
             available: artZoomAvailable,
             shown: artZoomShown,
             title: controller.current?.title ?? "Nothing playing",
-            onFrame: { artZoomSourceFrame = $0; artZoomSourceShrinks = shrinksOnPause },
+            onFrame: { artZoomSourceFrame = $0; artZoomSourcePausedScale = pausedScale },
             toggle: { toggleArtZoom() }
         )
     }
@@ -71,7 +71,7 @@ extension NowPlayingView {
                 y: max(56, (size.height - side - caption) / 2),
                 width: side, height: side
             )
-            let source = artZoomSourceRect(drawnScale: controller.isPlaying || !artZoomSourceShrinks ? 1 : PlayerArtMotion.pausedScale)
+            let source = artZoomSourceRect(drawnScale: controller.isPlaying || motionReduced || !PlayerArtMotion.enabled ? 1 : artZoomSourcePausedScale)
             let open = artZoomExpanded
             // Reduce Motion: no travel, the enlarged card cross-fades in place.
             let rect = (open || reduced || source.width <= 0) ? target : source

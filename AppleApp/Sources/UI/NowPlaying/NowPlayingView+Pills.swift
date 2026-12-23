@@ -16,6 +16,15 @@ extension NowPlayingView {
     /// Title and artist, with the like and the overflow menu beside them.
     var creditsRow: some View { creditsRow(showsMore: true) }
 
+    /// Apple Music on the Mac sets a larger title than the phone.
+    static var creditsTitleSize: CGFloat {
+        #if os(macOS)
+        25
+        #else
+        22
+        #endif
+    }
+
     /// `showsMore` drops the overflow menu where the player header already
     /// carries it (the iOS portrait player), so it is never on screen twice.
     func creditsRow(showsMore: Bool) -> some View {
@@ -24,13 +33,18 @@ extension NowPlayingView {
         // crawling title), and the like heart on the right.
         let current = controller.current
         let scrolls = pane == .main
+        #if os(macOS)
+        // Apple Music on the Mac tints the artist with the cover's accent.
+        let artistColor = PlayerAccent.shared.artistTint
+        #else
         let artistColor = DS.Palette.textSubdued
+        #endif
         return HStack(alignment: .center, spacing: 0) {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Marquee(enabled: scrolls, onOverflowChange: { titleCrawls = $0 }) {
                         Text(current?.title ?? "Nothing playing")
-                            .scaledFont(size: 22, weight: .bold)
+                            .scaledFont(size: Self.creditsTitleSize, weight: .bold)
                             .tracking(-0.3)
                             .foregroundStyle(DS.Palette.textPrimary)
                             // Legibility shadow: white text over a bright sleeve.

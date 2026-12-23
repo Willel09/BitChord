@@ -69,6 +69,16 @@ extension NowPlayingView {
             )
     }
 
+    /// The carousel stays inside its slot where other content sits beside
+    /// the art (Mac and iPad); on the phone it spans the screen.
+    var carouselClipsToSlot: Bool {
+        #if os(macOS)
+        true
+        #else
+        isIPad
+        #endif
+    }
+
     /// The one hero predicate: the stage, the header placement and the
     /// close-swipe zone all ask this, so they never disagree about whether
     /// the full-bleed banner (still art, canvas or a music video in it) is up.
@@ -271,7 +281,7 @@ extension NowPlayingView {
             // remaining height above the controls.
             .frame(width: side, height: side)
             #if os(macOS)
-            .modifier(artZoomSource(shrinksOnPause: false))
+            .modifier(artZoomSource(pausedScale: PlayerArtMotion.heroPausedScale))
             #endif
             // The playback origin lives in the player header ("PLAYING
             // FROM"), which floats over the banner's top edge on iOS.
@@ -295,19 +305,18 @@ extension NowPlayingView {
             #endif
         } else {
             VideoSurface(cornerRadius: PlayerArtStyle.radius, announcesLoading: true, presentation: .card) {
-                ArtworkSwap(id: controller.current?.id) {
-                    SleeveArt(
-                        entry: controller.current,
-                        canvasURL: controller.canvasURL,
-                        fallbackURL: controller.canvasFallbackURL,
-                        isPlaying: controller.isPlaying,
-                        canvasActive: !VideoPlayback.shared.showsVideo,
-                        side: side
-                    )
-                }
+                // Apple Music's card: swipe sideways to skip, slides on
+                // every track change (ArtworkCarousel).
+                ArtworkCarousel(
+                    side: side,
+                    canvasActive: !VideoPlayback.shared.showsVideo,
+                    swipeEnabled: !VideoPlayback.shared.showsVideo,
+                    clipsToSlot: carouselClipsToSlot
+                )
             }
+            .playerArtMatch(playerArtNamespace)
             #if os(macOS)
-            .modifier(artZoomSource(shrinksOnPause: true))
+            .modifier(artZoomSource(pausedScale: PlayerArtMotion.sleevePausedScale))
             #endif
             .padding(.top, 12)
             .padding(.bottom, 20)

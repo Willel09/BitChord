@@ -35,6 +35,8 @@ struct NowPlayingView: View {
     // for a fresh install. Persisting this here also keeps rotation/reopening
     // from unexpectedly dropping a listener into lyrics.
     @State var pane: PlayerPane = PlayerPane.restored
+    /// Shared-element morph between the big card and the lyrics header.
+    @Namespace var playerArtNamespace
     #if os(macOS)
     /// The trailing spacer that puts AirPlay as far from the right edge as
     /// Back is from the left.
@@ -45,7 +47,7 @@ struct NowPlayingView: View {
     @State var artZoomShown = false
     @State var artZoomExpanded = false
     @State var artZoomSourceFrame: CGRect = .zero
-    @State var artZoomSourceShrinks = true
+    @State var artZoomSourcePausedScale: CGFloat = 1
     #endif
     @State var lyricsControlsOpen = true
     @State var queueControlsOpen = true
@@ -336,8 +338,12 @@ struct NowPlayingView: View {
 
     /// Upstream `AppSettings.fullBleedArtwork`: the portrait sleeve runs as a
     /// full-bleed banner rather than a card.
-    var fullBleedOn: Bool {
-        PlatformSettings.shared.getBoolean(key: "full_bleed_artwork", default: true)
+    var fullBleedOn: Bool { FullBleedDefault.value }
+
+    /// The moving artwork backdrop (FluidArtworkBackdrop) rather than the
+    /// legacy single wash.
+    var fluidBackdropOn: Bool {
+        !PlatformSettings.shared.getBoolean(key: "legacy_mesh_gradient", default: false)
     }
 
     /// Upstream `AppSettings.hideSongStatus`: hides the playback-origin
@@ -487,3 +493,23 @@ final class KeepAwakeAssertion {
     }
 }
 #endif
+
+/// Apple Music's inset card is the player's default; the edge-to-edge banner
+/// (Settings ▸ Appearance ▸ Full-Screen Cover Art) stays an option. It used
+/// to be on by default, so it is switched off once for every install; any
+/// later choice in Settings is kept.
+enum FullBleedDefault {
+    static let key = "full_bleed_artwork"
+    private static let migration: Void = {
+        let defaults = UserDefaults.standard
+        let marker = "full_bleed_card_default_migrated"
+        guard !defaults.bool(forKey: marker) else { return }
+        defaults.set(false, forKey: key)
+        defaults.set(true, forKey: marker)
+    }()
+
+    static var value: Bool {
+        _ = migration
+        return PlatformSettings.shared.getBoolean(key: key, default: false)
+    }
+}
