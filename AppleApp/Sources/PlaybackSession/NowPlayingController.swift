@@ -1019,6 +1019,35 @@ final class WidgetStatePublisher {
     /// Position/duration/up-next for the widget's progress line and "Up next"
     /// row, read at publish time (set by PlaybackController).
     var progressSource: (() -> (position: Double, duration: Double, upNext: QueueEntry?))?
+    /// The cover currently on disk for the widget, by track.
+    private var artFile: (entryId: String, digest: Int, name: String?) = ("", 0, nil)
+    private var lastArgs: (entry: QueueEntry, isPlaying: Bool, canNext: Bool, canPrevious: Bool)?
+    private var artFetchFor: String?
+
+    /// The widget's own cover fetch, for publishes that arrive without bytes
+    /// and no cover yet: the player's artwork refresh normally supplies them,
+    /// but the widget must not depend on that re-publish landing.
+    private func fetchMissingArtwork(for entry: QueueEntry) {
+        guard artFetchFor != entry.id, let raw = entry.thumbnailUrl, !raw.isEmpty else { return }
+        artFetchFor = entry.id
+        let sized = SharedArtwork.sized(raw, 544) ?? raw
+        let headers = LocalArtwork.isReference(sized) ? [:] : WebDavBridge.shared.playbackHeaders(fileUrl: sized)
+        let id = entry.id
+        Task { [weak self] in
+            let data = await ArtworkRequests.shared.data(url: sized, headers: headers)
+            guard let self, self.artFetchFor == id else { return }
+            self.artFetchFor = nil
+            guard let data, !data.isEmpty else {
+                PlaybackDebugLog.shared.record("Widget artwork: cover fetch returned nothing", about: id)
+                return
+            }
+            // Superseded meanwhile (another track, or bytes already published).
+            guard let last = self.lastArgs, last.entry.id == id, self.artFile.name == nil else { return }
+            var covered = last.entry
+            covered.artworkData = data
+            self.publish(entry: covered, isPlaying: last.isPlaying, canNext: last.canNext, canPrevious: last.canPrevious)
+        }
+    }
 
     func publish(entry: QueueEntry?, isPlaying: Bool, canNext: Bool, canPrevious: Bool) {
         guard let entry else { return }
@@ -1030,20 +1059,39 @@ final class WidgetStatePublisher {
         ) != nil else { return }
         let title = entry.title
         let artist = entry.artist
+        lastArgs = (entry, isPlaying, canNext, canPrevious)
+        // Several publishers pass an entry without bytes (the load path, queue
+        // edits) while the same track's cover is already published: keep that
+        // cover instead of blanking the widget until the next art publish.
+        let keepPrevious = entry.artworkData == nil && artFile.entryId == entry.id && artFile.name != nil
         let artwork = entry.artworkData
+        if artwork == nil && !keepPrevious { fetchMissingArtwork(for: entry) }
         let isExplicit = entry.isExplicit ?? false
-        let artworkURL = Self.artworkFileURL()
         let progress = progressSource?()
         let upNext = progress?.upNext
         let entryDuration = entry.durationSeconds
         let duration = entryDuration > 0 ? entryDuration : (progress?.duration ?? 0)
         let rawPosition = progress?.position ?? 0
         let position = duration > 0 && rawPosition.isFinite ? min(max(rawPosition, 0), duration) : 0
-        let artworkDigest = Self.digest(artwork)
+        let artworkDigest = keepPrevious ? artFile.digest : Self.digest(artwork)
         let cachedTint: Int?? = lastTintKey == artworkDigest ? .some(lastTint) : .none
         let key = "\(entry.id)|\(title)|\(artist)|\(isPlaying)|\(canNext)|\(canPrevious)|\(artworkDigest)|\(upNext?.id ?? "")"
         if key != lastPublishedKey { lastPublishedKey = key; committedRevision += 1 }
         let revision = committedRevision
+        // A new file name per cover: the widget never reads a half-replaced
+        // file, and a changed name is a changed snapshot for WidgetKit.
+        let newArtName = "widget-art-\(String(UInt(bitPattern: artworkDigest), radix: 16)).jpg"
+        let keptName = keepPrevious ? artFile.name : nil
+        if let artwork, artFile.digest != artworkDigest || artFile.entryId != entry.id {
+            artFile = (entry.id, artworkDigest, newArtName)
+            WidgetShortcutsPublisher.shared.notePlayed(
+                id: entry.id, videoId: entry.videoId, title: title, artist: artist,
+                coverJPEG: artwork
+            )
+        } else if artwork == nil && !keepPrevious {
+            artFile = (entry.id, 0, nil)
+        }
+        let entryId = entry.id
         writeQueue.async { [weak self] in
             guard let defaults = UserDefaults(suiteName: group) else { return }
             defaults.set(title, forKey: WidgetKeys.title)
@@ -1057,12 +1105,39 @@ final class WidgetStatePublisher {
             defaults.set(duration, forKey: WidgetKeys.duration)
             defaults.set(upNext?.title, forKey: WidgetKeys.upNextTitle)
             defaults.set(upNext?.artist, forKey: WidgetKeys.upNextArtist)
+            if let problem = defaults.string(forKey: WidgetKeys.artworkReadError) {
+                PlaybackDebugLog.shared.record("Widget artwork read failed: \(problem)")
+                defaults.removeObject(forKey: WidgetKeys.artworkReadError)
+            }
             var tint: Int?
-            if let artwork, let url = artworkURL, let jpeg = Self.downsampledJPEG(artwork, maxEdge: 600) {
-                try? jpeg.write(to: url, options: .atomic)
-                defaults.set(url.path, forKey: WidgetKeys.artworkPath)
-                tint = cachedTint ?? WidgetArtworkTint.rgb(fromImageData: jpeg)
+            if let keptName {
+                // Same track, cover already on disk: leave file and tint as they are.
+                tint = cachedTint ?? (defaults.object(forKey: WidgetKeys.tintRGB) as? Int)
+                defaults.set(keptName, forKey: WidgetKeys.artworkFile)
+            } else if let artwork {
+                if let url = WidgetArtworkFiles.url(newArtName),
+                   let jpeg = WidgetArtworkFiles.jpeg(artwork, maxEdge: 600) {
+                    do {
+                        try WidgetArtworkFiles.write(jpeg, to: url)
+                        defaults.set(newArtName, forKey: WidgetKeys.artworkFile)
+                        defaults.set(url.path, forKey: WidgetKeys.artworkPath)
+                        WidgetArtworkFiles.prune(prefix: "widget-art-", keeping: [newArtName])
+                        tint = cachedTint ?? WidgetArtworkTint.rgb(fromImageData: jpeg)
+                    } catch {
+                        PlaybackDebugLog.shared.record("Widget artwork write failed: \(error.localizedDescription)", about: entryId)
+                        defaults.removeObject(forKey: WidgetKeys.artworkFile)
+                        defaults.removeObject(forKey: WidgetKeys.artworkPath)
+                    }
+                } else {
+                    PlaybackDebugLog.shared.record(
+                        "Widget artwork: couldn't decode \(artwork.count) bytes of cover (container \(WidgetArtworkFiles.container == nil ? "missing" : "ok"))",
+                        about: entryId
+                    )
+                    defaults.removeObject(forKey: WidgetKeys.artworkFile)
+                    defaults.removeObject(forKey: WidgetKeys.artworkPath)
+                }
             } else {
+                defaults.removeObject(forKey: WidgetKeys.artworkFile)
                 defaults.removeObject(forKey: WidgetKeys.artworkPath)
             }
             defaults.set(tint, forKey: WidgetKeys.tintRGB)
@@ -1102,26 +1177,5 @@ final class WidgetStatePublisher {
         h.combine(data.prefix(64))
         h.combine(data.suffix(64))
         return h.finalize()
-    }
-
-    nonisolated private static func downsampledJPEG(_ data: Data, maxEdge: Int) -> Data? {
-        guard let src = CGImageSourceCreateWithData(data as CFData, nil),
-              let image = CGImageSourceCreateThumbnailAtIndex(src, 0, [
-                  kCGImageSourceCreateThumbnailFromImageAlways: true,
-                  kCGImageSourceThumbnailMaxPixelSize: maxEdge,
-                  kCGImageSourceCreateThumbnailWithTransform: true,
-              ] as CFDictionary)
-        else { return nil }
-        let out = NSMutableData()
-        guard let dest = CGImageDestinationCreateWithData(out, "public.jpeg" as CFString, 1, nil) else { return nil }
-        CGImageDestinationAddImage(dest, image, [kCGImageDestinationLossyCompressionQuality: 0.8] as CFDictionary)
-        return CGImageDestinationFinalize(dest) ? out as Data : nil
-    }
-
-    nonisolated private static func artworkFileURL() -> URL? {
-        guard let container = FileManager.default.containerURL(
-            forSecurityApplicationGroupIdentifier: BitChordAppGroup.id
-        ) else { return nil }
-        return container.appendingPathComponent("widget-artwork.jpg")
     }
 }

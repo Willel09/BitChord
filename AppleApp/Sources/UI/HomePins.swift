@@ -56,6 +56,14 @@ final class HomePins {
            let decoded = try? JSONDecoder().decode([HomePin].self, from: data) {
             pins = Array(decoded.prefix(Self.maxPins))
         }
+        publishToWidget()
+    }
+
+    /// Mirrors the pins into the Pinned & Recent widget (covers cached locally).
+    private func publishToWidget() {
+        WidgetShortcutsPublisher.shared.updatePins(
+            pins.map { (id: $0.id, title: $0.title, subtitle: $0.subtitle, artworkUrl: $0.artworkUrl) }
+        )
     }
 
     var isFull: Bool { pins.count >= Self.maxPins }
@@ -161,6 +169,7 @@ final class HomePins {
         guard let data = try? JSONEncoder().encode(pins),
               let string = String(data: data, encoding: .utf8) else { return }
         PlatformSettings.shared.putString(key: Self.key, value: string)
+        publishToWidget()
     }
 }
 

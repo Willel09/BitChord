@@ -13,7 +13,7 @@ struct MediaWidgetProvider: TimelineProvider {
     func placeholder(in context: Context) -> MediaWidgetEntry { .sample }
 
     func getSnapshot(in context: Context, completion: @escaping (MediaWidgetEntry) -> Void) {
-        let entry = snapshot(family: context.family)
+        let entry = snapshot(family: context.family, displaySize: context.displaySize)
         // The widget gallery shows sample content rather than the empty state.
         completion(context.isPreview && !entry.hasSession ? .sample : entry)
     }
@@ -22,10 +22,10 @@ struct MediaWidgetProvider: TimelineProvider {
         // Single entry: freshness is push-driven by WidgetStatePublisher's
         // reloadTimelines, never polled (spec §9). Progress animates by itself
         // via ProgressView(timerInterval:).
-        completion(Timeline(entries: [snapshot(family: context.family)], policy: .never))
+        completion(Timeline(entries: [snapshot(family: context.family, displaySize: context.displaySize)], policy: .never))
     }
 
-    private func snapshot(family: WidgetFamily) -> MediaWidgetEntry {
+    private func snapshot(family: WidgetFamily, displaySize: CGSize) -> MediaWidgetEntry {
         #if os(iOS)
         let wantsArt = ![.accessoryCircular, .accessoryRectangular, .accessoryInline].contains(family)
         #else
@@ -43,8 +43,7 @@ struct MediaWidgetProvider: TimelineProvider {
             playing: defaults.bool(forKey: WidgetKeys.playing),
             canNext: defaults.bool(forKey: WidgetKeys.canNext),
             canPrevious: defaults.bool(forKey: WidgetKeys.canPrevious),
-            artwork: !wantsArt ? nil : defaults.string(forKey: WidgetKeys.artworkPath)
-                .flatMap { try? Data(contentsOf: URL(fileURLWithPath: $0)) },
+            artwork: wantsArt ? WidgetArtworkReader.cover(defaults: defaults, displaySize: displaySize) : nil,
             hasSession: true,
             isExplicit: defaults.bool(forKey: WidgetKeys.explicit),
             tintRGB: defaults.object(forKey: WidgetKeys.tintRGB) as? Int,
@@ -54,6 +53,49 @@ struct MediaWidgetProvider: TimelineProvider {
             upNextTitle: defaults.string(forKey: WidgetKeys.upNextTitle),
             upNextArtist: defaults.string(forKey: WidgetKeys.upNextArtist)
         )
+    }
+}
+
+/// Reads the published cover for a widget of `displaySize`: from the
+/// container by file name (absolute path as fallback), downscaled to stay
+/// inside WidgetKit's per-widget image budget. Problems are left in the
+/// group defaults for the app's diagnostics log.
+enum WidgetArtworkReader {
+    static func cover(defaults: UserDefaults, displaySize: CGSize) -> Data? {
+        let candidates = [
+            defaults.string(forKey: WidgetKeys.artworkFile).flatMap(WidgetArtworkFiles.url),
+            defaults.string(forKey: WidgetKeys.artworkPath).map { URL(fileURLWithPath: $0) },
+        ].compactMap { $0 }
+        guard !candidates.isEmpty else { return nil }
+        return load(candidates, maxEdge: maxEdge(for: displaySize), defaults: defaults)
+    }
+
+    static func load(_ urls: [URL], maxEdge: Int, defaults: UserDefaults?) -> Data? {
+        var problem: String?
+        for url in urls {
+            do {
+                let raw = try Data(contentsOf: url)
+                if let small = WidgetArtworkFiles.jpeg(raw, maxEdge: maxEdge) { return small }
+                problem = "undecodable \(url.lastPathComponent) (\(raw.count) bytes)"
+            } catch {
+                problem = "\(url.lastPathComponent): \((error as NSError).domain) \((error as NSError).code)"
+            }
+        }
+        if let problem { defaults?.set(problem, forKey: WidgetKeys.artworkReadError) }
+        return nil
+    }
+
+    /// Longest edge in pixels: about the widget's shorter side, capped so the
+    /// image area stays well under the widget's own pixel area.
+    static func maxEdge(for size: CGSize) -> Int {
+        #if os(iOS)
+        let scale = 3.0
+        #else
+        let scale = 2.0
+        #endif
+        let side = min(size.width, size.height)
+        guard side > 0 else { return 400 }
+        return min(480, Int(side * scale * 0.9))
     }
 }
 
@@ -78,6 +120,7 @@ struct BitChordMediaWidget: Widget {
 struct BitChordWidgetBundle: WidgetBundle {
     var body: some Widget {
         BitChordMediaWidget()
+        BitChordShortcutsWidget()
         #if os(iOS)
         BitChordPlayPauseControl()
         BitChordNextTrackControl()
