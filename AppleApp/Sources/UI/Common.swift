@@ -1012,6 +1012,8 @@ struct SongRow: View {
     /// swiping onto it shows it even on a row that isn't selected.
     @FocusState private var menuFocused: Bool
     @AccessibilityFocusState private var menuAccessibilityFocused: Bool
+    /// The placeholder "…" was activated: show the real menu on this row.
+    @State private var menuRequested = false
     /// Keyboard focus on this row, from the page's shared binding when there
     /// is one and from the row's own focus state always.
     private var isFocused: Bool { focusedLocally || rowFocus?.wrappedValue == entry.id }
@@ -1046,7 +1048,7 @@ struct SongRow: View {
     /// focused row, not just under the pointer.
     private var revealsControls: Bool {
         #if os(macOS)
-        hovering || isSelected || isFocused || menuFocused || menuAccessibilityFocused
+        hovering || isSelected || isFocused || menuFocused || menuAccessibilityFocused || menuRequested
         #else
         true
         #endif
@@ -1078,15 +1080,26 @@ struct SongRow: View {
             // never reaches the row's click or double-click handler.
             rowContent.background { playTarget }
             #if os(macOS)
-            moreMenu
-                .focused($menuFocused)
-                .accessibilityFocused($menuAccessibilityFocused)
-                // Not fully transparent: SwiftUI drops a zero-opacity view
-                // from the accessibility tree, and VoiceOver must still find
-                // the menu on a row the pointer is not over.
-                .opacity(revealsControls ? 1 : 0.001)
-                .allowsHitTesting(revealsControls)
-                .padding(.trailing, tableMode ? 8 : 4)
+            Group {
+                // The real menu is an AppKit pop-up button per row: costly to
+                // build, lay out and hit-test for every row that scrolls by.
+                // It exists only on a row that shows its controls; elsewhere a
+                // plain button holds the place (and the VoiceOver and keyboard
+                // stop) and brings the menu up.
+                if revealsControls {
+                    moreMenu
+                } else {
+                    Button { menuRequested = true } label: {
+                        Color.clear.frame(width: 32, height: 32)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("More options for \(entry.title)")
+                }
+            }
+            .focused($menuFocused)
+            .accessibilityFocused($menuAccessibilityFocused)
+            .allowsHitTesting(revealsControls)
+            .padding(.trailing, tableMode ? 8 : 4)
             #else
             moreMenu
             #endif
@@ -1107,7 +1120,12 @@ struct SongRow: View {
             }
         }
         #endif
-        .onHover { hovering = $0 }
+        .onHover { inside in
+            hovering = inside
+            #if os(macOS)
+            if !inside { menuRequested = false }
+            #endif
+        }
         .animation(.easeOut(duration: 0.12), value: hovering)
         .songContextMenu(entry, playlistBrowseId: playlistBrowseId, playlistOwned: playlistOwned)
         #if os(iOS)

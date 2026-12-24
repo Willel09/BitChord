@@ -627,6 +627,8 @@ private final class ModernNowPlaying: MediaSessionRepresentable {
     var canSeek = false
     var contentID: String?
     @ObservationIgnored private var lastSnapshotState: String?
+    /// Off only for the DEBUG observation fixture, which must never publish.
+    @ObservationIgnored private var claimsOnPlay = true
     @ObservationIgnored private lazy var lifecycle = NowPlayingLifecycle(
         makeSession: { [weak self] in
             guard let self else { return nil }
@@ -912,10 +914,19 @@ private final class ModernNowPlaying: MediaSessionRepresentable {
 
     func updateRate(_ rate: Double, position: Double? = nil) {
         let validRate = rate.isFinite ? max(0, rate) : 0
+        let wasPlaying = self.rate > 0
         // One write publishes a consistent state/time pair. Unchanged metadata
         // keeps the original timestamp instead of restarting native progress.
         publishPlayback(playback.updating(rate: validRate, position: position))
         lifecycle.update(contentID: contentID, playing: self.rate > 0)
+        // Every start of playback claims, not only the ones routed through
+        // playbackDidStart: an engine state callback (e.g. a stale stop that
+        // reset this model, then the play acknowledgment) otherwise leaves
+        // audio playing with no MediaSession, so nothing reaches the Lock
+        // Screen or Control Center. Preparation's own start still claims there.
+        if claimsOnPlay, !wasPlaying, self.rate > 0, !preparing {
+            lifecycle.request(reason: "playing")
+        }
     }
 
     func updatePosition(_ position: Double) {
@@ -948,6 +959,7 @@ private final class ModernNowPlaying: MediaSessionRepresentable {
     /// creating another media session or touching the user's audio session.
     static func verifyObservation() -> [String: Bool] {
         let model = ModernNowPlaying()
+        model.claimsOnPlay = false
         model.update(id: "observation-fixture", title: "Fixture", artist: "Fixture", duration: 40,
                      artworkData: nil, thumbnailUrl: nil, isPlaying: true, position: 2)
         let snapshotChanged = Mutex(false)
