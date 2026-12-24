@@ -69,24 +69,21 @@ extension DJSet.Vibe {
     }
 }
 
-/// Only rotate the baked artwork. Removing the moving layer ends its animation.
+/// Reuse the same baked texture for both layers. No frame timer or live shader.
 struct DJOrb: View {
     let vibe: DJSet.Vibe
     var animating: Bool
     @Environment(\.backdropMotionAllowed) private var motionAllowed
-    @State private var visible = false
 
     var body: some View {
         let art = Image("DJOrb-\(vibe.rawValue)").resizable().scaledToFit()
         ZStack {
-            if animating && visible && motionAllowed {
+            if animating && motionAllowed {
                 SpinningOrb(art: art)
             } else {
                 art
             }
         }
-        .onScrollVisibilityChange(threshold: 0.25) { visible = $0 }
-        .onDisappear { visible = false }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
@@ -94,14 +91,24 @@ struct DJOrb: View {
     private struct SpinningOrb<Art: View>: View {
         let art: Art
         @State private var turn = false
+        @State private var pulse = false
 
         var body: some View {
-            art.rotationEffect(.degrees(turn ? 360 : 0))
-                .onAppear {
-                    withAnimation(.linear(duration: 24).repeatForever(autoreverses: false)) {
-                        turn = true
-                    }
+            ZStack {
+                art.rotationEffect(.degrees(turn ? -360 : 0))
+                    .scaleEffect(pulse ? 1.09 : 0.88)
+                    .opacity(pulse ? 0.6 : 0.3)
+                art.rotationEffect(.degrees(turn ? 720 : 0))
+                    .scaleEffect(pulse ? 1.035 : 0.98)
+            }
+            .onAppear {
+                withAnimation(.linear(duration: 32).repeatForever(autoreverses: false)) {
+                    turn = true
                 }
+                withAnimation(.easeInOut(duration: 2.4).repeatForever(autoreverses: true)) {
+                    pulse = true
+                }
+            }
         }
     }
 }

@@ -25,6 +25,7 @@ struct PlaybackPill: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     #if os(macOS)
     @Environment(\.macInspectorSelection) private var inspector
+    @State private var djPresented = false
     #endif
 
     /// Presenting the Connect devices UI, shared by the Mac popover and the
@@ -299,7 +300,7 @@ struct PlaybackPill: View {
         let centre = min(722, max(220, inner * 0.4))
         let side = max((inner - centre) / 2, 0)
         return HStack(spacing: 0) {
-            macTrackColumn(showsLike: !tight)
+            macTrackColumn(showsLike: !tight, showsDJ: inner - centre - max(side, extrasWidth) >= 240)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
             VStack(spacing: 2) {
@@ -323,7 +324,7 @@ struct PlaybackPill: View {
     }
 
     /// Sleeve and title open the player; the byline opens the artist.
-    private func macTrackColumn(showsLike: Bool) -> some View {
+    private func macTrackColumn(showsLike: Bool, showsDJ: Bool) -> some View {
         HStack(spacing: 8) {
             HStack(spacing: 12) {
                 artwork(side: 56, radius: DS.Metrics.artRadius)
@@ -336,6 +337,25 @@ struct PlaybackPill: View {
 
             if showsLike {
                 likeButton(hit: 32)
+            }
+            if showsDJ {
+                Button { djPresented = true } label: {
+                    DJOrb(vibe: controller.djCurrentChapter?.vibe ?? .replay,
+                          animating: !appModel.nowPlayingPresented && !djPresented
+                              && !controller.djChapters.isEmpty && controller.isPlaying)
+                        .frame(width: 56, height: 56)
+                        .overlay {
+                            Text("DJ").font(.system(size: 11, weight: .heavy, design: .rounded))
+                                .foregroundStyle(.white)
+                        }
+                        .contentShape(Circle())
+                }
+                .buttonStyle(DSPressScale())
+                .help("Personal DJ")
+                .accessibilityLabel("Open Personal DJ")
+                .popover(isPresented: $djPresented, arrowEdge: .bottom) {
+                    DJLaunchCard(inPopover: true).frame(width: 364)
+                }
             }
         }
     }

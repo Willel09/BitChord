@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct DJLaunchCard: View {
+    var inPopover = false
+    @State private var visible = false
     @Environment(PlaybackController.self) private var controller
     @Environment(AuthController.self) private var auth
     @State private var preparing = false
@@ -18,7 +20,7 @@ struct DJLaunchCard: View {
                 .overlay(alignment: .topTrailing) {
                     ZStack {
                         DJOrb(vibe: currentChapter?.vibe ?? .replay,
-                              animating: (live && controller.isPlaying) || preparing)
+                              animating: (inPopover || visible) && ((live && controller.isPlaying) || preparing))
                         if live, let track = controller.current {
                             ArtworkView(entry: track, side: 82)
                                 .clipShape(Circle())
@@ -80,6 +82,8 @@ struct DJLaunchCard: View {
         }
         .frame(maxWidth: .infinity)
         .frame(height: 300)
+        .onScrollVisibilityChange(threshold: 0.25) { visible = $0 }
+        .onDisappear { visible = false }
         .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(.white.opacity(0.08)))
         .task(id: preparing) {
