@@ -1352,8 +1352,23 @@ struct PlaylistPickerView: View {
         containing.contains(list.playlistId.removingVLPrefix)
     }
 
+    /// Playlists the song is already in, as the search shows them.
+    private var shownHolding: [UserPlaylistDTO] { shownPlaylists.filter(alreadyIn) }
+
+    @ViewBuilder
     private var playlistChoices: some View {
-        Section("Your playlists") {
+        // Where the song already is comes first, on its own: seen at a glance,
+        // and nothing there can be ticked (no second copy).
+        if !shownHolding.isEmpty {
+            Section {
+                ForEach(shownHolding) { list in playlistRow(list) }
+            } header: {
+                Label("Already in \(shownHolding.count == 1 ? "1 playlist" : "\(shownHolding.count) playlists")",
+                      systemImage: "checkmark.circle.fill")
+                    .foregroundStyle(DS.Palette.accent)
+            }
+        }
+        Section {
             if loadingPlaylists { ProgressView() } else if playlists.isEmpty { Text("No playlists found") }
             if !playlists.isEmpty {
                 HStack(spacing: 8) {
@@ -1378,46 +1393,50 @@ struct PlaylistPickerView: View {
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
-            ForEach(shownPlaylists) { list in
-                Button {
-                    if selected.contains(list.playlistId) {
-                        selected.remove(list.playlistId)
-                    } else {
-                        selected.insert(list.playlistId)
-                    }
-                } label: {
-                    HStack {
-                        ArtworkView(url: list.thumbnailUrl, data: nil, side: 44)
-                            .playlistCover(list.playlistId)
-                            .clipShape(.rect(cornerRadius: 5))
-                            .accessibilityHidden(true)
-                        VStack(alignment: .leading) {
-                            Text(list.title)
-                            if alreadyIn(list) {
-                                Text("Already added").font(.caption).foregroundStyle(DS.Palette.accent)
-                            } else if !list.subtitle.isEmpty {
-                                Text(list.subtitle).font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
-                        Spacer()
-                        if alreadyIn(list) {
-                            Image(systemName: "checkmark")
-                                .foregroundStyle(DS.Palette.accent)
-                                .font(.callout.weight(.bold))
-                                .accessibilityLabel("Already in this playlist")
-                        } else {
-                            Image(systemName: selected.contains(list.playlistId) ? "checkmark.circle.fill" : "circle")
-                                .foregroundStyle(selected.contains(list.playlistId) ? DS.Palette.accent : .secondary)
-                                .font(.title3)
-                        }
-                    }
-                    .contentShape(.rect)
-                }
-                .buttonStyle(.plain)
-                .disabled(adding || alreadyIn(list))
-                .accessibilityAddTraits(selected.contains(list.playlistId) || alreadyIn(list) ? .isSelected : [])
-            }
+            ForEach(shownPlaylists.filter { !alreadyIn($0) }) { list in playlistRow(list) }
+        } header: {
+            Text(shownHolding.isEmpty ? "Your playlists" : "Add to")
         }
+    }
+
+    private func playlistRow(_ list: UserPlaylistDTO) -> some View {
+        Button {
+            if selected.contains(list.playlistId) {
+                selected.remove(list.playlistId)
+            } else {
+                selected.insert(list.playlistId)
+            }
+        } label: {
+            HStack {
+                ArtworkView(url: list.thumbnailUrl, data: nil, side: 44)
+                    .playlistCover(list.playlistId)
+                    .clipShape(.rect(cornerRadius: 5))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading) {
+                    Text(list.title)
+                    if alreadyIn(list) {
+                        Text("Already added").font(.caption).foregroundStyle(DS.Palette.accent)
+                    } else if !list.subtitle.isEmpty {
+                        Text(list.subtitle).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                Spacer()
+                if alreadyIn(list) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(DS.Palette.accent)
+                        .font(.title3)
+                        .accessibilityLabel("Already in this playlist")
+                } else {
+                    Image(systemName: selected.contains(list.playlistId) ? "checkmark.circle.fill" : "circle")
+                        .foregroundStyle(selected.contains(list.playlistId) ? DS.Palette.accent : .secondary)
+                        .font(.title3)
+                }
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .disabled(adding || alreadyIn(list))
+        .accessibilityAddTraits(selected.contains(list.playlistId) || alreadyIn(list) ? .isSelected : [])
     }
 
     /// Adds to every ticked playlist in parallel; stays open naming any that

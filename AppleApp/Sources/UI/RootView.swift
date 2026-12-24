@@ -516,6 +516,16 @@ struct RootView: View {
                 .navigationSplitViewColumnWidth(min: 220, ideal: 280, max: 420)
         } detail: {
             ZStack {
+            // The columns' widths are set from the space the detail column
+            // really has. Left to the HStack, a page whose AppKit-hosted stack
+            // reports a wide minimum (Home's shelves, Search, the library
+            // grids) took the whole width and pushed the lyrics and queue
+            // panel out of the window: its button went green and nothing
+            // showed. Only the playlist page shrank enough to leave it room.
+            GeometryReader { columns in
+            let panel: CGFloat = 340
+            let outer = DS.Metrics.panelGap + (macColumns == .detailOnly ? DS.Metrics.panelGap : 0)
+            let pageWidth = max(0, columns.size.width - outer - (macInspector == nil ? 0 : panel + DS.Metrics.panelGap))
             HStack(spacing: DS.Metrics.panelGap) {
                 // One stack for every row, bound to the window's history, so
                 // back and forward cover a page opened on any of them.
@@ -538,7 +548,7 @@ struct RootView: View {
                 .environment(\.inBrowseStack, true)
                 // A wide page (playlist table, action row) must not push the
                 // right panel out of the window: the page yields, the panel keeps 340 pt.
-                .frame(minWidth: 0, maxWidth: .infinity)
+                .frame(width: pageWidth)
                 .clipped()
                 .dsPanel()
                 .focusSection()
@@ -548,7 +558,7 @@ struct RootView: View {
                 // AppKit killed the app.
                 if let kind = macInspector {
                     MacInspectorPane(kind: kind)
-                        .frame(width: 340)
+                        .frame(width: panel)
                         .layoutPriority(1)
                         .dsPanel()
                         .focusSection()
@@ -558,6 +568,8 @@ struct RootView: View {
             .padding(.trailing, DS.Metrics.panelGap)
             .padding(.leading, macColumns == .detailOnly ? DS.Metrics.panelGap : 0)
             .padding(.top, DS.Metrics.panelGap)
+            .frame(width: columns.size.width, height: columns.size.height, alignment: .topLeading)
+            }
             .background(DS.Palette.canvas.ignoresSafeArea())
             .animation(Motion.once(reduceMotion, curve: .easeInOut(duration: 0.2)), value: macInspector)
             .environment(\.macInspectorSelection, $macInspector)
