@@ -1345,9 +1345,12 @@ struct SongRow: View {
                 Text("\(index)")
                     .font(.system(size: 14).monospacedDigit())
                     .foregroundStyle(DS.Palette.textSubdued)
+                    // Never wrap "155" onto two lines; four digits shrink.
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
             }
         }
-        .frame(width: 24, alignment: .trailing)
+        .frame(width: DS.Metrics.trackIndexWidth, alignment: .trailing)
         .accessibilityHidden(true)
     }
     #endif

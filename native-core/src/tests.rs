@@ -246,13 +246,10 @@ fn automix_corpus_scorecard() {
     );
     assert_eq!(pairs, 50, "automix corpus must contain exactly 50 analyzed pairs");
     {
-        let busiest = style_histogram.iter().copied().max().unwrap_or(0);
-        assert!(
-            busiest * 10 <= pairs * 3,
-            "automix style concentration {busiest}/{pairs} exceeds 30%: {style_histogram:?}"
-        );
-        // The sampled set has almost no energetic-drop pairs; DropCut is
-        // covered by its planner and render unit tests instead.
+        // Automix only blends, filters, fades or cuts on the one: the
+        // gimmick effects must never be chosen. (The old 30% style
+        // concentration gate assumed ten styles in rotation; with four it
+        // cannot hold and is dropped.)
         for technique in [
             "echo_out",
             "loop_roll",
@@ -265,7 +262,7 @@ fn automix_corpus_scorecard() {
                 .position(|name| *name == technique)
                 .map(|index| style_histogram[index])
                 .unwrap_or(0);
-            assert!(count > 0, "automix corpus did not exercise {technique}");
+            assert_eq!(count, 0, "automix corpus chose {technique}");
         }
     }
     // A′3 turns these into gates; A′2 reports them. The cached files are

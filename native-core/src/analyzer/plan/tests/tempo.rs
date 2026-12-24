@@ -127,9 +127,9 @@ fn dj_assisted_near_tempo_does_not_stretch() {
         "DjAssisted stretched to {}",
         plan.playback_rate
     );
-    // A loose grid with the effect budget to spend throws an echo on the
-    // last beat; with it spent, the filter fade. Neither stretches.
-    assert_eq!(plan.style, TransitionStyle::EchoOut, "{}", plan.reason);
+    // A loose grid gets the filter fade whether or not the effect budget
+    // is spent: no echo is thrown. Neither stretches.
+    assert_eq!(plan.style, TransitionStyle::DjFilter, "{}", plan.reason);
     let smooth = crate::analyzer::smoothness::score_plan(&plan);
     assert!(!smooth.forced_stretch);
     let spent = plan_from(&out, &inc, 8.0, false);

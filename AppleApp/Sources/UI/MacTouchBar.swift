@@ -1,5 +1,6 @@
 #if os(macOS)
 import AppKit
+import BitChordShared
 import Observation
 
 /// Touch Bar for the Mac: now playing, transport, scrubber, like and volume.
@@ -44,7 +45,12 @@ private final class MarqueeLabel: NSView {
         label.maximumNumberOfLines = 1
         label.wantsLayer = true
         addSubview(label)
+        lyricLine.font = label.font ?? lyricLine.font
+        lyricLine.isHidden = true
+        addSubview(lyricLine)
     }
+
+    private let lyricLine = TouchBarLyricLine()
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
@@ -58,7 +64,27 @@ private final class MarqueeLabel: NSView {
     }
     private var reduceMotion: Bool { !scrolling || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
+    /// A synced line with word timings: chunked to fit, current word lit.
+    func setLyric(id: String, words: [TouchBarLyricWord], ms: Int64, rightToLeft: Bool) {
+        if !label.isHidden {
+            label.isHidden = true
+            label.layer?.removeAnimation(forKey: "marquee")
+            marqueeKey = nil
+            // So the next plain `set` always redraws, even with the same text.
+            label.stringValue = ""
+            lyricLine.isHidden = false
+        }
+        lyricLine.motion = !reduceMotion
+        lyricLine.update(id: id, words: words, ms: ms, rightToLeft: rightToLeft)
+    }
+
     func set(_ text: String, dimmed: Bool) {
+        if label.isHidden {
+            lyricLine.isHidden = true
+            lyricLine.clear()
+            label.isHidden = false
+            needsLayout = true
+        }
         label.textColor = NSColor.white.withAlphaComponent(dimmed ? 0.7 : 1)
         let line = text.contains(where: \.isNewline)
             ? text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).joined(separator: " ")
@@ -85,6 +111,7 @@ private final class MarqueeLabel: NSView {
         super.layout()
         // Clip the moving line at the sides without clipping glyphs vertically.
         horizontalMask.frame = bounds.insetBy(dx: 0, dy: -bounds.height)
+        lyricLine.frame = bounds
         let height = bounds.height
         if reduceMotion {
             // Truncated text instead of a moving line.
@@ -152,6 +179,13 @@ final class MacTouchBarController: NSObject, NSTouchBarDelegate {
     private var buttonLook: [ID: String] = [:]
     private let lyricCache = LyricsDocumentCache()
     private var lyricOffsetMs: Int32 = 0
+    private var lyricWordsCache: (key: String, words: [TouchBarLyricWord])?
+    /// Bumped per prepared document, so a line key never outlives its lyric
+    /// (an object address can be reused by the next song's document).
+    private weak var lyricDoc: PreparedLyrics?
+    private var lyricDocSerial = 0
+    private var wordTick: Timer?
+    private var wordTickTarget: Int64?
     private var seekHold: (target: Double, until: Date)?
     private var observers: [NSObjectProtocol] = []
     private var visibilityObservation: NSKeyValueObservation?
@@ -499,7 +533,6 @@ final class MacTouchBarController: NSObject, NSTouchBarDelegate {
     /// The synced lyric line being sung now, else "Title — Artist".
     private func refreshLabel() {
         guard let c = controller else { return }
-        var text: String?
         let lines = c.displayedLyrics
         if c.current != nil, !lines.isEmpty {
             let doc = lyricCache.document(for: lines)
@@ -508,17 +541,112 @@ final class MacTouchBarController: NSObject, NSTouchBarDelegate {
                 let focus = doc.timeline.focus(at: ms, document: nil)
                 if focus.gap == nil, let i = focus.active.first, doc.rows.indices.contains(i),
                    !doc.rows[i].isGap, doc.rows[i].leadText != "♪" {
-                    text = doc.rows[i].leadText
+                    if lyricDoc !== doc {
+                        lyricDoc = doc
+                        lyricDocSerial &+= 1
+                    }
+                    let words = lyricWords(doc: doc, lines: lines, row: i)
+                    if !words.isEmpty {
+                        titleLabel.setLyric(id: "\(lyricDocSerial)|\(i)", words: words,
+                                            ms: ms, rightToLeft: doc.rows[i].rightToLeft)
+                        scheduleWordTick(after: ms, words: words)
+                        return
+                    }
                 }
             }
         }
-        if let text {
-            titleLabel.set(text, dimmed: false)
-        } else if let cur = c.current {
+        cancelWordTick()
+        if let cur = c.current {
             titleLabel.set(cur.artist.isEmpty ? cur.title : "\(cur.title) — \(cur.artist)", dimmed: true)
         } else {
             titleLabel.set("BitChord", dimmed: true)
         }
+    }
+
+    /// The row's words with timings, built once per line. Word-synced lyrics
+    /// use their own timings (lead vocals only, as `PreparedLyrics` and the
+    /// lyric strip split them); a line-synced line spreads its words over the
+    /// line by character count, so the highlight still walks the line.
+    private func lyricWords(doc: PreparedLyrics, lines: [LyricLineDto], row: Int) -> [TouchBarLyricWord] {
+        let key = "\(lyricDocSerial)|\(row)"
+        if let cached = lyricWordsCache, cached.key == key { return cached.words }
+        var words: [TouchBarLyricWord] = []
+        if lines.indices.contains(row) {
+            let line = lines[row]
+            let source: [LyricWordDto]
+            if let background = line.background, !background.text.isEmpty {
+                source = line.words
+            } else {
+                source = line.words.filter { word in
+                    let trimmed = word.text.trimmingCharacters(in: .whitespaces)
+                    return !trimmed.hasPrefix("(") && !trimmed.hasSuffix(")")
+                }
+            }
+            words = source.compactMap { (dto: LyricWordDto) -> TouchBarLyricWord? in
+                let text = dto.text
+                    .replacingOccurrences(of: "(", with: "")
+                    .replacingOccurrences(of: ")", with: "")
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                return text.isEmpty ? nil : TouchBarLyricWord(text: text, startMs: dto.startMs, endMs: dto.endMs)
+            }
+            // A word without an end is held until the next one starts.
+            for k in words.indices where words[k].endMs <= words[k].startMs {
+                let next = k + 1 < words.count ? words[k + 1].startMs : words[k].startMs + 600
+                words[k] = TouchBarLyricWord(text: words[k].text, startMs: words[k].startMs,
+                                             endMs: max(next, words[k].startMs + 1))
+            }
+            if words.isEmpty {
+                let texts = doc.rows[row].leadText.split(whereSeparator: \.isWhitespace).map(String.init)
+                let starts = LyricTimeline.startTimes(lines)
+                let start = starts[row]
+                var end = line.endMs > start ? line.endMs : (row + 1 < starts.count ? starts[row + 1] : start + 4_000)
+                let chars = max(1, texts.reduce(0) { $0 + $1.count })
+                // A line stamp often runs into the break after it; don't let
+                // the words crawl across a long instrumental.
+                end = min(max(end, start + 300), start + max(1_500, Int64(chars) * 140))
+                let span = Double(end - start)
+                var walked = 0
+                for text in texts {
+                    let s = start + Int64(span * Double(walked) / Double(chars))
+                    walked += text.count
+                    let e = start + Int64(span * Double(walked) / Double(chars))
+                    words.append(TouchBarLyricWord(text: text, startMs: s, endMs: e))
+                }
+            }
+        }
+        lyricWordsCache = (key, words)
+        return words
+    }
+
+    /// One wake-up at the next word boundary, so the highlight lands on time
+    /// without a fast poll. At most 10 Hz, and only while the regular tick
+    /// runs (playing, bar visible, motion allowed).
+    private func scheduleWordTick(after ms: Int64, words: [TouchBarLyricWord]) {
+        guard timer != nil, let boundary = TouchBarLyricLine.nextBoundary(after: ms, in: words) else {
+            cancelWordTick()
+            return
+        }
+        if wordTick != nil, wordTickTarget == boundary { return }
+        wordTick?.invalidate()
+        wordTickTarget = boundary
+        let delay = max(0.1, Double(boundary - ms) / 1000 + 0.015)
+        let t = Timer(timeInterval: delay, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.wordTick = nil
+                self.wordTickTarget = nil
+                if self.timer != nil { self.refreshLabel() }
+            }
+        }
+        t.tolerance = 0.02
+        RunLoop.main.add(t, forMode: .common)
+        wordTick = t
+    }
+
+    private func cancelWordTick() {
+        wordTick?.invalidate()
+        wordTick = nil
+        wordTickTarget = nil
     }
 
     private func updateOpenLabel() {
@@ -557,6 +685,7 @@ final class MacTouchBarController: NSObject, NSTouchBarDelegate {
         } else {
             timer?.invalidate()
             timer = nil
+            cancelWordTick()
         }
     }
 
@@ -633,6 +762,269 @@ final class MacTouchBarController: NSObject, NSTouchBarDelegate {
             guard !Task.isCancelled, let image, self?.artKey == key else { return }
             self?.artView.image = image
         }
+    }
+}
+
+// MARK: - Lyric line
+/// One word of the Touch Bar lyric line, with when it is sung.
+private struct TouchBarLyricWord: Equatable {
+    let text: String
+    let startMs: Int64
+    let endMs: Int64
+}
+
+/// The synced lyric line on the Touch Bar, one layer per word.
+///
+/// A line longer than the bar is split into balanced chunks that each fit, and
+/// the chunk holding the word being sung is shown, so nothing is cut off. The
+/// sung words are white, the ones ahead dimmed; the word being sung brightens
+/// with a short swell and a soft glow while it is held.
+///
+/// Cheap by construction: `update` is called from the controller's ticks, but
+/// layers are only touched when the line, the chunk, the current word or the
+/// bar's width changes. All motion is Core Animation, run by the render
+/// server, not by timers here.
+private final class TouchBarLyricLine: NSView {
+    private static let upcomingAlpha: Float = 0.45
+    private static let glowOpacity: Float = 0.75
+    private static let pulseScale = 1.06
+    /// Room at the trailing edge so a swelling last word is not clipped.
+    private static let edgeRoom: CGFloat = 4
+
+    var font: NSFont = .systemFont(ofSize: 13, weight: .medium) {
+        didSet { widths = []; stateKey = nil; needsLayout = true }
+    }
+    /// False under Reduce Motion or while paused: plain cross-fades only.
+    var motion = true
+
+    private let content = CALayer()
+    private var lineID: String?
+    private var words: [TouchBarLyricWord] = []
+    private var rightToLeft = false
+    private var ms: Int64 = 0
+
+    private var widths: [CGFloat] = []
+    private var chunks: [Range<Int>] = []
+    private var chunkWidth: CGFloat = -1
+    private var shownChunk = -1
+    private var layers: [CATextLayer] = []
+    private var stateKey: String?
+    private var lastCurrent: Int?
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        layer?.addSublayer(content)
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    func clear() {
+        lineID = nil
+        words = []
+        widths = []
+        chunks = []
+        shownChunk = -1
+        stateKey = nil
+        lastCurrent = nil
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layers.forEach { $0.removeFromSuperlayer() }
+        CATransaction.commit()
+        layers = []
+    }
+
+    /// The line `id` (stable while the same line is sung) at lyric time `ms`.
+    func update(id: String, words: [TouchBarLyricWord], ms: Int64, rightToLeft: Bool) {
+        if id != lineID {
+            lineID = id
+            self.words = words
+            self.rightToLeft = rightToLeft
+            widths = []
+            chunkWidth = -1
+            shownChunk = -1
+            lastCurrent = nil
+        }
+        self.ms = ms
+        render()
+    }
+
+    override func layout() {
+        super.layout()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        content.frame = bounds
+        CATransaction.commit()
+        render()
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        let scale = window?.backingScaleFactor ?? 2
+        layers.forEach { $0.contentsScale = scale }
+    }
+
+    // MARK: State
+
+    /// The word being sung: the last one started, or nil before the first.
+    private func currentIndex() -> Int? {
+        var found: Int?
+        for (i, w) in words.enumerated() where w.startMs <= ms { found = i }
+        return found
+    }
+
+    private func render() {
+        guard !words.isEmpty, bounds.width > 0 else { return }
+        let width = bounds.width
+        if widths.isEmpty { measure() }
+        if chunkWidth != width {
+            chunkWidth = width
+            chunks = Self.balancedChunks(widths: widths, space: spaceWidth, limit: max(1, width - Self.edgeRoom))
+            shownChunk = -1
+        }
+        let current = currentIndex()
+        let chunk = chunks.firstIndex { $0.contains(current ?? 0) } ?? 0
+        let held = current.map { ms < words[$0].endMs } ?? false
+        let key = "\(chunk)|\(current ?? -1)|\(held)|\(Int(width))"
+        guard key != stateKey else { return }
+        stateKey = key
+
+        if chunk != shownChunk {
+            let first = shownChunk < 0
+            shownChunk = chunk
+            build(chunk: chunk, transition: first ? .fade : .push)
+        }
+        apply(current: current, held: held)
+    }
+
+    private enum Transition { case fade, push }
+
+    private var spaceWidth: CGFloat {
+        (" " as NSString).size(withAttributes: [.font: font]).width
+    }
+
+    private func measure() {
+        widths = words.map { ceil(($0.text as NSString).size(withAttributes: [.font: font]).width) }
+    }
+
+    /// Words packed into the fewest lines no wider than `limit`, then evened
+    /// out so a long line splits into similar halves rather than full + stub.
+    static func balancedChunks(widths: [CGFloat], space: CGFloat, limit: CGFloat) -> [Range<Int>] {
+        func greedy(_ cap: CGFloat) -> [Range<Int>] {
+            var result: [Range<Int>] = []
+            var start = 0
+            var run: CGFloat = 0
+            for (i, w) in widths.enumerated() {
+                let added = i == start ? w : run + space + w
+                if i > start, added > cap {
+                    result.append(start..<i)
+                    start = i
+                    run = w
+                } else {
+                    run = added
+                }
+            }
+            if start < widths.count { result.append(start..<widths.count) }
+            return result
+        }
+        let tight = greedy(limit)
+        guard tight.count > 1 else { return tight }
+        let total = widths.reduce(0, +) + space * CGFloat(max(0, widths.count - 1))
+        var cap = max(widths.max() ?? 0, total / CGFloat(tight.count))
+        while cap < limit {
+            let attempt = greedy(cap)
+            if attempt.count <= tight.count { return attempt }
+            cap += 4
+        }
+        return tight
+    }
+
+    // MARK: Layers
+
+    private func build(chunk: Int, transition: Transition) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layers.forEach { $0.removeFromSuperlayer() }
+        layers = []
+        let range = chunks.indices.contains(chunk) ? chunks[chunk] : 0..<words.count
+        let lineHeight = ceil(font.ascender - font.descender + font.leading)
+        let y = ((bounds.height - lineHeight) / 2).rounded()
+        let scale = window?.backingScaleFactor ?? 2
+        let limit = max(1, bounds.width - Self.edgeRoom)
+        let space = spaceWidth
+        var x: CGFloat = 0
+        let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.white]
+        for i in range {
+            let w = min(widths[i], limit)
+            let layer = CATextLayer()
+            layer.string = NSAttributedString(string: words[i].text, attributes: attributes)
+            layer.contentsScale = scale
+            layer.truncationMode = .end
+            layer.isWrapped = false
+            layer.alignmentMode = .left
+            let originX = rightToLeft ? bounds.width - x - w : x
+            // A word wider than the bar (rare) is ellipsized rather than spilling.
+            layer.frame = CGRect(x: originX, y: y, width: w + 1, height: lineHeight)
+            layer.opacity = Self.upcomingAlpha
+            layer.shadowColor = NSColor.white.cgColor
+            layer.shadowOffset = .zero
+            layer.shadowRadius = 4
+            layer.shadowOpacity = 0
+            content.addSublayer(layer)
+            layers.append(layer)
+            x += w + space
+        }
+        CATransaction.commit()
+
+        let anim = CATransition()
+        if transition == .push, motion {
+            anim.type = .push
+            anim.subtype = rightToLeft ? .fromLeft : .fromRight
+            anim.duration = 0.28
+            anim.timingFunction = CAMediaTimingFunction(controlPoints: 0.41, 0, 0.12, 0.99)
+        } else {
+            anim.type = .fade
+            anim.duration = 0.18
+        }
+        content.add(anim, forKey: "chunk")
+    }
+
+    private func apply(current: Int?, held: Bool) {
+        let start = chunks.indices.contains(shownChunk) ? chunks[shownChunk].lowerBound : 0
+        let changed = current != lastCurrent
+        lastCurrent = current
+        CATransaction.begin()
+        CATransaction.setAnimationDuration(motion ? 0.16 : 0.1)
+        for (k, layer) in layers.enumerated() {
+            let index = start + k
+            let isCurrent = index == current
+            let sung = current.map { index <= $0 } ?? false
+            let opacity: Float = sung ? 1 : Self.upcomingAlpha
+            if layer.opacity != opacity { layer.opacity = opacity }
+            let glow: Float = isCurrent && held && motion ? Self.glowOpacity : 0
+            if layer.shadowOpacity != glow { layer.shadowOpacity = glow }
+            if isCurrent, changed, motion {
+                let pulse = CAKeyframeAnimation(keyPath: "transform.scale")
+                pulse.values = [1, Self.pulseScale, 1]
+                pulse.keyTimes = [0, 0.35, 1]
+                pulse.duration = 0.34
+                pulse.timingFunctions = [CAMediaTimingFunction(name: .easeOut), CAMediaTimingFunction(name: .easeInEaseOut)]
+                layer.add(pulse, forKey: "pulse")
+            }
+        }
+        CATransaction.commit()
+    }
+
+    /// The next time the drawing changes (a word starts or a held word ends),
+    /// so the controller can wake exactly then instead of polling fast.
+    static func nextBoundary(after ms: Int64, in words: [TouchBarLyricWord]) -> Int64? {
+        var best: Int64?
+        for w in words {
+            for t in [w.startMs, w.endMs] where t > ms {
+                if best == nil || t < best! { best = t }
+            }
+        }
+        return best
     }
 }
 #endif

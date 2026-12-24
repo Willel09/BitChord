@@ -82,6 +82,8 @@ final class FixtureBackend: DownloadBackend, @unchecked Sendable {
 
 @main struct Verify {
     @MainActor static func main() async throws {
+        // The checks read index.json straight after each change.
+        DownloadStore.indexWriteDelay = .zero
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("bitchord-download-tests-\(UUID())")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }

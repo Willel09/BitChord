@@ -354,7 +354,11 @@ fn level_spread(samples: &[f32]) -> (f64, f32) {
 }
 
 fn levels() -> (std::path::PathBuf, std::path::PathBuf) {
-    let dir = std::env::temp_dir().join(format!("bitchord-mixer-levels-{}", std::process::id()));
+    // One folder per call: parallel tests rewriting the same two files made
+    // a reader open a half-written WAV now and then.
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let call = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("bitchord-mixer-levels-{}-{call}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let loud = dir.join("loud.wav");
     let quiet = dir.join("quiet.wav");

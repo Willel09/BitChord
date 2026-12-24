@@ -10,12 +10,12 @@ fn a_plain_crossfade_ends_where_the_music_ends() {
     out.content_end = 170.0;
     let inc = analysis(0.5, 200.0, vec![]);
     let plan = plan_from(&out, &inc, 8.0, true);
-    // No tempo is no longer a fade: the record washes out instead, and the
-    // wash still ends where the music does.
-    assert_eq!(plan.style, TransitionStyle::ReverbWash, "{}", plan.reason);
+    // No tempo is a plain fade (no reverb wash), and it ends where the
+    // music does.
+    assert_eq!(plan.style, TransitionStyle::EqualPower, "{}", plan.reason);
     assert!(
         (plan.transition_end_seconds - 170.0).abs() < 1e-6,
-        "wash ended at {}, not the content end",
+        "fade ended at {}, not the content end",
         plan.transition_end_seconds
     );
     let fade = plain_fallback(8.0, &out);

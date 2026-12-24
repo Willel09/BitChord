@@ -34,32 +34,17 @@ fn an_unmatched_pair_crosses_over_where_the_tail_falls() {
 }
 
 #[test]
-fn an_unmatched_pair_with_effect_budget_gets_its_technique() {
-    // The owner's call: the paced effect slot is taken on an unmatched
-    // pair even where the tail falls away, and a falling tail is never
-    // given a cut, which would hold the next record across a quiet gap.
+fn an_unmatched_falling_pair_gets_the_filter_fade_even_with_effect_budget() {
+    // A falling tail is never given a cut (it would hold the next record
+    // across a quiet gap), and the echo/wash/brake effects are no longer
+    // chosen, so the effect budget changes nothing: the filter fade.
     let (mut out, inc) = flat_out_and_tempo_gap(200.0, 120.0, 130.0);
     with_falling_tail(&mut out, 205.0, 12.0);
     let plan = plan_from(&out, &inc, 8.0, true);
-    assert!(
-        plan.style.is_effect(),
-        "got {:?}: {}",
-        plan.style,
-        plan.reason
-    );
-    assert_ne!(plan.style, TransitionStyle::DropCut);
-    assert!(plan.effect_seconds > 0.0);
-    // Thrown where the record is still strong, not into the faded tail.
-    assert!(
-        plan.effect_start_seconds <= out.content_end - 3.0,
-        "thrown at {:.1}s of {:.1}s",
-        plan.effect_start_seconds,
-        out.content_end
-    );
-    assert!(
-        (plan.outgoing_hold_seconds - (plan.fade_seconds - plan.effect_seconds)).abs() < 1e-6,
-        "the outgoing holds until its effect"
-    );
+    assert_eq!(plan.style, TransitionStyle::DjFilter, "{}", plan.reason);
+    assert!(!plan.style.is_effect());
+    assert_eq!(plan.playback_rate, 1.0);
+    assert!(plan.effect_seconds == 0.0);
 }
 
 #[test]
@@ -171,11 +156,11 @@ fn replan_of_the_same_pair_keeps_its_weighted_style() {
 }
 
 #[test]
-fn texture_and_brake_are_selectable_when_their_grid_evidence_fits() {
-    for (vocal, expected) in [
-        (0.1, TransitionStyle::Texture),
-        (0.9, TransitionStyle::Brake),
-    ] {
+fn gimmick_effects_are_never_selected_even_when_their_old_evidence_fits() {
+    // These fixtures used to pick Texture (instrumental) and Brake (sung).
+    // Neither, nor echo, loop roll or reverb wash, is chosen any more; with
+    // no hot incoming for a cut, there is no technique at all.
+    for vocal in [0.1, 0.9] {
         let (mut out, mut inc) = flat_out_and_tempo_gap(200.0, 120.0, 121.0);
         out.beat_confidence = 0.42;
         let duration = out.duration;
@@ -192,10 +177,22 @@ fn texture_and_brake_are_selectable_when_their_grid_evidence_fits() {
             recent.push((salt.wrapping_add(1), TransitionStyle::EchoOut));
             recent.push((salt.wrapping_add(2), TransitionStyle::EchoOut));
         });
-        let plan = technique_plan(&out, &inc, Tier::Plain, 8.0, None, None, 8)
-            .expect("eligible technique fixture should produce a plan");
-        assert_eq!(plan.style, expected, "{} vocal fixture: {}", vocal, plan.reason);
+        let plan = technique_plan(&out, &inc, Tier::Plain, 8.0, None, None, 8);
+        assert!(
+            plan.is_none(),
+            "{vocal} vocal fixture chose {:?}",
+            plan.map(|p| p.style)
+        );
     }
+}
+
+#[test]
+fn the_only_technique_left_is_the_cut_on_the_one() {
+    // A confident grid, a hot incoming and a record still going: the cut.
+    // Every other unmatched pair gets a blend or a fade, never an effect.
+    let (out, inc) = flat_out_and_tempo_gap(200.0, 120.0, 130.0);
+    let plan = plan_from(&out, &inc, 8.0, true);
+    assert_eq!(plan.style, TransitionStyle::DropCut, "{}", plan.reason);
 }
 
 #[test]
@@ -298,10 +295,11 @@ fn phrase_windows_end_at_content_end_and_fall_back_when_material_is_short() {
 }
 
 #[test]
-fn a_key_clash_earns_an_effect_even_with_a_falling_tail() {
+fn a_key_clash_with_a_falling_tail_gets_no_gimmick_effect() {
     // Pair 10 of the corpus: C minor against A♭ major. They are a semitone
-    // distance no blend wants and neither is a Camelot neighbour, so the
-    // effect stands even though the outgoing tail falls away.
+    // distance no blend wants and neither is a Camelot neighbour. It used to
+    // earn an echo or wash; a falling tail cannot take a cut, so it now gets
+    // a filtered blend at the record's own rate.
     let (mut out, mut inc) = flat_out_and_tempo_gap(200.0, 144.0, 121.0);
     out.key = "C minor".into();
     out.key_confidence = 0.51;
@@ -316,18 +314,19 @@ fn a_key_clash_earns_an_effect_even_with_a_falling_tail() {
     ));
     let plan = plan_from(&out, &inc, 8.0, true);
     assert!(
-        plan.style.is_effect(),
+        !plan.style.is_effect(),
         "got {:?}: {}",
         plan.style,
         plan.reason
     );
+    assert_eq!(plan.playback_rate, 1.0);
 }
 
 /// The pairs an autoplay run is made of — different tempos, a confident
-/// grid — used to fall to a fade. They now get a named technique whose
-/// landing sits on a downbeat inside the outgoing record.
+/// grid. Without an energetic incoming for a cut, they get a blend or a
+/// fade inside the outgoing record, never an echo, wash or brake.
 #[test]
-fn mismatched_tempos_get_a_dj_technique_not_a_fade() {
+fn mismatched_tempos_without_a_hot_incoming_get_no_effect() {
     let grid = |bpm: f64| {
         (0..200)
             .map(|i| i as f64 * 4.0 * 60.0 / bpm)
@@ -344,30 +343,13 @@ fn mismatched_tempos_get_a_dj_technique_not_a_fade() {
     inc.beat_confidence = 0.8;
     let plan = plan_from(&out, &inc, 8.0, true);
     assert!(
-        plan.style.is_effect(),
+        !plan.style.is_effect(),
         "got {:?}: {}",
         plan.style,
         plan.reason
     );
-    assert!(!plan.reason.is_empty());
     assert!(plan.transition_end_seconds <= 205.0 + 1e-6);
-    assert!((plan.beat_seconds - 60.0 / 124.0).abs() < 1e-6);
-    assert_eq!(plan.playback_rate, 1.0, "a technique never stretches");
-    // A′2: the effect rides the analysed crossfade, not its own short window.
-    assert!(
-        plan.fade_seconds >= AUTO_MIN_SECONDS - 1e-6,
-        "effect blend {:.2}s under the 4s floor",
-        plan.fade_seconds
-    );
-    assert!(plan.effect_seconds > 0.0 && plan.effect_seconds <= plan.fade_seconds + 1e-6);
-    assert!(
-        (plan.effect_start_seconds + plan.effect_seconds - plan.transition_end_seconds).abs()
-            < 1e-6,
-        "effect window {}..{} does not end at the blend end {}",
-        plan.effect_start_seconds,
-        plan.effect_start_seconds + plan.effect_seconds,
-        plan.transition_end_seconds
-    );
+    assert!(plan.effect_seconds == 0.0);
 }
 
 #[test]

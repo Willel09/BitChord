@@ -74,7 +74,7 @@ extension SettingsView {
                 isOn: $automixSequence
             ).disabled(!automix)
         }
-        rows.child("Mix on Skip", "skip", "next", "transition", "echo", "beat", "automix", "crossfade") {
+        rows.child("Mix on Skip", "skip", "next", "transition", "beat", "automix", "crossfade") {
             SettingsToggleLine(
                 glyph: .mixOnSkip,
                 title: "Mix on Skip",

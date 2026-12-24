@@ -124,6 +124,14 @@ final class DownloadStore {
         self.legacyDirectoryOverride = legacyDirectory
         self.directory = directory ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("BitChord/Downloads", isDirectory: true)
+        // A gathered index write must reach disk before the app is
+        // suspended or quits (names, so this file needs neither UIKit nor AppKit).
+        for name in ["UIApplicationDidEnterBackgroundNotification", "UIApplicationWillTerminateNotification",
+                     "NSApplicationWillTerminateNotification"] {
+            NotificationCenter.default.addObserver(forName: Notification.Name(name), object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.flushIndex(wait: true) }
+            }
+        }
         if startWorker {
             restoring = true; writable = false
             let root = self.directory
@@ -268,14 +276,52 @@ final class DownloadStore {
             return hash.finalize().map { String(format: "%02x", $0) }.joined()
         } catch { return nil }
     }
+    /// Index writes, off the main thread and one at a time.
+    private static let indexWriter = DispatchQueue(label: "app.bitchord.downloads.index", qos: .utility)
+    private var indexWritePending = false
+    /// How long changes are gathered into one index write. A playlist
+    /// download changes the index several times per song; encoding and
+    /// writing the whole index (every asset and job) on the main thread each
+    /// time made scrolling stutter while downloads ran.
+    nonisolated(unsafe) static var indexWriteDelay: Duration = .milliseconds(300)
+
     private func persist() {
         historyOriginsByPath = nil
         canonicalAssetPaths = nil
         guard writable else { return }
         index.jobs = jobs
         refreshActivities()
-        do { try JSONEncoder().encode(index).write(to: indexURL, options: .atomic) }
-        catch { writable = false; PlaybackDebugLog.shared.record("download index save failed: \(error)") }
+        if Self.indexWriteDelay == .zero {
+            indexWritePending = true
+            flushIndex(wait: true)
+            return
+        }
+        guard !indexWritePending else { return }
+        indexWritePending = true
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: Self.indexWriteDelay)
+            self?.flushIndex()
+        }
+    }
+
+    /// Writes the pending index now; `wait` blocks until it is on disk (app
+    /// exit, and a new store over the same folder).
+    func flushIndex(wait: Bool = false) {
+        guard indexWritePending else { return }
+        indexWritePending = false
+        guard writable else { return }
+        let snapshot = index
+        let url = indexURL
+        let write = {
+            do { try JSONEncoder().encode(snapshot).write(to: url, options: .atomic) }
+            catch {
+                Task { @MainActor [weak self] in
+                    self?.writable = false
+                    PlaybackDebugLog.shared.record("download index save failed: \(error)")
+                }
+            }
+        }
+        if wait { Self.indexWriter.sync(execute: write) } else { Self.indexWriter.async(execute: write) }
     }
     private func canonicalPath(_ path: String) -> String {
         guard path.hasPrefix("/") else { return path }
@@ -290,22 +336,28 @@ final class DownloadStore {
     func activity(for job: Job) -> DownloadActivity? { activity(for: job.entry) }
     private func refreshActivities() {
         let retained = Set(jobs.map { entryKey($0.entry) })
+        let wifiOnly = PlatformSettings.shared.getBoolean(key: "wifi_only_downloads", default: true)
         for key in Array(activities.keys) where !retained.contains(key) { activities[key] = nil }
         for job in jobs {
             let key = entryKey(job.entry)
             let activity = activities[key] ?? DownloadActivity()
             if activities[key] == nil { activities[key] = activity }
-            activity.detail = job.message
+            // Set only what changed: an @Observable setter notifies even for
+            // the same value, and this runs for every job on every save, so
+            // each row showing a download redrew on every index change.
+            if activity.detail != job.message { activity.detail = job.message }
+            var phase = activity.phase
             switch job.status {
             case .queued:
-                activity.phase = !NetworkQuality.shared.connected ? .waitingForNetwork
-                    : (NetworkQuality.shared.metered && PlatformSettings.shared.getBoolean(key: "wifi_only_downloads", default: true) ? .waitingForWiFi : .queued)
+                phase = !NetworkQuality.shared.connected ? .waitingForNetwork
+                    : (NetworkQuality.shared.metered && wifiOnly ? .waitingForWiFi : .queued)
             case .running:
-                if !NetworkQuality.shared.connected { activity.phase = .waitingForNetwork }
-                else if activity.phase != .transferring && activity.phase != .verifying { activity.phase = .resolving }
-            case .done: activity.phase = .saved
-            case .failed: activity.phase = job.cancelled ? .cancelled : .failed
+                if !NetworkQuality.shared.connected { phase = .waitingForNetwork }
+                else if phase != .transferring && phase != .verifying { phase = .resolving }
+            case .done: phase = .saved
+            case .failed: phase = job.cancelled ? .cancelled : .failed
             }
+            if activity.phase != phase { activity.phase = phase }
         }
     }
     /// A presence snapshot for rows; menus still validate the rendition with asset(for:).
@@ -326,6 +378,10 @@ final class DownloadStore {
         }
         if keys != downloadedEntryKeys { downloadedEntryKeys = keys }
     }
+    private func sizeMatches(_ asset: Asset) -> Bool {
+        let bytes = (try? FileManager.default.attributesOfItem(atPath: asset.path))?[.size] as? NSNumber
+        return bytes?.int64Value == asset.bytes
+    }
     private func valid(_ asset: Asset) -> Bool {
         guard let attributes = try? FileManager.default.attributesOfItem(atPath: asset.path),
               let bytes = attributes[.size] as? NSNumber,
@@ -333,6 +389,18 @@ final class DownloadStore {
         let modified = (attributes[.modificationDate] as? Date) ?? .distantPast
         if verified[asset.id] == modified { return true }
         guard Self.hashFile(asset.path) == asset.sha256 else { return false }
+        verified[asset.id] = modified; return true
+    }
+    /// `valid`, with a first-time hash of the file off the main thread.
+    private func validOffMain(_ asset: Asset) async -> Bool {
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: asset.path),
+              let bytes = attributes[.size] as? NSNumber,
+              bytes.int64Value == asset.bytes else { return false }
+        let modified = (attributes[.modificationDate] as? Date) ?? .distantPast
+        if verified[asset.id] == modified { return true }
+        let path = asset.path
+        let hash = await Task.detached(priority: .utility) { Self.hashFile(path) }.value
+        guard hash == asset.sha256 else { return false }
         verified[asset.id] = modified; return true
     }
     private func migrateLegacy() {
@@ -396,7 +464,11 @@ final class DownloadStore {
         }
     }
     func waitForRefresh() async { await refreshTask?.value }
-    func asset(for entry: QueueEntry, quality: String? = nil, onlyOriginal: Bool = false) -> Asset? {
+    /// - Parameter verifyContents: hash the file (once per launch and file
+    ///   change) as well as checking its size. Off for collection syncs,
+    ///   which only ask "is it there already": hashing every song of a
+    ///   playlist on the main thread each time it was opened froze the app.
+    func asset(for entry: QueueEntry, quality: String? = nil, onlyOriginal: Bool = false, verifyContents: Bool = true) -> Asset? {
         // Song menus call this for every visible row: hash and resolve once per call, not per asset.
         let bound = Set(["STANDARD", "HIGH", "LOSSLESS"].compactMap { index.bindings[requestId(entry, quality: $0)] })
         let source = entry.source.hasPrefix("/") ? canonicalPath(entry.source) : nil
@@ -410,7 +482,8 @@ final class DownloadStore {
             )
         }
         return candidates.sorted { ($0.lossless ? Int.max : $0.kbps) > ($1.lossless ? Int.max : $1.kbps) }.first {
-            (quality != "LOSSLESS" || $0.lossless) && (quality != "HIGH" || $0.lossless || $0.kbps >= 128) && valid($0)
+            (quality != "LOSSLESS" || $0.lossless) && (quality != "HIGH" || $0.lossless || $0.kbps >= 128)
+                && (verifyContents ? valid($0) : sizeMatches($0))
         }
     }
     func provenance(for path: String) -> String? { index.assets.values.first { canonicalPath($0.path) == canonicalPath(path) }?.youtubeVideoId }
@@ -458,14 +531,15 @@ final class DownloadStore {
         let result = enqueue(entry, quality: quality)
         persist(); pump(); return result
     }
-    private func enqueue(_ entry: QueueEntry, quality: String) -> RequestResult {
+    private func enqueue(_ entry: QueueEntry, quality: String, fromSync: Bool = false) -> RequestResult {
         let id = requestId(entry, quality: quality)
-        if var existing = asset(for: entry, quality: quality) {
+        if var existing = asset(for: entry, quality: quality, verifyContents: !fromSync) {
             index.bindings[id] = existing.id
             var keys = existing.entryKeys ?? []
             keys.insert(entryKey(entry))
             existing.entryKeys = keys; index.assets[existing.id] = existing
-            refreshDownloadedEntryKeys()
+            // A sync refreshes the row index once, after all its songs.
+            if !fromSync { refreshDownloadedEntryKeys() }
             return .alreadyExists
         }
         if jobs.contains(where: { $0.id == id && ($0.status == .queued || $0.status == .running) }) { return .alreadyExists }
@@ -490,9 +564,18 @@ final class DownloadStore {
         index.owners[collectionId(browseId)]?.title
     }
     private func collectionId(_ browseId: String) -> String { Self.digest(accountId + "|" + browseId) }
+    /// When each collection was last synced from opening its page.
+    private var lastPageSync: [String: Date] = [:]
+
+    /// Opening a downloaded collection's page checks it for added songs —
+    /// at most every ten minutes, not on every visit (each one re-read every
+    /// page of the playlist).
     func syncIfOwned(browseId: String) async {
         await waitUntilReady()
-        if hasCollection(browseId) { _ = await downloadCollection(browseId: browseId) }
+        guard hasCollection(browseId) else { return }
+        if let last = lastPageSync[browseId], Date().timeIntervalSince(last) < 600 { return }
+        lastPageSync[browseId] = Date()
+        _ = await downloadCollection(browseId: browseId)
     }
     @discardableResult func downloadCollection(browseId: String) async -> RequestResult {
         let generation = PageSession.generation()
@@ -515,8 +598,9 @@ final class DownloadStore {
             var requests: [String] = []
             for song in page.songs {
                 let entry = song.asEntry(fallbackArt: page.thumbnailUrl), id = requestId(entry, quality: quality)
-                requests.append(id); _ = enqueue(entry, quality: quality)
+                requests.append(id); _ = enqueue(entry, quality: quality, fromSync: true)
             }
+            refreshDownloadedEntryKeys()
             index.owners[ownerId] = Owner(id: ownerId, browseId: browseId, accountId: scope, title: page.title, requests: requests)
             persist(); prune(); pump()
             return .started
@@ -748,7 +832,7 @@ final class DownloadStore {
         let assetId = Self.digest(hit.provider + "|" + identity + "|" + codec + "|\(hit.kbps ?? 0)|\(hit.sampleRate ?? 0)|\(hit.bitDepth ?? 0)|\(hit.lossless ?? false)")
         while transferring.contains(assetId) { try await Task.sleep(for: .milliseconds(100)) }
         try Task.checkCancellation()
-        if var existing = index.assets[assetId], valid(existing) {
+        if var existing = index.assets[assetId], await validOffMain(existing) {
             if existing.recordingVerified != true {
                 try await backend.verify(path: existing.path, entry: job.entry, provider: hit.provider)
                 try Task.checkCancellation()
@@ -768,7 +852,10 @@ final class DownloadStore {
         if let restored { path = restored }
         else if let cached {
             let temporary = folder.appendingPathComponent(UUID().uuidString).appendingPathExtension(URL(fileURLWithPath: cached).pathExtension)
-            try FileManager.default.copyItem(atPath: cached, toPath: temporary.path); path = temporary.path
+            try await Task.detached(priority: .utility) {
+                try FileManager.default.copyItem(atPath: cached, toPath: temporary.path)
+            }.value
+            path = temporary.path
         } else {
             path = try await backend.transfer(id: job.runID, url: hit.url, headers: hit.headers ?? [:], progress: progress)
         }

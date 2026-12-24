@@ -161,19 +161,17 @@ fn the_bass_swaps_on_a_downbeat() {
 }
 
 #[test]
-fn a_loose_grid_gets_an_echo_out_or_a_filter_but_never_a_beatmatch() {
+fn a_loose_grid_gets_a_filter_fade_never_an_echo_or_a_beatmatch() {
     // Live drums: a 120 → 116 pair whose grids read under the beatmatch
-    // confidence. No stretch, no long overlap of two kits.
+    // confidence. No stretch, no long overlap of two kits, no echo.
     let out = steady(120.0, 170.0, 0.0, &[(16.0, 144.0)]);
     let mut inc = steady(116.0, 180.0, 0.0, &[(16.0, 140.0)]);
     let mut loose_out = out.clone();
     loose_out.beat_confidence = 0.45;
     inc.beat_confidence = 0.45;
     let with_effects = plan_from(&loose_out, &inc, 8.0, true);
-    assert_eq!(with_effects.style, TransitionStyle::EchoOut, "{}", with_effects.reason);
+    assert_eq!(with_effects.style, TransitionStyle::DjFilter, "{}", with_effects.reason);
     assert_eq!(with_effects.playback_rate, 1.0);
-    let start = with_effects.transition_end_seconds - with_effects.fade_seconds;
-    assert!(start >= 144.0 - 0.05, "echo blend starts in the vocal at {start:.2}s");
 
     let budget_spent = plan_from(&loose_out, &inc, 8.0, false);
     assert_eq!(budget_spent.style, TransitionStyle::DjFilter, "{}", budget_spent.reason);

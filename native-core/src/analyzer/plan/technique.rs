@@ -361,40 +361,14 @@ pub(super) fn technique_plan_preferring(
     let key_clash =
         key_distance(&trusted_key(outgoing), &trusted_key(incoming)).is_some_and(|d| d > 3);
 
-    // Eligible techniques, each with why.
+    // Eligible techniques, each with why. The owner's rule (2026-12-24):
+    // Automix sounds like a DJ on a two-deck mixer, nothing more. Echo out,
+    // loop roll, flanger texture, varispeed brake and reverb wash are never
+    // chosen (their DSP stays in `mixer::fx` for old plan records only).
+    // The one effect kept is the cut on the one, a real mixer move that
+    // costs nothing to render. Every other pair returns `None` and gets the
+    // beatmatched blend with bass swap, the filter fade, or a plain fade.
     let mut eligible: Vec<(TransitionStyle, &str)> = Vec::new();
-    if grid && out_vocal >= 0.35 {
-        eligible.push((
-            TransitionStyle::EchoOut,
-            "echo out: the outgoing record ends on a vocal",
-        ));
-    } else if grid {
-        // An echo thrown on the last beat finishes an instrumental ending as
-        // well as a sung one. Without it the wash, eligible on almost every
-        // unmatched pair, took two effects in three and repeated back to back.
-        eligible.push((
-            TransitionStyle::EchoOut,
-            "echo out: thrown on the record's last beat",
-        ));
-    }
-    if grid && outgoing.beat_confidence >= 0.45 && !slow && out_vocal < 0.5 {
-        eligible.push((
-            TransitionStyle::LoopRoll,
-            "loop roll: a strong grid and an instrumental ending",
-        ));
-    }
-    if grid && outgoing.beat_confidence >= 0.4 && out_vocal < 0.8 {
-        eligible.push((
-            TransitionStyle::Texture,
-            "texture send: a reliable grid gives the outro a light flanger ride",
-        ));
-    }
-    if grid && outgoing.beat_confidence >= 0.35 && (slow || out_vocal >= 0.2) {
-        eligible.push((
-            TransitionStyle::Brake,
-            "varispeed brake: the outgoing phrase slows into the handoff",
-        ));
-    }
     // A cut needs a record still going: on a tail that is already falling
     // it holds the next record back across a quiet stretch, a gap.
     if grid && incoming_grid && energetic_in && !outgoing_falls {
@@ -403,25 +377,8 @@ pub(super) fn technique_plan_preferring(
             "cut on the one: the next record comes in hot",
         ));
     }
-    if slow || key_clash || !grid || tempo_gap > 0.12 {
-        eligible.push((
-            TransitionStyle::ReverbWash,
-            if slow {
-                "reverb wash: a slow record dissolves better than it cuts"
-            } else if key_clash {
-                "reverb wash: the keys clash, so the two never overlap dry"
-            } else if !grid {
-                "reverb wash: no reliable beat to cut or echo on"
-            } else {
-                "reverb wash: the tempos are too far apart to blend"
-            },
-        ));
-    }
-    if grid && eligible.is_empty() {
-        eligible.push((
-            TransitionStyle::EchoOut,
-            "echo out: tempos too far apart for a blend",
-        ));
+    if eligible.is_empty() {
+        return None;
     }
     // History changes the score rather than making a style ineligible after
     // one use. A pair re-plan excludes its own prior result, so it remains

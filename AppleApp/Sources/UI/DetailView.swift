@@ -35,6 +35,12 @@ struct DetailView: View {
     /// click-to-move instead, which is the platform's own idiom.
     #if os(iOS)
     @State private var editMode: EditMode = .inactive
+    #else
+    /// The Mac's reorder mode. The reorderable List is not lazy (scroll
+    /// disabled, full height inside the page's scroll view): it hosts and lays
+    /// out every row at once, which made long playlists stutter on every
+    /// scroll, hover and track change. So it is only up while reordering.
+    @State private var macReordering = false
     #endif
     @State private var saved = false
     @State private var saving = false
@@ -179,7 +185,12 @@ struct DetailView: View {
             Button("Cancel", role: .cancel) {}
         }
         .task(id: auth.sessionEpoch) {
-            page = nil; continuation = nil; headerArt = nil
+            // Coming back to a page shows it as it was at once; the network
+            // copy then changes only the rows that changed (rows are keyed
+            // by their playlist row id), instead of the whole list being
+            // rebuilt from a loading skeleton on every visit.
+            page = DetailPageMemory.page(memoryKey)
+            continuation = page?.continuation; headerArt = nil
             saving = false; subscribing = false; subscriptionOverride = nil
             pinned = PlaylistPinning.pinnedIds().contains(browseId)
             await load()
@@ -188,6 +199,7 @@ struct DetailView: View {
             mirrorPlaybackContext()
             sort = PlaylistSort.stored(for: browseId)
         }
+        .onDisappear { if let page { DetailPageMemory.store(page, for: memoryKey) } }
         .onChange(of: sort) { _, value in PlaylistSort.store(value, for: browseId) }
         .sheet(item: $bulkPlaylistRequest) { request in
             QueuePlaylistPickerSheet(entries: request.entries)
@@ -930,6 +942,11 @@ struct DetailView: View {
                     editMode = .active
                 }
                 .disabled(page.songs.isEmpty)
+                #else
+                Button("Reorder Songs") {
+                    macReordering = true
+                }
+                .disabled(page.songs.count < 2)
                 #endif
                 Button("Rename Playlist…") {
                     renameTitle = page.title
@@ -1374,33 +1391,6 @@ struct DetailView: View {
         }
     }
 
-    // Keep recommendation rows out of playlist editing, numbering and saved membership.
-    private func smartRows(_ page: DetailPageModel) -> [QueueEntry] {
-        guard controller.smartShuffleEnabled, controller.isPlaybackContextActive(browseId),
-              kind(of: page) == .playlist, filter.isEmpty, activeSort(page) == .custom else { return [] }
-        #if os(iOS)
-        guard editMode != .active else { return [] }
-        #endif
-        return controller.queue.dropFirst(controller.playingIndex).filter { $0.smartSuggestion == true }
-    }
-
-    @ViewBuilder
-    private func smartRow(after index: Int, in rows: [QueueEntry]) -> some View {
-        if index % 3 == 2, rows.indices.contains(index / 3) {
-            let entry = rows[index / 3]
-            HStack(spacing: 4) {
-                SmartShuffleMark()
-                SongRow(entry: entry, play: {
-                    if let position = controller.queue.firstIndex(where: { $0.smartSuggestion == true && $0.id == entry.id }) {
-                        controller.playQueueItem(at: position)
-                    }
-                })
-                .help(controller.smartSuggestionReason(entry) ?? "")
-                SmartSuggestionActions(entry: entry)
-            }
-        }
-    }
-
     /// Sorting applies to playlists only; albums keep their track order.
     private func activeSort(_ page: DetailPageModel) -> PlaylistSort {
         kind(of: page) == .playlist ? sort : .custom
@@ -1497,7 +1487,8 @@ struct DetailView: View {
         }
         // Reorder needs the playlist's own order, all rows and no selection.
         let owned = page.playlistOwned == true && filter.isEmpty && activeSort(page) == .custom && selection == nil
-        let recommendations = selection == nil ? smartRows(page) : []
+        // Smart Shuffle's picks live in the queue only: the playlist page
+        // shows the playlist itself, nothing mixed in that looks part of it.
 
         if kind(of: page) == .artist {
             VStack(alignment: .leading, spacing: 8) {
@@ -1532,7 +1523,6 @@ struct DetailView: View {
                                 index: tableIndex(index),
                                 showsAlbum: kind(of: page) == .playlist
                             )
-                            smartRow(after: index, in: recommendations)
                         }
                         .listRowInsets(EdgeInsets(top: 2, leading: 0, bottom: 2, trailing: 0))
                         .listRowBackground(Color.clear)
@@ -1549,7 +1539,10 @@ struct DetailView: View {
                 .listStyle(.plain)
                 .scrollContentBackground(.hidden)
                 .scrollDisabled(true)
-                .frame(minHeight: CGFloat(max(songs.count, 1) + min(recommendations.count, songs.count / 3)) * (DS.Metrics.rowHeight + 4))
+                // A scroll-disabled List takes the height it is given; give it
+                // more than the rows need, never less (rows drawn a little
+                // taller than the estimate hid the last songs of long lists).
+                .frame(minHeight: CGFloat(max(songs.count, 1)) * (DS.Metrics.rowHeight + 12) + 24)
                 #if os(iOS)
                 // Owned playlists are reorderable, so they get a real edit mode
                 // with an explicit Reorder control rather than being permanently
@@ -1572,6 +1565,19 @@ struct DetailView: View {
                         }
                     }
                 }
+                #else
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    HStack {
+                        Spacer()
+                        Button("Done") { macReordering = false }
+                            .scaledFont(size: 14, weight: .bold, relativeTo: .callout)
+                            .foregroundStyle(DS.Palette.textPrimary)
+                            .buttonStyle(.plain)
+                            .frame(minHeight: 32)
+                            .padding(.trailing, 16)
+                            .padding(.bottom, 4)
+                    }
+                }
                 #endif
                 // ↑/↓ walk this page's tracks, so a release can be read without
                 // reaching for the mouse: the keyboard focus follows the selection
@@ -1588,6 +1594,18 @@ struct DetailView: View {
                             .scaledFont(size: 14, weight: .bold, relativeTo: .callout)
                             .foregroundStyle(DS.Palette.textPrimary)
                             .frame(minHeight: 44)
+                            .padding(.trailing, 16)
+                    }
+                }
+                #else
+                if owned, songs.count > 1 {
+                    HStack {
+                        Spacer()
+                        Button("Reorder") { macReordering = true }
+                            .scaledFont(size: 13, weight: .bold, relativeTo: .callout)
+                            .foregroundStyle(DS.Palette.textPrimary)
+                            .buttonStyle(.plain)
+                            .frame(minHeight: 32)
                             .padding(.trailing, 16)
                     }
                 }
@@ -1627,7 +1645,6 @@ struct DetailView: View {
                                 requestMoreIfNeeded()
                             }
                         }
-                        smartRow(after: index, in: recommendations)
                     }
                 }
                 .rowKeyboardNavigation(ids: songs.map { toEntry($0, fallbackArt: fallback).id })
@@ -1642,7 +1659,7 @@ struct DetailView: View {
         #if os(iOS)
         editMode == .active
         #else
-        true
+        macReordering
         #endif
     }
 
@@ -1661,7 +1678,7 @@ struct DetailView: View {
         #if os(macOS)
         VStack(spacing: 6) {
             HStack(spacing: 12) {
-                Text(verbatim: "#").frame(width: 24, alignment: .trailing)
+                Text(verbatim: "#").frame(width: DS.Metrics.trackIndexWidth, alignment: .trailing)
                 Color.clear.frame(width: 40, height: 1)
                 Text("Title").frame(maxWidth: .infinity, alignment: .leading)
                 if showsAlbum {
@@ -1926,8 +1943,15 @@ struct DetailView: View {
                 page = result
                 }
             } else {
-                let result = try await InnertubeDetail.shared.browse(browseId: browseId, params: params, force: force)
+                var result = try await InnertubeDetail.shared.browse(browseId: browseId, params: params, force: force)
                 guard generation == PageSession.generation(), pageRequestID == request, !Task.isCancelled else { return }
+                // Already showing more songs than the first page holds (a
+                // remembered page): read the rest before swapping, so the
+                // list does not shrink to one page and grow back.
+                if let shown = page, shown.songs.count > result.songs.count {
+                    result = await Self.withRemainingPages(result)
+                    guard generation == PageSession.generation(), pageRequestID == request, !Task.isCancelled else { return }
+                }
                 page = result
             }
             saved = page?.librarySaved ?? false
@@ -1944,6 +1968,7 @@ struct DetailView: View {
             OwnedPlaylistContexts.mark(browseId, owned: page.playlistOwned == true)
         }
         mirrorPlaybackContext()
+        if let page { DetailPageMemory.store(page, for: memoryKey) }
         if error == nil { await DownloadStore.shared.syncIfOwned(browseId: browseId) }
         fillRadioSuggestionsIfNeeded()
     }
@@ -1969,9 +1994,27 @@ struct DetailView: View {
         continuation = extra.continuation == token || additions.isEmpty ? nil : extra.continuation
         page.continuation = continuation
         self.page = page
+        DetailPageMemory.store(page, for: memoryKey)
         // The last page may have brought YouTube's own suggestions with it;
         // only a page still without any gets the radio fill.
         fillRadioSuggestionsIfNeeded()
+    }
+
+    private var memoryKey: String { "\(auth.sessionEpoch)|\(browseId)|\(params ?? "")" }
+
+    /// The page with its continuation pages read in (at most 30), rows
+    /// de-duplicated as `loadMore` does.
+    private static func withRemainingPages(_ first: DetailPageModel) async -> DetailPageModel {
+        var page = first
+        var known = Set(page.songs.map(\.rowID))
+        var seen: Set<String> = []
+        while let token = page.continuation, !token.isEmpty, seen.count < 30, seen.insert(token).inserted, !Task.isCancelled {
+            guard let extra = try? await InnertubeDetail.shared.more(token: token) else { break }
+            let additions = extra.songs.filter { known.insert($0.rowID).inserted }
+            page.songs.append(contentsOf: additions)
+            page.continuation = extra.continuation == token || additions.isEmpty ? nil : extra.continuation
+        }
+        return page
     }
 
     private func requestMoreIfNeeded() {
@@ -2424,5 +2467,22 @@ private struct CircleMenuButton<Content: View>: View {
         .accessibilityLabel(label)
         .accessibilityAddTraits(active ? .isSelected : [])
         .help(label)
+    }
+}
+
+/// The last state of recently opened pages, for this session (see
+/// DetailView's `.task`). Small: a few pages of song metadata.
+@MainActor
+enum DetailPageMemory {
+    private static var pages: [String: DetailPageModel] = [:]
+    private static var order: [String] = []
+
+    static func page(_ key: String) -> DetailPageModel? { pages[key] }
+
+    static func store(_ page: DetailPageModel, for key: String) {
+        pages[key] = page
+        order.removeAll { $0 == key }
+        order.append(key)
+        while order.count > 24 { pages[order.removeFirst()] = nil }
     }
 }

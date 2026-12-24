@@ -100,8 +100,23 @@ fn hold_failed_download(state: &mut MixerState) -> bool {
     true
 }
 
-/// Renders while the ring has room for a chunk.
+/// The longest one render pass may run before the mixer goes back to its
+/// command queue. A pass fills the queue chunk by chunk up to its target; the
+/// budget only bounds how long a cold refill (after a seek or flush) delays a
+/// pause, skip or seek. At ~20× real time a 20 ms pass renders ~400 ms.
+const RENDER_PASS_BUDGET: Duration = Duration::from_millis(20);
+
+/// Renders while the ring has room for a chunk, up to the queue target.
+///
+/// This used to render exactly one 512-frame chunk (10.7 ms at 48 kHz) per
+/// call: the loop ended in an unconditional `break`. The mixer then waited
+/// 4 ms before the next call, so the refill rate was at most ~2× real time in
+/// the best case and fell below real time once a blend doubled the per-chunk
+/// cost (two decoders, the handoff stretch, filters, an effect) or analysis
+/// took a core. The queue then drained however large its target was, which
+/// is how the logs showed underruns with a 1500 ms target.
 pub(super) fn render_available(state: &mut MixerState, ring: &mut Producer<f32>) {
+    let pass_started = Instant::now();
     if state.underrun_counter.is_some()
         && (state.flush_ring.load(Ordering::Acquire) || state.bail_flush.load(Ordering::Acquire))
     {
@@ -511,7 +526,12 @@ pub(super) fn render_available(state: &mut MixerState, ring: &mut Producer<f32>)
                 });
         }
 
-        break;
+        // Keep filling to the target. Stop on a chunk that produced nothing
+        // (a deck waiting on its source, a drained queue: spinning would only
+        // burn the CPU) or a full ring, or when the pass budget is spent.
+        if produced == 0 || pushed < produced || pass_started.elapsed() >= RENDER_PASS_BUDGET {
+            break;
+        }
     }
     state.render_scratch = scratch;
     state.voice_output_scratch = voice_scratch;
@@ -529,6 +549,7 @@ pub(super) fn render_bitperfect_available(state: &mut MixerState, ring: &mut Pro
         return;
     }
     let chunk_samples = CHUNK_FRAMES * 2;
+    let pass_started = Instant::now();
     let mut voice_scratch = std::mem::take(&mut state.voice_output_scratch);
     while ring.slots() >= chunk_samples {
         if state.buffered_frames.load(Ordering::Relaxed)
@@ -625,8 +646,12 @@ pub(super) fn render_bitperfect_available(state: &mut MixerState, ring: &mut Pro
                 .fetch_update(Ordering::AcqRel, Ordering::Relaxed, |v| {
                     Some(v.saturating_sub((frames_len - pushed) / 2))
                 });
+            break;
         }
-        break;
+        // As in `render_available`: fill to the target, not one chunk a wake.
+        if pass_started.elapsed() >= RENDER_PASS_BUDGET {
+            break;
+        }
     }
     state.voice_output_scratch = voice_scratch;
 }

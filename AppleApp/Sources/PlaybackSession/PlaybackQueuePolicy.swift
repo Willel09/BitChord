@@ -62,8 +62,11 @@ enum PlaybackQueuePolicy {
     /// Only the playlist Play action rolls a seed. Explicit selections keep their prefix.
     static func start(_ entries: [QueueEntry], at index: Int, hero: Bool, shuffle: Bool,
                       seed: () -> Int) -> ([QueueEntry], Int) {
-        guard hero && shuffle else { return (entries, index) }
-        return (startingWith(entries, seed: seed()), 0)
+        guard shuffle else { return (entries, index) }
+        // A tapped song plays first and the whole rest of the list is
+        // shuffled after it. Starting at its own position shuffled only the
+        // songs below it; the ones above sat in the played part, never heard.
+        return (startingWith(entries, seed: hero ? seed() : index), 0)
     }
 
     static func withoutSuggestions(_ queue: [QueueEntry], after index: Int) -> [QueueEntry] {

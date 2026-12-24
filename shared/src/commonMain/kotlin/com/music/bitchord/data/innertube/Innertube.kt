@@ -943,8 +943,10 @@ object Innertube {
 
     /** Playlist ids (without the VL prefix) that already hold [videoId]. */
     suspend fun playlistsContaining(videoId: String): Set<String> {
+        // The endpoint takes a `videoIds` list; a singular `videoId` is not
+        // read, so no playlist ever came back marked as holding the song.
         val response = postMusic("playlist/get_add_to_playlist") {
-            put("videoId", videoId)
+            putJsonArray("videoIds") { add(videoId) }
             put("excludeWatchLater", false)
         }
         val found = mutableSetOf<String>()

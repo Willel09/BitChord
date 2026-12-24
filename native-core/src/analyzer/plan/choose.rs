@@ -825,10 +825,10 @@ pub(super) fn plan_from_with_phrase_bars(
         effect_earned(key_clash, tempo_gap)
     };
     // A grid too loose to hold a beatmatch — live drums drifting, heavy
-    // swing — must not lay two kits over each other: an echo-out on the last
-    // beat, the next record on its own downbeat. The filter fade below, which
-    // hands the low end over before the incoming's opens, is the fallback
-    // when the session's effect budget is spent.
+    // swing — must not lay two kits over each other. The echo-out this once
+    // asked for is no longer chosen (technique.rs), so the plan falls through
+    // to the filter fade below, which hands the low end over before the
+    // incoming's opens.
     //
     // The echo is thrown no sooner than an intro's length after the singer's
     // last bar, so the next record's intro rises under an instrumental bar

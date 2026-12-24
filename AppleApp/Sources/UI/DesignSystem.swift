@@ -87,6 +87,8 @@ enum DS {
         static let artRadius: CGFloat = 4
         static let chipHeight: CGFloat = 32
         static let rowHeight: CGFloat = 56
+        /// The Mac track table's number column: room for three digits.
+        static let trackIndexWidth: CGFloat = 34
         static let rowArt: CGFloat = 48
         static let cardWidth: CGFloat = 160
         static let cardWidthMac: CGFloat = 180

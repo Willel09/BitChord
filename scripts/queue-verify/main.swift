@@ -96,7 +96,7 @@ let list = (0..<7).map { (index: Int) in track("original-\(index)", order: index
 let (hero, heroIndex) = PlaybackQueuePolicy.start(list, at: 0, hero: true, shuffle: true) { 5 }
 check(heroIndex == 0 && hero.first == list[5] && Set(hero) == Set(list), "Shuffled Play uses the rolled seed and retains earlier rows")
 let (tapped, tappedIndex) = PlaybackQueuePolicy.start(list, at: 3, hero: false, shuffle: true) { fatalError() }
-check(tapped == list && tappedIndex == 3, "A song tap never rolls a new seed")
+check(tappedIndex == 0 && tapped.first == list[3] && Set(tapped) == Set(list), "A shuffled song tap plays that song first, then the whole list (the rows above it too), without rolling a seed")
 let (plain, _) = PlaybackQueuePolicy.start(list, at: 0, hero: true, shuffle: false) { fatalError() }
 check(plain == list, "Ordinary Play starts in source order")
 var originalQueue = list + [track("tail", autoplay: true)]

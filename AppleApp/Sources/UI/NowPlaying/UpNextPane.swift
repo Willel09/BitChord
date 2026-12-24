@@ -145,7 +145,8 @@ struct UpNextPane: View {
                             sectionHeader(
                                 Text(contextSectionTitle),
                                 accessibilityTitle: contextSectionTitle,
-                                count: filteredContextUpcoming.count,
+                                count: filteredContextUpcoming.count
+                                    + (queueSearch.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? controller.contextRemainder.count : 0),
                                 expanded: $contextExpanded,
                                 topPadding: filteredManualUpcoming.isEmpty ? Self.primarySectionTopPadding : 12,
                                 section: .context
@@ -156,6 +157,13 @@ struct UpNextPane: View {
                                 }
                                 .onMove { source, dest in move(source, dest, rows: filteredContextUpcoming) }
                                 .onDelete { offsets in remove(offsets, rows: filteredContextUpcoming) }
+                                if !selectionActive, queueSearch.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                    // The rest of the list, in the order it will
+                                    // play: with Shuffle on, the whole shuffle.
+                                    ForEach(controller.contextRemainder) { entry in
+                                        contextRemainderRow(entry)
+                                    }
+                                }
                             }
                         }
                         if !filteredAutoplayUpcoming.isEmpty {
@@ -555,6 +563,43 @@ struct UpNextPane: View {
         .listRowSeparator(.hidden)
         .listRowInsets(Self.queueRowInsets)
         .disabled(selectionActive && controller.queueSelection.busy)
+    }
+
+    /// A row of the list not yet in the queue: tap to play it from there.
+    private func contextRemainderRow(_ entry: QueueEntry) -> some View {
+        Button {
+            controller.playFromContextRemainder(id: entry.id)
+        } label: {
+            HStack(spacing: 12) {
+                ArtworkView(entry: entry, side: DS.Metrics.rowArt)
+                    .clipShape(.rect(cornerRadius: DS.Metrics.artRadius, style: .continuous))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(entry.title)
+                        .scaledFont(size: 16, weight: .regular)
+                        .foregroundStyle(DS.Palette.textPrimary)
+                        .lineLimit(1)
+                    Text(entry.artist)
+                        .scaledFont(size: 14, weight: .regular)
+                        .foregroundStyle(DS.Palette.textSubdued)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }
+            .frame(minHeight: DS.Metrics.rowArt)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .padding(.leading, Self.queueContentLeadingGutter)
+        .padding(.trailing, Self.queueContentTrailingGutter + PlayerHit.minimum)
+        #if os(macOS)
+        .padding(.vertical, 4)
+        .dsHover(radius: DS.Metrics.artRadius)
+        #endif
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
+        .listRowInsets(Self.queueRowInsets)
+        .moveDisabled(true)
+        .deleteDisabled(true)
     }
 
     private func queueListRow(_ item: QueueRow, section: Int, index: Int, rows: [QueueRow]) -> some View {

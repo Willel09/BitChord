@@ -86,6 +86,33 @@ extension PlaybackController {
         return DownloadStore.shared.download(current)
     }
 
+    /// The rest of the playing list that is not in the queue yet, in the
+    /// order it will play (shuffled when Shuffle is on). The queue holds a
+    /// window of it and tops up as it plays; this lets the queue page show
+    /// the whole list. Capped for very long lists.
+    var contextRemainder: [QueueEntry] {
+        // Observed stand-ins: the window itself is not observed, but every
+        // change to it moves the queue, the context or its revision.
+        _ = queue.count; _ = playbackContextRevision; _ = playbackContextEntries.count; _ = shuffleEnabled
+        let cursor = min(contextWindowCursor, contextWindowEntries.count)
+        return Array(contextWindowEntries[cursor...].prefix(1000))
+    }
+
+    /// Plays a row of `contextRemainder`: the window is filled up to it, then
+    /// it plays like any queued row.
+    func playFromContextRemainder(id: String) {
+        let cursor = min(contextWindowCursor, contextWindowEntries.count)
+        guard let target = contextWindowEntries[cursor...].firstIndex(where: { $0.id == id }) else { return }
+        let rows = contextWindowEntries[cursor...target]
+        // In front of AutoPlay's rows, like the list's own rows.
+        let insertAt = queue.indices.first { $0 > playingIndex && queue[$0].fromAutoplay == true } ?? queue.count
+        queue.insert(contentsOf: rows, at: insertAt)
+        contextWindowCursor = target + 1
+        queueEditRevision &+= 1
+        persistSession()
+        playQueueItem(at: insertAt + rows.count - 1)
+    }
+
     func playQueueItem(at index: Int) {
         pendingPlayOrder?.cancel()
         LoadingMonitor.shared.noteAction(#function)

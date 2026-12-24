@@ -1161,6 +1161,30 @@ struct PlaylistPickerRequest: Identifiable {
     var fromHeart = false
 }
 
+/// Songs added to playlists this session, so the picker shows them as added
+/// even before the server's "already in" answer catches up.
+@MainActor
+private enum PlaylistAddMemo {
+    private static var added: [String: Set<String>] = [:]
+    private static var generation = PageSession.generation()
+
+    static func record(videoId: String, playlistId: String) {
+        reset()
+        added[videoId, default: []].insert(playlistId.removingVLPrefix)
+    }
+
+    static func playlists(holding videoId: String) -> Set<String> {
+        reset()
+        return added[videoId] ?? []
+    }
+
+    /// Forgets everything when the account changes.
+    private static func reset() {
+        let now = PageSession.generation()
+        if now != generation { added = [:]; generation = now }
+    }
+}
+
 struct PlaylistPickerView: View {
     let request: PlaylistPickerRequest
     @Environment(\.dismiss) private var dismiss
@@ -1248,7 +1272,7 @@ struct PlaylistPickerView: View {
                     pins.firstIndex { $0 == list.playlistId || $0 == "VL" + list.playlistId } ?? pins.count
                 }
                 // Playlists that already have the song first, then pinned, then the rest.
-                containing = await held
+                containing = (await held).union(PlaylistAddMemo.playlists(holding: request.videoId))
                 func has(_ list: UserPlaylistDTO) -> Bool { containing.contains(list.playlistId.removingVLPrefix) }
                 playlists = lists.sorted {
                     has($0) != has($1) ? has($0) : rank($0) < rank($1)
@@ -1399,8 +1423,10 @@ struct PlaylistPickerView: View {
     /// Adds to every ticked playlist in parallel; stays open naming any that
     /// refused, so a partial success is not reported as a whole one.
     private func addToSelected() {
+        // Never add a second copy to a playlist that already holds the song.
+        let ids = selected.filter { !containing.contains($0.removingVLPrefix) }
+        guard !ids.isEmpty else { selected = []; return }
         adding = true
-        let ids = selected
         let videoId = request.videoId
         Task {
             let failures = await withTaskGroup(of: (String, String?).self) { group in
@@ -1408,7 +1434,9 @@ struct PlaylistPickerView: View {
                     group.addTask { (id, await LibraryActions.addToPlaylist(playlistId: id, videoId: videoId)) }
                 }
                 var failed: [String] = []
-                for await (id, err) in group where err != nil { failed.append(id) }
+                for await (id, err) in group {
+                    if err == nil { PlaylistAddMemo.record(videoId: videoId, playlistId: id) } else { failed.append(id) }
+                }
                 return failed
             }
             adding = false

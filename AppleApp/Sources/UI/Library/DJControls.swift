@@ -105,6 +105,9 @@ struct DJOrb: View {
         .compositingGroup()
         .onAppear { visible = true }
         .onDisappear { visible = false }
+        // Home keeps the card in a plain VStack, so scrolling it away never
+        // calls onDisappear; stop drawing frames once it is off screen.
+        .onScrollVisibilityChange(threshold: 0.05) { visible = $0 }
         .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)) { _ in
             lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
         }
