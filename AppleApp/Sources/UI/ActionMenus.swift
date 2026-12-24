@@ -1185,6 +1185,71 @@ private enum PlaylistAddMemo {
     }
 }
 
+/// Which of the account's playlists hold a song, read from the playlists
+/// themselves. The "save to" endpoint is the quick answer, but when it fails
+/// or answers differently the picker used to show no playlist as holding the
+/// song, and a second copy could be added. A playlist's songs are kept for the
+/// session once read in full, so reopening the picker is instant.
+@MainActor
+private enum PlaylistMembershipScan {
+    private static var cache: [String: Set<String>] = [:]
+    private static var generation = PageSession.generation()
+
+    private static func reset() {
+        let now = PageSession.generation()
+        if now != generation { cache = [:]; generation = now }
+    }
+
+    /// An add keeps a cached playlist right without reading it again.
+    static func remember(videoId: String, playlistId: String) {
+        reset()
+        cache[playlistId.removingVLPrefix]?.insert(videoId)
+    }
+
+    /// Calls `found` for each playlist (without the VL prefix) holding the
+    /// song, three playlists at a time, skipping the ones in `skip`.
+    static func scan(_ lists: [UserPlaylistDTO], videoId: String, skip: Set<String>,
+                     found: (String) -> Void) async {
+        reset()
+        let cap = DataSaver.isOn ? 4 : 20
+        let ids = lists.map { $0.playlistId.removingVLPrefix }.filter { !skip.contains($0) }
+        var unread: [String] = []
+        for id in ids {
+            if let songs = cache[id] { if songs.contains(videoId) { found(id) } } else { unread.append(id) }
+        }
+        var start = 0
+        while start < unread.count, !Task.isCancelled {
+            let batch = Array(unread[start..<min(start + 3, unread.count)])
+            start += 3
+            await withTaskGroup(of: (String, Set<String>, Bool).self) { group in
+                for id in batch {
+                    group.addTask { await read(id, pages: cap) }
+                }
+                for await (id, songs, complete) in group {
+                    if complete { cache[id] = songs }
+                    if songs.contains(videoId) { found(id) }
+                }
+            }
+        }
+    }
+
+    /// The songs of a playlist, `complete` when every page was read.
+    private nonisolated static func read(_ id: String, pages cap: Int) async -> (String, Set<String>, Bool) {
+        guard let first = try? await InnertubeDetail.shared.browse(browseId: "VL" + id) else { return (id, [], false) }
+        var songs = Set(first.songs.map(\.videoId))
+        var token = first.continuation
+        var seen = Set<String>()
+        var pages = 1
+        while let next = token, !next.isEmpty, pages < cap, seen.insert(next).inserted, !Task.isCancelled {
+            guard let extra = try? await InnertubeDetail.shared.more(token: next) else { return (id, songs, false) }
+            songs.formUnion(extra.songs.map(\.videoId))
+            token = extra.continuation == next ? nil : extra.continuation
+            pages += 1
+        }
+        return (id, songs, token == nil || token?.isEmpty == true)
+    }
+}
+
 struct PlaylistPickerView: View {
     let request: PlaylistPickerRequest
     @Environment(\.dismiss) private var dismiss
@@ -1198,6 +1263,8 @@ struct PlaylistPickerView: View {
     @State private var selected: Set<String> = []
     /// Playlists that already hold the song, so they show as added.
     @State private var containing: Set<String> = []
+    /// Still reading the account's playlists to see which hold the song.
+    @State private var scanning = false
     @State private var adding = false
     /// Finds a playlist by name, narrowing the list as it is typed. Ticks on
     /// playlists the search hides are kept — the selection is a set of ids,
@@ -1271,13 +1338,23 @@ struct PlaylistPickerView: View {
                 func rank(_ list: UserPlaylistDTO) -> Int {
                     pins.firstIndex { $0 == list.playlistId || $0 == "VL" + list.playlistId } ?? pins.count
                 }
-                // Playlists that already have the song first, then pinned, then the rest.
-                containing = (await held).union(PlaylistAddMemo.playlists(holding: request.videoId))
-                func has(_ list: UserPlaylistDTO) -> Bool { containing.contains(list.playlistId.removingVLPrefix) }
-                playlists = lists.sorted {
-                    has($0) != has($1) ? has($0) : rank($0) < rank($1)
-                }
+                // Pinned first. Playlists that hold the song get their own
+                // section above, so the order here does not need to change
+                // while they are found.
+                playlists = lists.sorted { rank($0) < rank($1) }
                 loadingPlaylists = false
+                let endpoint = await held
+                containing = endpoint.union(PlaylistAddMemo.playlists(holding: request.videoId))
+                // The playlists' own songs settle it where the quick answer
+                // is missing or incomplete.
+                scanning = true
+                await PlaylistMembershipScan.scan(lists, videoId: request.videoId, skip: []) { id in
+                    containing.insert(id)
+                }
+                scanning = false
+                PlaybackDebugLog.shared.record(
+                    "add to playlist: quick answer \(endpoint.count), found in \(containing.count) of \(lists.count) playlists",
+                    about: request.videoId)
             }
             .alert("Playlist", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
                 Button("OK") { error = nil }
@@ -1395,7 +1472,13 @@ struct PlaylistPickerView: View {
             }
             ForEach(shownPlaylists.filter { !alreadyIn($0) }) { list in playlistRow(list) }
         } header: {
-            Text(shownHolding.isEmpty ? "Your playlists" : "Add to")
+            HStack(spacing: 8) {
+                Text(shownHolding.isEmpty ? "Your playlists" : "Add to")
+                if scanning {
+                    ProgressView().controlSize(.small)
+                    Text("Checking which have this song…").font(.caption).textCase(nil)
+                }
+            }
         }
     }
 
@@ -1454,7 +1537,10 @@ struct PlaylistPickerView: View {
                 }
                 var failed: [String] = []
                 for await (id, err) in group {
-                    if err == nil { PlaylistAddMemo.record(videoId: videoId, playlistId: id) } else { failed.append(id) }
+                    if err == nil {
+                        PlaylistAddMemo.record(videoId: videoId, playlistId: id)
+                        PlaylistMembershipScan.remember(videoId: videoId, playlistId: id)
+                    } else { failed.append(id) }
                 }
                 return failed
             }

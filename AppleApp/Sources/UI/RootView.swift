@@ -510,22 +510,29 @@ struct RootView: View {
             .containerBackground(DS.Palette.canvas, for: .window)
     }
 
+    static let macInspectorWidth: CGFloat = 340
+
+    /// Lyrics and the queue, beside the page, pinned to the window's trailing
+    /// edge (below the titlebar, above the now-playing bar).
+    @ViewBuilder
+    private var macInspectorOverlay: some View {
+        if let kind = macInspector, !appModel.nowPlayingPresented {
+            MacInspectorPane(kind: kind)
+                .frame(width: Self.macInspectorWidth)
+                .dsPanel()
+                .focusSection()
+                .padding(.trailing, DS.Metrics.panelGap)
+                .padding(.top, DS.Metrics.panelGap)
+                .transition(.move(edge: .trailing).combined(with: .opacity))
+        }
+    }
+
     private var macSplitColumns: some View {
         NavigationSplitView(columnVisibility: $macColumns) {
             macSidebar
                 .navigationSplitViewColumnWidth(min: 220, ideal: 280, max: 420)
         } detail: {
             ZStack {
-            // The columns' widths are set from the space the detail column
-            // really has. Left to the HStack, a page whose AppKit-hosted stack
-            // reports a wide minimum (Home's shelves, Search, the library
-            // grids) took the whole width and pushed the lyrics and queue
-            // panel out of the window: its button went green and nothing
-            // showed. Only the playlist page shrank enough to leave it room.
-            GeometryReader { columns in
-            let panel: CGFloat = 340
-            let outer = DS.Metrics.panelGap + (macColumns == .detailOnly ? DS.Metrics.panelGap : 0)
-            let pageWidth = max(0, columns.size.width - outer - (macInspector == nil ? 0 : panel + DS.Metrics.panelGap))
             HStack(spacing: DS.Metrics.panelGap) {
                 // One stack for every row, bound to the window's history, so
                 // back and forward cover a page opened on any of them.
@@ -546,30 +553,22 @@ struct RootView: View {
                         }
                 }
                 .environment(\.inBrowseStack, true)
-                // A wide page (playlist table, action row) must not push the
-                // right panel out of the window: the page yields, the panel keeps 340 pt.
-                .frame(width: pageWidth)
+                // A wide page (playlist table, action row) must not grow past
+                // its column: it yields and is clipped.
+                .frame(minWidth: 0, maxWidth: .infinity)
                 .clipped()
                 .dsPanel()
                 .focusSection()
-                // Lyrics and the queue sit beside the library as a plain
-                // column. The system inspector vends toolbar items of its own,
-                // and the window's toolbar fix-up answering them looped until
-                // AppKit killed the app.
-                if let kind = macInspector {
-                    MacInspectorPane(kind: kind)
-                        .frame(width: panel)
-                        .layoutPriority(1)
-                        .dsPanel()
-                        .focusSection()
-                        .transition(.move(edge: .trailing).combined(with: .opacity))
-                }
             }
-            .padding(.trailing, DS.Metrics.panelGap)
+            // Room for the lyrics / queue panel on the right. The panel itself
+            // is an overlay on the whole split view (`macInspectorOverlay`),
+            // pinned to the window's trailing edge: laid out beside the page
+            // in this stack it was pushed out of the window by any page whose
+            // AppKit-hosted content reported a wide minimum, and its button
+            // went green with nothing showing.
+            .padding(.trailing, DS.Metrics.panelGap + (macInspector == nil ? 0 : Self.macInspectorWidth + DS.Metrics.panelGap))
             .padding(.leading, macColumns == .detailOnly ? DS.Metrics.panelGap : 0)
             .padding(.top, DS.Metrics.panelGap)
-            .frame(width: columns.size.width, height: columns.size.height, alignment: .topLeading)
-            }
             .background(DS.Palette.canvas.ignoresSafeArea())
             .animation(Motion.once(reduceMotion, curve: .easeInOut(duration: 0.2)), value: macInspector)
             .environment(\.macInspectorSelection, $macInspector)
@@ -588,6 +587,8 @@ struct RootView: View {
             }
         }
         .navigationSplitViewStyle(.balanced)
+        .overlay(alignment: .trailing) { macInspectorOverlay }
+        .animation(Motion.once(reduceMotion, curve: .easeInOut(duration: 0.2)), value: macInspector)
         // The titlebar is the streaming app's dark top bar: the canvas colour
         // straight through, so the panels read as cards below it. The full
         // player keeps its own see-through titlebar.
