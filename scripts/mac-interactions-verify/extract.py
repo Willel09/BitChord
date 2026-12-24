@@ -1,7 +1,7 @@
 """Compile the production interaction views, without unrelated app frameworks.
 
 These are exact source slices, not copies of the behavior under test. The only
-stub is the playback controller, whose transport actions are counted by the probe.
+stubs are the colour palette and the playback controller, whose actions are counted.
 """
 
 from pathlib import Path
@@ -10,7 +10,6 @@ import sys
 repo, output = map(Path, sys.argv[1:])
 common = (repo / "AppleApp/Sources/UI/Common.swift").read_text()
 shell = (repo / "AppleApp/Sources/UI/MacShell.swift").read_text()
-search = (repo / "AppleApp/Sources/UI/SearchView.swift").read_text()
 
 def between(source, start, end):
     begin = source.index(start)
@@ -22,7 +21,7 @@ pieces = [
     between(common, "private struct MacRowInteraction", "/// Which lyric line").strip().removesuffix("#endif"),
     common[common.index("/// The page half of keyboard navigation:"):],
     between(shell, "struct MacTransportKeys:", "// MARK: - Inspector"),
-    between(search, "private struct MacToolbarSearchField:", "\n#else"),
+    between(shell, "struct MacTopBarSearchField:", "struct MacSearchSourceMenu:"),
     (repo / "scripts/mac-interactions-verify/Probe.swift").read_text(),
 ]
 helper = repo / "AppleApp/Sources/UI/MacKeyboardInput.swift"

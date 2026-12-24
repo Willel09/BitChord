@@ -19,8 +19,8 @@ struct DJLaunchCard: View {
             LinearGradient(colors: [.black.opacity(0.55), .clear], startPoint: .bottomLeading, endPoint: .topTrailing)
                 .overlay(alignment: .topTrailing) {
                     ZStack {
-                        DJOrb(vibe: currentChapter?.vibe ?? .replay,
-                              animating: (inPopover || visible) && ((live && controller.isPlaying) || preparing))
+                        DJOrb(vibe: currentChapter?.vibe, visible: inPopover || visible,
+                              active: (live && controller.isPlaying) || preparing)
                         if live, let track = controller.current {
                             ArtworkView(entry: track, side: 82)
                                 .clipShape(Circle())

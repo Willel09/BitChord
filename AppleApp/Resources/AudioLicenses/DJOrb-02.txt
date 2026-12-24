@@ -1,0 +1,7 @@
+Shader by XorDev (https://x.com/XorDev), ported for Orbkit with the author's
+permission. Non-commercial use only, with attribution to XorDev; keep this
+notice with the file. shadercn's runtime (renderer.ts) is MIT-licensed.
+
+Personal DJ uses pre-rendered ORB-02 artwork with custom warp and colour palettes.
+Source: https://github.com/msobkyy/react-native-shader-orbs/blob/main/packages/react-native-shader-orbs/src/orbs/orb-02.ts
+Via shadercn and react-native-shader-orbs.

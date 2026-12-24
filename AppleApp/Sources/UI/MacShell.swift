@@ -753,11 +753,7 @@ struct MacTransportKeys: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .onKeyPress(.space, phases: .down) { press in
-                guard press.modifiers.isEmpty, !MacKeyboardInput.isEditingText else { return .ignored }
-                controller.togglePlayPause()
-                return .handled
-            }
+            .background { MacSpaceKey(controller: controller) }
             .onKeyPress(.leftArrow, phases: .down) { press in
                 guard press.modifiers.isEmpty, !MacKeyboardInput.isEditingText else { return .ignored }
                 controller.previous()
@@ -768,6 +764,35 @@ struct MacTransportKeys: ViewModifier {
                 controller.next()
                 return .handled
             }
+    }
+}
+
+/// Intercept Space before the focused row, scroll view or button consumes it.
+private struct MacSpaceKey: NSViewRepresentable {
+    let controller: PlaybackController
+
+    final class Host: NSView {
+        var monitor: Any?
+    }
+
+    func makeNSView(context: Context) -> Host {
+        let host = Host()
+        host.monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak host, weak controller] event in
+            guard event.keyCode == 49, let window = host?.window, window.isKeyWindow,
+                  event.window === window, window.attachedSheet == nil,
+                  event.modifierFlags.intersection([.command, .option, .control, .shift, .function]).isEmpty,
+                  !MacKeyboardInput.isEditingText, let controller else { return event }
+            if !event.isARepeat { controller.togglePlayPause() }
+            return nil
+        }
+        return host
+    }
+
+    func updateNSView(_ host: Host, context: Context) {}
+
+    static func dismantleNSView(_ host: Host, coordinator: ()) {
+        if let monitor = host.monitor { NSEvent.removeMonitor(monitor) }
+        host.monitor = nil
     }
 }
 

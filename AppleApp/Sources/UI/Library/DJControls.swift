@@ -61,25 +61,27 @@ extension DJSet.Vibe {
     /// Each chapter tints the orb its own way.
     var colors: [Color] {
         switch self {
-        case .replay: [Color(red: 0.11, green: 0.84, blue: 0.62), Color(red: 0.12, green: 0.45, blue: 0.98), Color(red: 0.55, green: 0.30, blue: 0.98)]
-        case .favourites: [Color(red: 1.0, green: 0.36, blue: 0.52), Color(red: 0.98, green: 0.62, blue: 0.20), Color(red: 0.62, green: 0.26, blue: 0.95)]
-        case .discovery: [Color(red: 0.25, green: 0.90, blue: 0.98), Color(red: 0.36, green: 0.98, blue: 0.48), Color(red: 0.18, green: 0.36, blue: 0.98)]
-        case .onDevice: [Color(red: 0.98, green: 0.80, blue: 0.30), Color(red: 0.98, green: 0.45, blue: 0.25), Color(red: 0.30, green: 0.70, blue: 0.98)]
+        case .replay: [.cyan, Color(red: 0.38, green: 0.62, blue: 1)]
+        case .favourites: [Color(red: 1, green: 0.41, blue: 0.55), Color(red: 1, green: 0.68, blue: 0.79)]
+        case .discovery: [.mint, Color(red: 0.41, green: 1, blue: 0.57)]
+        case .onDevice: [.orange, .yellow]
         }
     }
 }
 
 /// Reuse the same baked texture for both layers. No frame timer or live shader.
 struct DJOrb: View {
-    let vibe: DJSet.Vibe
-    var animating: Bool
+    let vibe: DJSet.Vibe?
+    let visible: Bool
+    let active: Bool
     @Environment(\.backdropMotionAllowed) private var motionAllowed
 
     var body: some View {
-        let art = Image("DJOrb-\(vibe.rawValue)").resizable().scaledToFit()
+        let art = Image("DJOrb-\(vibe?.rawValue ?? "idle")").resizable().scaledToFit()
         ZStack {
-            if animating && motionAllowed {
-                SpinningOrb(art: art)
+            if visible && motionAllowed {
+                SpinningOrb(art: art, active: active)
+                    .id(active)
             } else {
                 art
             }
@@ -90,22 +92,23 @@ struct DJOrb: View {
 
     private struct SpinningOrb<Art: View>: View {
         let art: Art
+        let active: Bool
         @State private var turn = false
         @State private var pulse = false
 
         var body: some View {
             ZStack {
-                art.rotationEffect(.degrees(turn ? -360 : 0))
-                    .scaleEffect(pulse ? 1.09 : 0.88)
-                    .opacity(pulse ? 0.6 : 0.3)
-                art.rotationEffect(.degrees(turn ? 720 : 0))
-                    .scaleEffect(pulse ? 1.035 : 0.98)
+                art.scaleEffect(x: pulse ? 1.09 : 0.86, y: pulse ? 0.86 : 1.09)
+                    .rotationEffect(.degrees(turn ? -360 : 0))
+                    .opacity(pulse ? 0.65 : 0.36)
+                art.scaleEffect(x: pulse ? 0.92 : 1.04, y: pulse ? 1.04 : 0.92)
+                    .rotationEffect(.degrees(turn ? 720 : 0))
             }
             .onAppear {
-                withAnimation(.linear(duration: 32).repeatForever(autoreverses: false)) {
+                withAnimation(.linear(duration: active ? 24 : 56).repeatForever(autoreverses: false)) {
                     turn = true
                 }
-                withAnimation(.easeInOut(duration: 2.4).repeatForever(autoreverses: true)) {
+                withAnimation(.easeInOut(duration: active ? 1.8 : 4).repeatForever(autoreverses: true)) {
                     pulse = true
                 }
             }

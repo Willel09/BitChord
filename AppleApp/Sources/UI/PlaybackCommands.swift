@@ -82,8 +82,7 @@ struct PlaybackCommands: Commands {
             // Modifier shortcuts only. A menu key equivalent with no modifier wins
             // over the focused text field on macOS, so Space and the bare arrows
             // would have typed nothing in Search and toggled playback instead; the
-            // bare keys are handled in `MacTransportKeys`, where a field editor
-            // has already consumed them by the time they could arrive.
+            // bare keys are handled in `MacTransportKeys`, which checks the field editor.
             Button(controller.isPlaying ? "Pause" : "Play") {
                 controller.togglePlayPause()
             }

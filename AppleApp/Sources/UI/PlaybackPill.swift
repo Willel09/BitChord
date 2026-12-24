@@ -340,13 +340,15 @@ struct PlaybackPill: View {
             }
             if showsDJ {
                 Button { djPresented = true } label: {
-                    DJOrb(vibe: controller.djCurrentChapter?.vibe ?? .replay,
-                          animating: !appModel.nowPlayingPresented && !djPresented
-                              && !controller.djChapters.isEmpty && controller.isPlaying)
+                    DJOrb(vibe: controller.djCurrentChapter?.vibe,
+                          visible: !appModel.nowPlayingPresented && !djPresented,
+                          active: !controller.djChapters.isEmpty && controller.isPlaying)
                         .frame(width: 56, height: 56)
                         .overlay {
                             Text("DJ").font(.system(size: 11, weight: .heavy, design: .rounded))
                                 .foregroundStyle(.white)
+                                .frame(width: 23, height: 23)
+                                .background(.black.opacity(0.8), in: Circle())
                         }
                         .contentShape(Circle())
                 }

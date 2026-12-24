@@ -16,13 +16,20 @@ private final class ProbeModel {
     var text = "Blue"
 }
 
+enum DS {
+    enum Palette {
+        static let textPrimary = Color.primary
+        static let textSubdued = Color.secondary
+    }
+}
+
 private struct SearchFixture: View {
     @Bindable var model: ProbeModel
     let controller: PlaybackController
     @FocusState private var focused: Bool
 
     var body: some View {
-        MacToolbarSearchField(text: $model.text, focused: $focused, onSubmit: {})
+        MacTopBarSearchField(text: $model.text, focused: $focused, onSubmit: {})
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .modifier(MacTransportKeys(controller: controller))
     }
