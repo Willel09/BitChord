@@ -6,169 +6,150 @@ struct DJLaunchCard: View {
     @State private var preparing = false
     @State private var noTracks = false
 
-    private let accent = Color(red: 1, green: 0.81, blue: 0.48)
-    private let ink = Color(red: 0.12, green: 0.08, blue: 0.05)
-
-    private var chapters: [DJSet.Chapter] {
-        guard controller.state != .stopped, controller.current?.fromAutoplay != true else { return [] }
-        return DJSet.chapters(in: controller.playbackContextID)
-    }
-
-    private var currentChapter: DJSet.Chapter? {
-        guard let order = controller.current?.contextOrder else { return nil }
-        return chapters.first { $0.orders.contains(order) }
-    }
-
-    private var nextVibeIndex: Int? {
-        DJSet.nextVibeIndex(in: controller.queue, after: controller.playingIndex, chapters: chapters)
-    }
-
+    private var chapters: [DJSet.Chapter] { controller.djChapters }
+    private var currentChapter: DJSet.Chapter? { controller.djCurrentChapter }
     private var playing: Bool { controller.state == .playing || controller.state == .buffering }
+    private var live: Bool { !chapters.isEmpty }
+    private var orbColors: [Color] { (currentChapter?.vibe ?? .replay).colors }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 15) {
-            HStack(spacing: 14) {
-                VStack(alignment: .leading, spacing: 5) {
-                    if let currentChapter {
-                        Label(currentChapter.vibe.title, systemImage: currentChapter.vibe.symbol)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(accent)
-                    }
-                    Text("Personal DJ")
-                        .font(.title2.weight(.bold))
-                        .accessibilityAddTraits(.isHeader)
-                    description
-                        .font(.subheadline)
-                        .foregroundStyle(.white.opacity(0.82))
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                artwork
+        ZStack(alignment: .bottomLeading) {
+            Color(red: 0.04, green: 0.05, blue: 0.07)
+            DJOrb(colors: orbColors, animating: playing || preparing)
+                .frame(width: 280, height: 280)
+                .offset(x: 60, y: -10)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                .animation(.easeInOut(duration: 1.2), value: currentChapter?.vibe)
+            if live, let track = controller.current {
+                ArtworkView(entry: track, side: 92)
+                    .clipShape(Circle())
+                    .overlay(Circle().strokeBorder(.white.opacity(0.25), lineWidth: 1))
+                    .shadow(color: .black.opacity(0.35), radius: 14, y: 6)
+                    .padding(.top, 64)
+                    .padding(.trailing, 46)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                     .accessibilityHidden(true)
             }
+            // Legibility: the text sits on the dark side.
+            LinearGradient(colors: [.black.opacity(0.55), .clear], startPoint: .bottomLeading, endPoint: .topTrailing)
 
-            if !chapters.isEmpty {
-                HStack(spacing: 4) {
-                    ForEach(chapters) { chapter in
-                        Capsule()
-                            .fill(currentChapter == chapter ? accent : .white.opacity(0.24))
-                            .frame(height: 3)
+            VStack(alignment: .leading, spacing: 10) {
+                if let currentChapter {
+                    Label(currentChapter.vibe.title, systemImage: currentChapter.vibe.symbol)
+                        .font(.caption.weight(.bold))
+                        .padding(.horizontal, 10)
+                        .frame(height: 26)
+                        .background(.white.opacity(0.14), in: Capsule())
+                } else {
+                    Text("Personal")
+                        .font(.caption.weight(.bold))
+                        .textCase(.uppercase)
+                        .tracking(1.2)
+                        .foregroundStyle(.white.opacity(0.7))
+                }
+                Text("DJ")
+                    .font(.system(size: 64, weight: .black, design: .rounded))
+                    .tracking(-2)
+                    .accessibilityLabel("Personal DJ")
+                    .accessibilityAddTraits(.isHeader)
+                description
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.white.opacity(0.82))
+                    .lineLimit(2)
+                    .frame(maxWidth: 260, alignment: .leading)
+
+                if live {
+                    HStack(spacing: 4) {
+                        ForEach(chapters) { chapter in
+                            Capsule()
+                                .fill(currentChapter == chapter ? Color.white : .white.opacity(0.24))
+                                .frame(height: 3)
+                        }
                     }
+                    .padding(.top, 4)
+                    .accessibilityHidden(true)
                 }
-                .accessibilityHidden(true)
-            }
 
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) { actions }
-                    .fixedSize(horizontal: true, vertical: false)
-                VStack(alignment: .leading, spacing: 8) { actions }
-            }
-        }
-        .foregroundStyle(.white)
-        .padding(18)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background {
-            RoundedRectangle(cornerRadius: 18)
-                .fill(LinearGradient(
-                    colors: [ink, Color(red: 0.32, green: 0.18, blue: 0.13)],
-                    startPoint: .bottomLeading, endPoint: .topTrailing
-                ))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 18).strokeBorder(accent.opacity(0.22))
+                HStack(alignment: .center, spacing: 12) {
+                    switchButton
+                    Spacer(minLength: 0)
+                    playButton
                 }
+                .padding(.top, 4)
+            }
+            .foregroundStyle(.white)
+            .padding(18)
         }
+        .frame(maxWidth: .infinity)
+        .frame(height: 300)
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(.white.opacity(0.08)))
         .task(id: preparing) {
             if preparing { await prepareSet() }
         }
     }
 
     private var description: Text {
-        if !chapters.isEmpty, let track = controller.current {
+        if preparing { return Text("Building your set…") }
+        if live, let track = controller.current {
             if track.artist.isEmpty { return Text(track.title) }
             return Text("\(track.title) · \(track.artist)")
         }
         if noTracks { return Text("No tracks are available right now. Try again when you’re online or have music on this device.") }
-        return Text("Old favourites, recent plays, and something new to get into.")
+        return Text("Music picked for you: what's in rotation, your favourites and something new.")
     }
 
-    private var artwork: some View {
-        ZStack {
-            ForEach([68.0, 54, 40, 26], id: \.self) { diameter in
-                Circle()
-                    .strokeBorder(accent.opacity(0.35), lineWidth: 1)
-                    .frame(width: diameter, height: diameter)
-            }
-            Image(systemName: "waveform")
-                .font(.system(size: 24, weight: .semibold))
-                .foregroundStyle(accent)
-            if !chapters.isEmpty, let track = controller.current {
-                ArtworkView(entry: track, side: 46)
-                    .clipShape(Circle())
-            }
-        }
-        .frame(width: 68, height: 68)
-    }
-
+    /// "Switch it up": the next chapter, named.
     @ViewBuilder
-    private var actions: some View {
-        if preparing {
-            HStack(spacing: 8) {
-                ProgressView().controlSize(.small).tint(accent).accessibilityHidden(true)
-                Text("Building your set…").font(.subheadline.weight(.semibold))
-            }
-            .frame(minHeight: 44)
-        } else {
+    private var switchButton: some View {
+        if let next = controller.djNextChapter {
             Button {
-                if chapters.isEmpty {
-                    noTracks = false
-                    preparing = true
-                } else {
-                    controller.togglePlayPause()
-                }
+                Haptics.play(.select)
+                controller.skipToNextDJVibe()
             } label: {
-                primaryLabel
-                    .font(.subheadline.weight(.semibold))
-                    .padding(.horizontal, 15)
-                    .frame(minHeight: 44)
-                    .foregroundStyle(ink)
-                    .background(accent, in: Capsule())
-            }
-            .buttonStyle(.plain)
-
-            if nextVibeIndex != nil {
-                Button {
-                    // Recheck the live queue; a natural handoff may have just happened.
-                    guard controller.pendingSkip?.generation != controller.playGeneration,
-                          let target = self.nextVibeIndex else { return }
-                    if controller.nextPlayableIndex(after: controller.playingIndex) == target {
-                        controller.next()
-                    } else {
-                        controller.noteLocalIntent()
-                        controller.loadCurrent(target, mixFromPlaying: controller.canMixUnarmedSkip)
-                    }
-                } label: {
-                    Label("Next vibe", systemImage: "forward.end.fill")
-                        .font(.subheadline.weight(.semibold))
-                        .padding(.horizontal, 12)
-                        .frame(minHeight: 44)
-                        .background(Capsule().strokeBorder(.white.opacity(0.35)))
+                Label {
+                    Text(next.vibe.title)
+                } icon: {
+                    Image(systemName: "forward.end.fill")
                 }
-                .buttonStyle(.plain)
-                .accessibilityHint("Skip to the next chapter of your DJ set")
+                .font(.subheadline.weight(.semibold))
+                .padding(.horizontal, 14)
+                .frame(minHeight: 44)
+                .background(Capsule().strokeBorder(.white.opacity(0.4)))
+                .contentShape(Capsule())
             }
+            .buttonStyle(DSPressScale())
+            .accessibilityLabel(Text("Switch to \(Text(next.vibe.title))"))
+            .accessibilityHint("Skips to the next chapter of your DJ set")
         }
     }
 
-    @ViewBuilder
-    private var primaryLabel: some View {
-        if chapters.isEmpty {
-            if noTracks { Label("Try again", systemImage: "arrow.clockwise") }
-            else { Label("Play DJ set", systemImage: "play.fill") }
-        } else if playing {
-            Label("Pause", systemImage: "pause.fill")
-        } else {
-            Label("Resume", systemImage: "play.fill")
+    private var playButton: some View {
+        Button {
+            if preparing { return }
+            if live {
+                controller.togglePlayPause()
+            } else {
+                noTracks = false
+                preparing = true
+            }
+        } label: {
+            ZStack {
+                Circle().fill(.white)
+                if preparing {
+                    ProgressView().controlSize(.small).tint(.black)
+                } else {
+                    Image(systemName: live && playing ? "pause.fill" : (noTracks ? "arrow.clockwise" : "play.fill"))
+                        .font(.system(size: 22, weight: .bold))
+                        .foregroundStyle(.black)
+                        .offset(x: live && playing || noTracks ? 0 : 2)
+                }
+            }
+            .frame(width: 56, height: 56)
+            .shadow(color: .black.opacity(0.3), radius: 8, y: 3)
         }
+        .buttonStyle(DSPressScale())
+        .accessibilityLabel(live ? (playing ? "Pause DJ" : "Resume DJ") : (noTracks ? "Try again" : "Play DJ"))
     }
 
     private func prepareSet() async {
@@ -184,25 +165,5 @@ struct DJLaunchCard: View {
               context == controller.playbackContextID else { return }
         guard !set.entries.isEmpty else { noTracks = true; return }
         controller.play(set.entries, context: String(localized: "Personal DJ"), contextID: set.contextID)
-    }
-}
-
-private extension DJSet.Vibe {
-    var title: LocalizedStringKey {
-        switch self {
-        case .replay: "In rotation"
-        case .favourites: "Your favourites"
-        case .discovery: "Fresh finds"
-        case .onDevice: "On this device"
-        }
-    }
-
-    var symbol: String {
-        switch self {
-        case .replay: "clock.arrow.circlepath"
-        case .favourites: "heart.fill"
-        case .discovery: "sparkle.magnifyingglass"
-        case .onDevice: "music.note.house"
-        }
     }
 }

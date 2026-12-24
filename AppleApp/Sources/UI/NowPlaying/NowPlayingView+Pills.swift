@@ -150,6 +150,8 @@ extension NowPlayingView {
                         if pane == .main { mixWithOthersButton }
                         #endif
                         if pane == .main { musicVideosButton }
+                        // During a DJ set: switch to the next chapter.
+                        DJSwitchButton(compact: true)
                         lyricsActionGlyph
                         queueActionGlyph
                     }
