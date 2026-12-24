@@ -231,8 +231,9 @@ impl PlayerEngine {
         *self.device_name.lock().unwrap() = device.to_string();
         log::info!("output {device} — {sample_rate} Hz, {channels} ch");
 
-        // Capacity is a one-second recovery ceiling; the mixer fills only 250 ms.
-        let ring_cap = sample_rate as usize * 2;
+        // Capacity is a two-second recovery ceiling (interleaved stereo); the
+        // mixer normally fills `BASE_QUEUE_TARGET_MS` of it.
+        let ring_cap = sample_rate as usize * 2 * 2;
         let (producer, consumer) = rtrb::RingBuffer::<f32>::new(ring_cap);
         let rx = self
             .command_rx

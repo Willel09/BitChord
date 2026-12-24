@@ -220,7 +220,8 @@ impl OutputControl {
             return Ok(());
         }
 
-        let cap = rate as usize * 2;
+        // Two seconds of interleaved stereo, as at engine start.
+        let cap = rate as usize * 2 * 2;
         let (mut producer, consumer) = rtrb::RingBuffer::<f32>::new(cap);
 
         // Prove the replacement before giving anything up. Opening it first

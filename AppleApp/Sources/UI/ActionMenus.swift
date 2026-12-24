@@ -1156,6 +1156,9 @@ struct PlaylistPickerRequest: Identifiable {
     let id = UUID()
     let videoId: String
     let title: String
+    /// Opened from a heart: the sheet leads with Liked Music, ticked, so the
+    /// like can be undone there and the song added to playlists in one go.
+    var fromHeart = false
 }
 
 struct PlaylistPickerView: View {
@@ -1177,6 +1180,10 @@ struct PlaylistPickerView: View {
     /// not of rows — so a search cannot quietly drop one already chosen
     /// (upstream's `PlaylistSearchField`).
     @State private var query = ""
+    /// The Liked Music tick (heart entry only), read from the like cache.
+    @State private var liked = false
+    @State private var likeBusy = false
+    @Environment(PlaybackController.self) private var controller
 
     /// The playlists the search currently shows.
     private var shownPlaylists: [UserPlaylistDTO] {
@@ -1201,6 +1208,11 @@ struct PlaylistPickerView: View {
                             .foregroundStyle(.secondary)
                     }
                 }
+                if request.fromHeart {
+                    Section {
+                        likedMusicRow
+                    }
+                }
                 Section {
                     if createsOnly || creatingPlaylist {
                         newPlaylistFields
@@ -1213,9 +1225,12 @@ struct PlaylistPickerView: View {
                     playlistChoices
                 }
             }
-            .navigationTitle(createsOnly ? "New Playlist" : "Add to Playlist")
+            .navigationTitle(createsOnly ? "New Playlist" : (request.fromHeart ? "Save to" : "Add to Playlist"))
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    // From the heart the like is already saved; closing is not cancelling.
+                    Button(request.fromHeart ? "Done" : "Cancel") { dismiss() }
+                }
                 if !createsOnly {
                     ToolbarItem(placement: .confirmationAction) {
                         Button(selected.count > 1 ? "Add to \(selected.count)" : "Add") { addToSelected() }
@@ -1225,6 +1240,7 @@ struct PlaylistPickerView: View {
             }
             .task {
                 guard !createsOnly else { return }
+                liked = request.fromHeart
                 async let held = LibraryActions.playlistsContaining(videoId: request.videoId)
                 let lists = await LibraryActions.userPlaylists()
                 let pins = HomePins.shared.pins.filter { $0.kind == .playlist }.map(\.id)
@@ -1268,6 +1284,44 @@ struct PlaylistPickerView: View {
             }
         }
         .disabled(adding || title.trimmingCharacters(in: .whitespaces).isEmpty)
+    }
+
+    /// Liked Music as the first destination: ticked when the song is liked;
+    /// tapping it likes or unlikes right away.
+    private var likedMusicRow: some View {
+        Button {
+            guard !likeBusy else { return }
+            likeBusy = true
+            let target = !liked
+            liked = target
+            Task {
+                let isLiked = LibraryActions.cachedLike(request.videoId) == "LIKE"
+                var failure: String?
+                if isLiked != target {
+                    failure = await controller.toggleLikeAndWait(videoId: request.videoId)
+                }
+                if failure != nil { liked = !target; error = failure }
+                likeBusy = false
+            }
+        } label: {
+            HStack {
+                Image(systemName: "heart.fill")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 44, height: 44)
+                    .background(DS.Palette.accent.gradient, in: .rect(cornerRadius: 5))
+                    .accessibilityHidden(true)
+                Text("Liked Music")
+                Spacer()
+                Image(systemName: liked ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(liked ? DS.Palette.accent : .secondary)
+                    .font(.title3)
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(liked ? .isSelected : [])
+        .accessibilityHint(liked ? "Removes the song from Liked Music" : "Saves the song to Liked Music")
     }
 
     private func alreadyIn(_ list: UserPlaylistDTO) -> Bool {

@@ -54,18 +54,29 @@ struct DJSet {
         }
     }
 
+    /// - Parameters:
+    ///   - lastPlayed: unix seconds of each track's latest play, for `vary`.
+    ///   - vary: draw each chapter from its top `poolSize` tracks, weighted
+    ///     towards the top and away from what was heard in the last days,
+    ///     instead of always taking the first five (which made every set the
+    ///     same: the same most-played, the same newest likes). Off keeps the
+    ///     lists' own order (tests).
     init(history: [QueueEntry], favourites: [QueueEntry], discovery: [QueueEntry],
-         onDevice: [QueueEntry], heardIDs: Set<String> = []) {
+         onDevice: [QueueEntry], heardIDs: Set<String> = [],
+         lastPlayed: [String: Double] = [:], vary: Bool = false, now: Double = Date().timeIntervalSince1970) {
         var used = Set<String>()
-        let liked = Self.pick(favourites, excluding: &used)
-        let replay = Self.pick(history, excluding: &used)
+        let mix = { (tracks: [QueueEntry]) in
+            vary ? Self.varied(tracks, lastPlayed: lastPlayed, now: now) : tracks
+        }
+        let liked = Self.pick(mix(favourites), excluding: &used)
+        let replay = Self.pick(mix(history), excluding: &used)
         var known = heardIDs.union(used)
         known.formUnion(history.map(\.id))
         known.formUnion(favourites.map(\.id))
-        let fresh = Self.pick(discovery, excluding: &known)
+        let fresh = Self.pick(mix(discovery), excluding: &known)
         used.formUnion(fresh.map(\.id))
         let local = replay.count + liked.count + fresh.count < Self.tracksPerVibe
-            ? Self.pick(onDevice, excluding: &used) : []
+            ? Self.pick(mix(onDevice), excluding: &used) : []
 
         var entries: [QueueEntry] = []
         var chapters: [Chapter] = []
@@ -76,6 +87,31 @@ struct DJSet {
         }
         self.entries = entries
         self.chapters = chapters
+    }
+
+    static let poolSize = 40
+
+    /// The top `poolSize` tracks in a weighted random order (earlier rows
+    /// likelier; a track heard in the last day much less likely, in the last
+    /// three days less), then the rest in their order. Weighted sampling
+    /// without replacement: sort by u^(1/w).
+    static func varied(_ tracks: [QueueEntry], lastPlayed: [String: Double], now: Double,
+                       using random: inout some RandomNumberGenerator) -> [QueueEntry] {
+        let pool = tracks.prefix(poolSize)
+        guard pool.count > 1 else { return tracks }
+        let keyed = pool.enumerated().map { rank, track -> (Double, QueueEntry) in
+            let relevance = 1.0 - Double(rank) / Double(pool.count) * 0.6
+            let age = lastPlayed[track.id].map { max(0, now - $0) / 3600 } ?? .infinity
+            let freshness = age < 24 ? 0.12 : (age < 72 ? 0.45 : 1.0)
+            let u = Double.random(in: Double.ulpOfOne..<1, using: &random)
+            return (pow(u, 1 / (relevance * freshness)), track)
+        }
+        return keyed.sorted { $0.0 > $1.0 }.map(\.1) + tracks.dropFirst(pool.count)
+    }
+
+    static func varied(_ tracks: [QueueEntry], lastPlayed: [String: Double], now: Double) -> [QueueEntry] {
+        var generator = SystemRandomNumberGenerator()
+        return varied(tracks, lastPlayed: lastPlayed, now: now, using: &generator)
     }
 
     private static func pick(_ tracks: [QueueEntry], excluding used: inout Set<String>) -> [QueueEntry] {

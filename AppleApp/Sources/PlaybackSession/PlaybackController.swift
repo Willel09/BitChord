@@ -314,6 +314,9 @@ final class PlaybackController {
     var smartShuffleEnabled = false
     @ObservationIgnored var smartShuffleTask: Task<Void, Never>?
     @ObservationIgnored var suggestedIDs = Set<String>()
+    /// Continuation pages fetched ahead for Shuffle in this context (see
+    /// `fetchShuffleContinuationIfNeeded`).
+    @ObservationIgnored var shuffleContinuationPages = 0
     /// Smart Shuffle row id → the playlist song its radio was seeded from
     /// ("Because of …"). Session only.
     var smartSuggestionSeeds: [String: SmartSuggestionSeed] = [:]

@@ -809,7 +809,7 @@ struct PlaybackPill: View {
 
     /// Heart for the current track, green once liked.
     private func likeButton(hit: CGFloat) -> some View {
-        Button { controller.toggleLike() } label: {
+        Button { controller.heartTapped(appModel: appModel) } label: {
             Image(systemName: controller.isLiked ? "heart.fill" : "heart")
                 .scaledFont(size: 15, weight: .semibold)
                 .frame(width: hit, height: hit)

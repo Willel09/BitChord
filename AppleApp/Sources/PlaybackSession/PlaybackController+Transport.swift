@@ -487,6 +487,7 @@ extension PlaybackController {
         shuffleEnabled = enabled
         if orderChanged {
             applyListOrder()
+            if enabled { fetchShuffleContinuationIfNeeded() }
             return
         }
         // Smart Shuffle alone never reorders the list (that would reshuffle
@@ -513,10 +514,17 @@ extension PlaybackController {
         let shuffle = shuffleEnabled
         queueEditRevision &+= 1
         let revision = queueEditRevision
+        let windowCount = contextWindowEntries.count
         let install = { [weak self] (ordered: [QueueEntry]) in
             guard let self, self.queueEditRevision == revision, self.playingIndex == index,
                   self.shuffleEnabled == shuffle, self.automixSequencingEnabled == automix,
                   self.queue == visible, self.contextWindowCursor == cursor else { return }
+            // A continuation page landed while this order was computed: the
+            // remainder it would replace is no longer the one it ordered.
+            guard self.contextWindowEntries.count == windowCount else {
+                self.applyListOrder()
+                return
+            }
             self.queue = Array(ordered.prefix(visible.count))
             let remaining = ordered.dropFirst(visible.count)
             self.contextWindowEntries.replaceSubrange(cursor..<(cursor + remaining.count), with: remaining)

@@ -139,6 +139,7 @@ extension PlaybackController {
         playingIndex = materializedIndex
         contextWindowInstalling = false
         playbackContextRevision &+= 1
+        shuffleContinuationPages = 0
         fillSmartShuffle()
         startEngineIfNeeded()
         if engineLoadedId == selected.id, current?.source == selected.source, state == .playing {
@@ -151,6 +152,40 @@ extension PlaybackController {
         }
         loadCurrent(materializedIndex)
         maintainContextWindow()
+        fetchShuffleContinuationIfNeeded()
+    }
+
+    /// Shuffle over the whole playlist, not its first page.
+    ///
+    /// A long playlist arrives a page (~100 songs) at a time, and the rest was
+    /// only fetched when the queue ran low — then appended in playlist order
+    /// after the shuffled first page. So Shuffle always played the same ~100
+    /// newest songs first. With Shuffle on, the remaining pages are fetched
+    /// up front (a few small JSON pages; fewer under Data Saver) and each one
+    /// is shuffled into the part of the list that has not played yet.
+    func fetchShuffleContinuationIfNeeded() {
+        let cap = DataSaver.isOn ? 3 : 15
+        guard shuffleEnabled, !DJSet.ownsContext(playbackContextID),
+              shuffleContinuationPages < cap,
+              playbackContextContinuation?.isEmpty == false,
+              NetworkQuality.shared.connected, !OfflinePlaybackPolicy.isEnabled else { return }
+        shuffleContinuationPages += 1
+        fetchContextContinuation()
+    }
+
+    /// New rows from a continuation page, shuffled in among the not yet
+    /// materialized rows of the list (what is already in the visible queue
+    /// stays where it is).
+    private func shuffledIntoRemainder(_ additions: [QueueEntry]) {
+        let cursor = min(contextWindowCursor, contextWindowEntries.count)
+        let rest = Array(contextWindowEntries[cursor...]) + additions
+        let anchor = queue.indices.contains(playingIndex) ? playingIndex : max(0, queue.count - 1)
+        let order = PlaybackQueuePolicy.smartShuffled(
+            Array(queue.count..<(queue.count + rest.count)), in: queue + rest, after: anchor,
+            history: SmartShuffleBridge.recentPlays { ListeningStore.shared.rankingHistory()() }
+        )
+        let mixed = order.map { (queue + rest)[$0] }
+        contextWindowEntries = Array(contextWindowEntries[..<cursor]) + mixed
     }
 
     var automixSequencingEnabled: Bool {
@@ -280,13 +315,18 @@ extension PlaybackController {
                         additions[index].fromAutoplay = false
                     }
                     self.playbackContextEntries.append(contentsOf: additions)
-                    self.contextWindowEntries.append(contentsOf: additions)
+                    if self.shuffleEnabled, !DJSet.ownsContext(contextID), !additions.isEmpty {
+                        self.shuffledIntoRemainder(additions)
+                    } else {
+                        self.contextWindowEntries.append(contentsOf: additions)
+                    }
                     self.playbackContextContinuation = page.continuation == token || additions.isEmpty
                         ? nil : page.continuation
                     self.playbackContextRevision &+= 1
                     self.contextContinuationTask = nil
                     self.maintainContextWindow()
                     self.persistSession()
+                    self.fetchShuffleContinuationIfNeeded()
                     return
                 } catch {
                     self.debugLog.record("detail continuation attempt \(attempt + 1) failed; retaining playback context token")

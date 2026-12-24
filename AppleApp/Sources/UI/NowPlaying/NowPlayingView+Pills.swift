@@ -87,7 +87,7 @@ extension NowPlayingView {
                     glyphSize: 24
                 ) {
                     Haptics.play(.tap)
-                    controller.toggleLike()
+                    controller.heartTapped(appModel: appModel)
                 }
                 .help(controller.isLiked ? "Remove from Liked Music" : "Like")
             }

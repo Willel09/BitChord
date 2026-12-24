@@ -146,6 +146,20 @@ fn prime_voice(voice: &mut Voice, device_rate: u32) {
     voice.prime_for_fade(frames, device_rate);
 }
 
+/// Audio the mixer keeps rendered ahead of the output callback. The mixer
+/// thread can stall — a progressive download behind the playhead, an incoming
+/// deck opening mid-blend, the CPU taken by analysis — and anything shorter
+/// than this queue is then not heard. 250 ms was not enough: the logs show
+/// bursts of underruns at blend starts. Pause, skip and seek do not wait for
+/// it (the callback pauses and the ring is flushed); only DSP setting changes
+/// reach the ear this much later.
+pub(crate) const BASE_QUEUE_TARGET_MS: u64 = 600;
+/// The ceiling repeated underruns may raise the queue to (the ring holds 2 s).
+pub(crate) const MAX_QUEUE_TARGET_MS: u64 = 1500;
+/// How long the mixer sleeps with a full queue (was 16 ms: ~60 wake-ups a
+/// second for a buffer that lasts a quarter of one).
+const FULL_QUEUE_SLEEP_MS: u64 = 60;
+
 /// The mixer thread entry: owns voices + the ring producer.
 #[allow(clippy::too_many_arguments)]
 pub fn run_mixer(
@@ -202,7 +216,7 @@ pub fn run_mixer(
         sing: SingProcessor::new(device_rate),
         pipeline_tail_frames: 0,
         output_generation: 0,
-        queue_target_ms: 250,
+        queue_target_ms: BASE_QUEUE_TARGET_MS,
         underrun_counter: None,
         observed_underruns: 0,
         nerd,
@@ -230,7 +244,7 @@ pub fn run_mixer(
         if let Some(counter) = &state.underrun_counter {
             let count = counter.load(Ordering::Relaxed);
             if count > state.observed_underruns {
-                state.queue_target_ms = (state.queue_target_ms + 60).min(1000);
+                state.queue_target_ms = (state.queue_target_ms + 100).min(MAX_QUEUE_TARGET_MS);
                 crate::diagnostics::technical_event(format!(
                     "output underruns={} queue_target_ms={}",
                     count, state.queue_target_ms
@@ -240,14 +254,17 @@ pub fn run_mixer(
         }
         let wait_ms = if state.playing {
             render_available(&mut state, &mut ring);
-            // A full queue has at least 250 ms of audio. Batch refills, but
-            // keep the short retry for flushes and draining track tails.
+            // A full queue holds at least BASE_QUEUE_TARGET_MS of audio, so
+            // the mixer can sleep a good part of it and refill in one batch:
+            // fewer wake-ups (battery) with most of the queue still in hand.
+            // A command still wakes it at once. Keep the short retry for
+            // flushes and draining track tails.
             if state.buffered_frames.load(Ordering::Relaxed)
                 >= state.device_rate as u64 * state.queue_target_ms / 1000
                 && !state.flush_ring.load(Ordering::Acquire)
                 && !state.bail_flush.load(Ordering::Acquire)
             {
-                16
+                FULL_QUEUE_SLEEP_MS
             } else {
                 4
             }

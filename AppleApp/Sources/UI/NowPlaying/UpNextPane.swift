@@ -1098,7 +1098,7 @@ struct UpNextPane: View {
                 system: controller.isLiked ? "heart.fill" : "heart",
                 selected: controller.isLiked,
                 label: controller.isLiked ? "Remove Like" : "Like"
-            ) { controller.toggleLike() }
+            ) { controller.heartTapped(appModel: appModel) }
         }
         Menu {
             if let current = controller.current {

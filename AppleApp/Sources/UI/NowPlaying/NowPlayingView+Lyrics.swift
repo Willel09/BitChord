@@ -61,7 +61,7 @@ extension NowPlayingView {
                     system: controller.isLiked ? "heart.fill" : "heart",
                     selected: controller.isLiked,
                     label: controller.isLiked ? "Remove Like" : "Like"
-                ) { controller.toggleLike() }
+                ) { controller.heartTapped(appModel: appModel) }
             }
             GlassCircleButton(
                 system: controller.singLevel > 0.001 ? "mic.slash.fill" : "mic",

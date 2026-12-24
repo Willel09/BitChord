@@ -15,13 +15,14 @@ enum DJSetLoader {
 
         async let deviceHistory = Task.detached(priority: .userInitiated) {
             let history = historySnapshot()
-            return (history.summary().songs, Set(history.lastPlayedByTrack().keys))
+            let played = history.lastPlayedByTrack()
+            return (history.summary().songs, Set(played.keys), played.mapValues { $0 / 1000 })
         }.value
         async let accountHistory = signedIn && !offline ? loadHistory() : []
         async let likedMusic = signedIn && !offline ? loadFavourites() : []
         async let home = offline ? [] : loadHome()
 
-        let (deviceSongs, heardIDs) = await deviceHistory
+        let (deviceSongs, heardIDs, lastPlayed) = await deviceHistory
         let recent = await accountHistory
         let replay = deviceSongs.compactMap { song -> QueueEntry? in
             if let local = localByID[song.id] { return local }
@@ -36,7 +37,9 @@ enum DJSetLoader {
 
         // Use the listener's own tracks to seed an existing radio lookup; Home
         // also provides a starting pool when there is no history or rating.
-        let seed = (liked + replay).compactMap(\.videoId).first(where: isVideoID)
+        // A different seed among the listener's top tracks each time, so the
+        // discovery chapter is not the same radio station every set.
+        let seed = (liked + replay).compactMap(\.videoId).filter(isVideoID).prefix(12).randomElement()
         let related = if let seed, !offline {
             await PlaylistSuggestions.radio(videoId: seed).filter { !$0.isVideo }.map { $0.asEntry() }
         } else {
@@ -58,7 +61,8 @@ enum DJSetLoader {
 
         return DJSet(history: acceptable(replay, signedIn: signedIn),
                      favourites: acceptable(liked, signedIn: signedIn), discovery: discovery,
-                     onDevice: local.shuffled(), heardIDs: familiar)
+                     onDevice: local.shuffled(), heardIDs: familiar,
+                     lastPlayed: lastPlayed, vary: true)
     }
 
     private static func loadHistory() async -> [QueueEntry] {

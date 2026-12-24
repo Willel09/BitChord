@@ -18,6 +18,20 @@ extension PlaybackController {
         toggleLike(videoId: vid)
     }
 
+    /// The player's heart: saves the song to Liked Music if it is not there
+    /// yet, then opens Add to Playlist with Liked Music at the top (untick it
+    /// to remove the like). Signed out there are no playlists, so it is the
+    /// plain toggle.
+    func heartTapped(appModel: AppModel) {
+        guard let vid = current?.videoId else { return }
+        guard AppServices.shared.auth.signedIn else {
+            toggleLike(videoId: vid)
+            return
+        }
+        if !isLiked { toggleLike(videoId: vid) }
+        appModel.playlistPicker = PlaylistPickerRequest(videoId: vid, title: current?.title ?? "", fromHeart: true)
+    }
+
     /// The heart for a named track — the row swipe and the long-press menu use
     /// this one, so there is a single like path rather than three that disagree.
     ///
