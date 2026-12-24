@@ -775,6 +775,46 @@ struct MacTransportKeys: ViewModifier {
 
 /// What the inspector shows: the same panes the player uses, so a permanent
 /// queue panel and the player's queue column can never disagree.
+/// The page with the lyrics / queue panel beside it, which slides in from the
+/// trailing edge. The selection is a binding read here, in this view's own
+/// body, so every change of it re-lays this out.
+struct MacInspectorColumns<Page: View>: View {
+    @Binding var selection: MacInspectorKind?
+    var leadingGap: Bool
+    var reduceMotion: Bool
+    @ViewBuilder var page: Page
+
+    static var panelWidth: CGFloat { 340 }
+
+    var body: some View {
+        HStack(spacing: DS.Metrics.panelGap) {
+            // A wide page (playlist table, action row) must not push the
+            // right panel out of the window: the page yields, the panel keeps 340 pt.
+            page
+                .frame(minWidth: 0, maxWidth: .infinity)
+                .clipped()
+                .dsPanel()
+                .focusSection()
+            // Lyrics and the queue sit beside the library as a plain column.
+            // The system inspector vends toolbar items of its own, and the
+            // window's toolbar fix-up answering them looped until AppKit
+            // killed the app.
+            if let kind = selection {
+                MacInspectorPane(kind: kind)
+                    .frame(width: Self.panelWidth)
+                    .layoutPriority(1)
+                    .dsPanel()
+                    .focusSection()
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
+            }
+        }
+        .padding(.trailing, DS.Metrics.panelGap)
+        .padding(.leading, leadingGap ? DS.Metrics.panelGap : 0)
+        .padding(.top, DS.Metrics.panelGap)
+        .animation(Motion.once(reduceMotion, curve: .easeInOut(duration: 0.2)), value: selection)
+    }
+}
+
 struct MacInspectorPane: View {
     let kind: MacInspectorKind
     @Environment(PlaybackController.self) private var controller
