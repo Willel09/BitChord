@@ -10,28 +10,25 @@ struct DJLaunchCard: View {
     private var currentChapter: DJSet.Chapter? { controller.djCurrentChapter }
     private var playing: Bool { controller.state == .playing || controller.state == .buffering }
     private var live: Bool { !chapters.isEmpty }
-    private var orbColors: [Color] { (currentChapter?.vibe ?? .replay).colors }
 
     var body: some View {
         ZStack(alignment: .bottomLeading) {
             Color(red: 0.04, green: 0.05, blue: 0.07)
-            DJOrb(colors: orbColors, animating: playing || preparing)
-                .frame(width: 280, height: 280)
-                .offset(x: 60, y: -10)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                .animation(.easeInOut(duration: 1.2), value: currentChapter?.vibe)
-            if live, let track = controller.current {
-                ArtworkView(entry: track, side: 92)
-                    .clipShape(Circle())
-                    .overlay(Circle().strokeBorder(.white.opacity(0.25), lineWidth: 1))
-                    .shadow(color: .black.opacity(0.35), radius: 14, y: 6)
-                    .padding(.top, 64)
-                    .padding(.trailing, 46)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                    .accessibilityHidden(true)
-            }
-            // Legibility: the text sits on the dark side.
             LinearGradient(colors: [.black.opacity(0.55), .clear], startPoint: .bottomLeading, endPoint: .topTrailing)
+                .overlay(alignment: .topTrailing) {
+                    ZStack {
+                        DJOrb(vibe: currentChapter?.vibe ?? .replay,
+                              animating: (live && controller.isPlaying) || preparing)
+                        if live, let track = controller.current {
+                            ArtworkView(entry: track, side: 82)
+                                .clipShape(Circle())
+                                .overlay(Circle().strokeBorder(.white.opacity(0.25)))
+                                .accessibilityHidden(true)
+                        }
+                    }
+                    .frame(width: 264, height: 264)
+                    .offset(x: 30, y: -26)
+                }
 
             VStack(alignment: .leading, spacing: 10) {
                 if let currentChapter {
@@ -56,6 +53,7 @@ struct DJLaunchCard: View {
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(.white.opacity(0.82))
                     .lineLimit(2)
+                    .shadow(color: .black, radius: 3)
                     .frame(maxWidth: 260, alignment: .leading)
 
                 if live {

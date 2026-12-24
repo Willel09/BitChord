@@ -53,7 +53,12 @@ struct UpNextPane: View {
     }
 
     private var queueList: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        // Headers, rows and edit handlers share the same search results.
+        let filteredHistoryRows = filtered(historyRows)
+        let filteredManualUpcoming = filtered(manualUpcoming)
+        let filteredContextUpcoming = filtered(contextUpcoming)
+        let filteredAutoplayUpcoming = filtered(autoplayUpcoming)
+        return VStack(alignment: .leading, spacing: 0) {
             // The current-track header (artwork, like, menu) stays at the top
             // on every platform. The list below never repeats the current song.
             queueHeader
@@ -246,7 +251,7 @@ struct UpNextPane: View {
             queueSearchFocused = false
             queueSearch = ""
         }
-        .onChange(of: allQueueRows.isEmpty) { _, empty in
+        .onChange(of: queueRowCount == 0) { _, empty in
             guard empty else { return }
             queueSearchGeneration &+= 1
             queueSearchFocused = false
@@ -346,7 +351,7 @@ struct UpNextPane: View {
             .fixedSize(horizontal: true, vertical: false)
             .layoutPriority(2)
         } else {
-            if !allQueueRows.isEmpty {
+            if queueRowCount > 0 {
                 queueSearchPill
                     .layoutPriority(1)
                 Button("Select") {
@@ -366,7 +371,7 @@ struct UpNextPane: View {
                 .fixedSize(horizontal: true, vertical: false)
                 .layoutPriority(2)
                 .help("Add all to playlist")
-                .accessibilityLabel("Add all \(allQueueRows.count) to playlist")
+                .accessibilityLabel("Add all \(queueRowCount) to playlist")
             }
         }
     }
@@ -723,10 +728,10 @@ struct UpNextPane: View {
 
     private var allQueueRows: [QueueRow] { historyRows + manualUpcoming + contextUpcoming + autoplayUpcoming }
 
-    private var filteredHistoryRows: [QueueRow] { filtered(historyRows) }
-    private var filteredManualUpcoming: [QueueRow] { filtered(manualUpcoming) }
-    private var filteredContextUpcoming: [QueueRow] { filtered(contextUpcoming) }
-    private var filteredAutoplayUpcoming: [QueueRow] { filtered(autoplayUpcoming) }
+    private var queueRowCount: Int {
+        let history = showQueueHistory ? max(0, min(controller.playingIndex, controller.queue.count)) : 0
+        return history + manualUpcoming.count + contextUpcoming.count + autoplayUpcoming.count
+    }
 
     private var manualSectionTitle: String {
         PlaybackQueuePolicy.sourceTitle(for: .user)
@@ -1164,7 +1169,8 @@ struct UpNextPane: View {
     /// What the row-motion animation tracks: every move changes it, nothing
     /// else does.
     private var queueSignature: String {
-        (manualUpcoming.map(\.id) + contextUpcoming.map(\.id) + autoplayUpcoming.map(\.id)).joined(separator: "|")
+        tierCache.refresh(queue: controller.queue, playingIndex: controller.playingIndex)
+        return tierCache.signature
     }
 
     private func move(_ source: IndexSet, _ dest: Int, rows: [QueueRow]) {
@@ -1223,6 +1229,7 @@ private final class QueueTierCache {
     private var playingIndex = -1
     private(set) var rows: [PlaybackQueuePolicy.QueueTier: [QueueRow]] = [:]
     private(set) var positions: [Int: Int] = [:]
+    private(set) var signature = ""
 
     func refresh(queue: [QueueEntry], playingIndex: Int) {
         guard playingIndex != self.playingIndex || queue != self.queue else { return }
@@ -1237,6 +1244,8 @@ private final class QueueTierCache {
         }
         self.rows = rows
         self.positions = positions
+        signature = [PlaybackQueuePolicy.QueueTier.user, .context, .autoplay]
+            .flatMap { rows[$0, default: []].map(\.id) }.joined(separator: "|")
     }
 }
 

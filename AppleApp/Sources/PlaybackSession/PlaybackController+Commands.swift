@@ -90,12 +90,12 @@ extension PlaybackController {
     /// order it will play (shuffled when Shuffle is on). The queue holds a
     /// window of it and tops up as it plays; this lets the queue page show
     /// the whole list. Capped for very long lists.
-    var contextRemainder: [QueueEntry] {
+    var contextRemainder: ArraySlice<QueueEntry> {
         // Observed stand-ins: the window itself is not observed, but every
         // change to it moves the queue, the context or its revision.
         _ = queue.count; _ = playbackContextRevision; _ = playbackContextEntries.count; _ = shuffleEnabled
         let cursor = min(contextWindowCursor, contextWindowEntries.count)
-        return Array(contextWindowEntries[cursor...].prefix(1000))
+        return contextWindowEntries[cursor...].prefix(1000)
     }
 
     /// Plays a row of `contextRemainder`: the window is filled up to it, then

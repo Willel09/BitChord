@@ -566,11 +566,7 @@ extension PlaybackController {
             entry.fromAutoplay = false
             return entry
         }
-        // Each entry must not displace an autoplay entry another one just
-        // added; dedupe against the queue once for the batch.
-        for entry in prepared {
-            removeAutoplayDuplicate(of: entry)
-        }
+        removeAutoplayDuplicates(matching: Set(prepared.lazy.map(\.id)))
         let at = min(playingIndex + 1, queue.count)
         queue.insert(contentsOf: prepared, at: at)
         queueEditRevision &+= 1
@@ -667,7 +663,7 @@ extension PlaybackController {
         entry.smartSuggestion = nil
         entry.contextOrder = nil
         entry.fromAutoplay = false
-        removeAutoplayDuplicate(of: entry)
+        removeAutoplayDuplicates(matching: [entry.id])
         // Spotify's queue: songs the listener added play next, in the order
         // they were added, and the rest of the album/playlist (and then
         // AutoPlay) follows. So the row lands right after the last
@@ -688,9 +684,9 @@ extension PlaybackController {
         syncEngineQueueNext()
     }
 
-    private func removeAutoplayDuplicate(of entry: QueueEntry) {
+    private func removeAutoplayDuplicates(matching ids: Set<String>) {
         let duplicateIndices = queue.indices.filter {
-            $0 > playingIndex && (queue[$0].fromAutoplay || queue[$0].smartSuggestion == true) && queue[$0].id == entry.id
+            $0 > playingIndex && (queue[$0].fromAutoplay || queue[$0].smartSuggestion == true) && ids.contains(queue[$0].id)
         }
         guard !duplicateIndices.isEmpty else { return }
         queue.remove(atOffsets: IndexSet(duplicateIndices))

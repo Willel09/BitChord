@@ -1348,7 +1348,7 @@ struct PlaylistPickerView: View {
                 // The playlists' own songs settle it where the quick answer
                 // is missing or incomplete.
                 scanning = true
-                await PlaylistMembershipScan.scan(lists, videoId: request.videoId, skip: []) { id in
+                await PlaylistMembershipScan.scan(lists, videoId: request.videoId, skip: containing) { id in
                     containing.insert(id)
                 }
                 scanning = false
@@ -1429,11 +1429,10 @@ struct PlaylistPickerView: View {
         containing.contains(list.playlistId.removingVLPrefix)
     }
 
-    /// Playlists the song is already in, as the search shows them.
-    private var shownHolding: [UserPlaylistDTO] { shownPlaylists.filter(alreadyIn) }
-
     @ViewBuilder
     private var playlistChoices: some View {
+        let matches = shownPlaylists
+        let shownHolding = matches.filter(alreadyIn)
         // Where the song already is comes first, on its own: seen at a glance,
         // and nothing there can be ticked (no second copy).
         if !shownHolding.isEmpty {
@@ -1465,12 +1464,12 @@ struct PlaylistPickerView: View {
                     }
                 }
             }
-            if shownPlaylists.isEmpty && !playlists.isEmpty {
+            if matches.isEmpty && !playlists.isEmpty {
                 Text("No playlists match “\(query.trimmingCharacters(in: .whitespaces))”.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
-            ForEach(shownPlaylists.filter { !alreadyIn($0) }) { list in playlistRow(list) }
+            ForEach(matches.filter { !alreadyIn($0) }) { list in playlistRow(list) }
         } header: {
             HStack(spacing: 8) {
                 Text(shownHolding.isEmpty ? "Your playlists" : "Add to")

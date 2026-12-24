@@ -35,6 +35,26 @@ struct ImportedPlaylist: Codable, Identifiable, Hashable {
     var tracks: [ImportedPlaylistTrack]
 
     var matchedCount: Int { tracks.filter { $0.videoId != nil }.count }
+
+    fileprivate func playbackRows() -> (
+        rows: [(offset: Int, track: ImportedPlaylistTrack, playIndex: Int?)],
+        playable: [QueueEntry]
+    ) {
+        var rows: [(offset: Int, track: ImportedPlaylistTrack, playIndex: Int?)] = []
+        rows.reserveCapacity(tracks.count)
+        var playable: [QueueEntry] = []
+        for (offset, track) in tracks.enumerated() {
+            let playIndex: Int?
+            if let entry = track.queueEntry {
+                playIndex = playable.count
+                playable.append(entry)
+            } else {
+                playIndex = nil
+            }
+            rows.append((offset, track, playIndex))
+        }
+        return (rows, playable)
+    }
 }
 
 @MainActor
@@ -116,13 +136,12 @@ struct ImportedPlaylistDetailView: View {
         _playlist = State(initialValue: playlist)
     }
 
-    private var playable: [QueueEntry] { playlist.tracks.compactMap(\.queueEntry) }
-
     var body: some View {
+        let (rows, playable) = playlist.playbackRows()
         List {
-            ForEach(Array(playlist.tracks.enumerated()), id: \.element.id) { offset, track in
-                if let entry = track.queueEntry {
-                    let playIndex = playlist.tracks[..<offset].filter { $0.videoId != nil }.count
+            ForEach(rows, id: \.track.id) { offset, track, playIndex in
+                if let playIndex {
+                    let entry = playable[playIndex]
                     HStack(spacing: 4) {
                         SongRow(
                             entry: entry,

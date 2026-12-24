@@ -1482,8 +1482,8 @@ struct DetailView: View {
     private func trackList(_ page: DetailPageModel, width: CGFloat) -> some View {
         let fallback = page.thumbnailUrl
         let ordered = orderedSongs(page)
-        let songs = ordered.filter {
-            filter.isEmpty || $0.title.localizedCaseInsensitiveContains(filter) || $0.artist.localizedCaseInsensitiveContains(filter)
+        let songs = filter.isEmpty ? ordered : ordered.filter {
+            $0.title.localizedCaseInsensitiveContains(filter) || $0.artist.localizedCaseInsensitiveContains(filter)
         }
         // Reorder needs the playlist's own order, all rows and no selection.
         let owned = page.playlistOwned == true && filter.isEmpty && activeSort(page) == .custom && selection == nil

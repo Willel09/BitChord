@@ -69,50 +69,40 @@ extension DJSet.Vibe {
     }
 }
 
-/// Soft coloured light drifting behind the DJ. Radial gradients (no blur
-/// filter) blended additively; it moves only while `animating` and the
-/// system allows motion, at 20 fps, and stands still otherwise.
+/// Only rotate the baked artwork. Removing the moving layer ends its animation.
 struct DJOrb: View {
-    var colors: [Color]
+    let vibe: DJSet.Vibe
     var animating: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+    @Environment(\.backdropMotionAllowed) private var motionAllowed
     @State private var visible = false
 
     var body: some View {
-        let moving = animating && visible && !reduceMotion && !lowPower
-        TimelineView(.animation(minimumInterval: 1.0 / 20, paused: !moving)) { context in
-            let t = moving ? context.date.timeIntervalSinceReferenceDate : 0
-            GeometryReader { proxy in
-                let side = max(proxy.size.width, proxy.size.height)
-                ZStack {
-                    ForEach(Array(colors.prefix(3).enumerated()), id: \.offset) { index, color in
-                        let phase = Double(index) * 2.1
-                        let speed = 0.23 + Double(index) * 0.07
-                        Circle()
-                            .fill(RadialGradient(colors: [color.opacity(0.95), color.opacity(0.35), color.opacity(0)],
-                                                 center: .center, startRadius: 0, endRadius: side * 0.42))
-                            .frame(width: side * 0.84, height: side * 0.84)
-                            .offset(x: cos(t * speed + phase) * side * 0.16,
-                                    y: sin(t * speed * 1.3 + phase) * side * 0.12)
-                            .scaleEffect(1 + 0.08 * sin(t * speed * 0.8 + phase))
-                            .blendMode(.plusLighter)
-                    }
-                }
-                .frame(width: proxy.size.width, height: proxy.size.height)
+        let art = Image("DJOrb-\(vibe.rawValue)").resizable().scaledToFit()
+        ZStack {
+            if animating && visible && motionAllowed {
+                SpinningOrb(art: art)
+            } else {
+                art
             }
         }
-        .compositingGroup()
-        .onAppear { visible = true }
+        .onScrollVisibilityChange(threshold: 0.25) { visible = $0 }
         .onDisappear { visible = false }
-        // Home keeps the card in a plain VStack, so scrolling it away never
-        // calls onDisappear; stop drawing frames once it is off screen.
-        .onScrollVisibilityChange(threshold: 0.05) { visible = $0 }
-        .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)) { _ in
-            lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
-        }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+
+    private struct SpinningOrb<Art: View>: View {
+        let art: Art
+        @State private var turn = false
+
+        var body: some View {
+            art.rotationEffect(.degrees(turn ? 360 : 0))
+                .onAppear {
+                    withAnimation(.linear(duration: 24).repeatForever(autoreverses: false)) {
+                        turn = true
+                    }
+                }
+        }
     }
 }
 

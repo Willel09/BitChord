@@ -146,6 +146,7 @@ struct SavedPlaylistsView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var local = LocalLibrary.shared
     @State private var m3uPlaylists: [LocalM3uPlaylist] = []
+    @State private var m3uScan: Task<[LocalM3uPlaylist], Never>?
 
     /// The page inset: 24pt on the Mac and on regular-width iPad, 16pt on a
     /// phone, so the adaptive grid still fits two columns on a compact width.
@@ -215,7 +216,7 @@ struct SavedPlaylistsView: View {
                 }
                 .pageRefreshable {
                     await load(force: true)
-                    rescanM3u()
+                    await rescanM3u()
                 }
             }
         }
@@ -290,11 +291,12 @@ struct SavedPlaylistsView: View {
         .task(id: auth.sessionEpoch) { await load() }
         .onAppear {
             local.restoreViewPreferences()
-            rescanM3u()
             // The Mac's File menu switches to this page and asks for an import; the
             // request can already be pending when the page appears.
             openPendingImport()
         }
+        .task { await rescanM3u() }
+        .onDisappear { m3uScan?.cancel() }
         .onChange(of: appModel.spotifyImportPresented) { _, _ in openPendingImport() }
         .onChange(of: appModel.playlistFileImportPresented) { _, _ in openPendingImport() }
         .onReceive(NotificationCenter.default.publisher(for: .libraryPlaylistsChanged)) { _ in
@@ -543,33 +545,52 @@ struct SavedPlaylistsView: View {
         matchingImport = false
     }
 
-    private func rescanM3u() {
-        m3uPlaylists = Self.m3uPlaylists(tracks: local.tracks)
+    private func rescanM3u() async {
+        guard !Task.isCancelled else { return }
+        m3uScan?.cancel()
+        let stored = PlatformSettings.shared.getString(key: "local_library_path", default: "")
+        let scan = Task.detached(priority: .utility) { [tracks = local.tracks] in
+            Self.m3uPlaylists(bookmark: stored, tracks: tracks)
+        }
+        m3uScan = scan
+        let playlists = await scan.value
+        guard !scan.isCancelled else { return }
+        m3uScan = nil
+        guard !Task.isCancelled else { return }
+        m3uPlaylists = playlists
     }
 
     /// Reads `.m3u`/`.m3u8` files from the scanned folder and resolves their
     /// entries against the scanned tracks by absolute path, then by filename.
-    private static func m3uPlaylists(tracks: [LocalTrack]) -> [LocalM3uPlaylist] {
-        guard let folder = libraryFolder() else { return [] }
+    nonisolated private static func m3uPlaylists(bookmark: String, tracks: [LocalTrack]) -> [LocalM3uPlaylist] {
+        guard !tracks.isEmpty, !Task.isCancelled, let folder = libraryFolder(bookmark) else { return [] }
+        let access = folder.startAccessingSecurityScopedResource()
+        defer { if access { folder.stopAccessingSecurityScopedResource() } }
         let fm = FileManager.default
         guard let enumerator = fm.enumerator(
             at: folder,
             includingPropertiesForKeys: [.isRegularFileKey],
             options: [.skipsHiddenFiles, .skipsPackageDescendants]
         ) else { return [] }
-        let m3uURLs = enumerator.compactMap { $0 as? URL }.filter {
-            ["m3u", "m3u8"].contains($0.pathExtension.lowercased())
+        var m3uURLs: [URL] = []
+        for case let url as URL in enumerator {
+            guard !Task.isCancelled else { return [] }
+            if ["m3u", "m3u8"].contains(url.pathExtension.lowercased()) {
+                m3uURLs.append(url)
+            }
         }
+        guard !m3uURLs.isEmpty else { return [] }
         let byPath = Dictionary(tracks.map { ($0.path, $0) }, uniquingKeysWith: { first, _ in first })
         let byName = Dictionary(
             tracks.map { (URL(fileURLWithPath: $0.path).lastPathComponent.lowercased(), $0) },
             uniquingKeysWith: { first, _ in first }
         )
         return m3uURLs.compactMap { url in
-            guard let text = try? String(contentsOf: url, encoding: .utf8) else { return nil }
+            guard !Task.isCancelled, let text = try? String(contentsOf: url, encoding: .utf8) else { return nil }
             let base = url.deletingLastPathComponent()
             var resolved: [LocalTrack] = []
             for line in text.components(separatedBy: .newlines) {
+                guard !Task.isCancelled else { return nil }
                 let entry = line.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !entry.isEmpty, !entry.hasPrefix("#") else { continue }
                 let candidate: URL = entry.hasPrefix("/")
@@ -595,10 +616,15 @@ struct SavedPlaylistsView: View {
     /// The scanned folder, resolved from the persisted bookmark — the same
     /// bookmark `LocalLibrary` restores, read here because the store does not
     /// expose the folder itself.
-    static func libraryFolder() -> URL? {
-        let stored = PlatformSettings.shared.getString(key: "local_library_path", default: "")
+    nonisolated private static func libraryFolder(_ stored: String) -> URL? {
         guard !stored.isEmpty, let data = Data(base64Encoded: stored) else { return nil }
         var stale = false
+        #if os(macOS)
+        if let scoped = try? URL(resolvingBookmarkData: data, options: [.withSecurityScope],
+                                 relativeTo: nil, bookmarkDataIsStale: &stale) {
+            return scoped
+        }
+        #endif
         guard let url = try? URL(
             resolvingBookmarkData: data, options: [],
             relativeTo: nil, bookmarkDataIsStale: &stale
