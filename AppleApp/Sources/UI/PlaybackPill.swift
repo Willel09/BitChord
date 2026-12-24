@@ -86,7 +86,7 @@ struct PlaybackPill: View {
             artwork(side: inline ? 30 : 40, radius: inline ? 6 : DS.Metrics.artRadius)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
-            info
+            info.modifier(TrackDissolve(track: controller.current?.id))
             Spacer(minLength: 4)
         }
         .frame(minHeight: 44)
@@ -330,7 +330,7 @@ struct PlaybackPill: View {
                 artwork(side: 56, radius: DS.Metrics.artRadius)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
-                macInfo
+                macInfo.modifier(TrackDissolve(track: controller.current?.id))
             }
             .background { openPlayerTarget }
             .accessibilityElement(children: .contain)
@@ -342,7 +342,7 @@ struct PlaybackPill: View {
                 Button { djPresented = true } label: {
                     DJOrb(vibe: controller.djCurrentChapter?.vibe,
                           visible: !appModel.nowPlayingPresented && !djPresented,
-                          active: !controller.djChapters.isEmpty && controller.isPlaying)
+                          active: !controller.djChapters.isEmpty && (controller.isPlaying || controller.state == .buffering))
                         .frame(width: 56, height: 56)
                         .overlay {
                             Text("DJ").font(.system(size: 11, weight: .heavy, design: .rounded))
@@ -657,7 +657,7 @@ struct PlaybackPill: View {
             }
             .frame(width: side, height: side)
             .clipShape(.rect(cornerRadius: radius, style: .continuous))
-            .id(controller.current?.id)
+            .modifier(TrackDissolve(track: controller.current?.id))
         } else {
             RoundedRectangle(cornerRadius: radius, style: .continuous)
                 .fill(DS.Palette.highlight)

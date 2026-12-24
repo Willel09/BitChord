@@ -89,6 +89,21 @@ fn analysis_cache_hits_by_identity_and_misses_when_the_file_grows() {
 }
 
 #[test]
+fn dj_beat_times_follow_the_cached_source_only() {
+    let path = format!("/dj-beat-test-{}", std::process::id());
+    let beats = vec![0.12, 0.63, 1.07, 1.61];
+    assert!(analysis_cache::cached_beat_times(&path).is_empty());
+    analysis_cache::get_or_compute(&path, false, 0.0, || Analysis {
+        beats: beats.clone(),
+        ..Analysis::default()
+    });
+    assert_eq!(analysis_cache::cached_beat_times(&format!("file://{path}")), beats);
+    assert!(analysis_cache::cached_beat_times(&format!("{path}-other")).is_empty());
+    analysis_cache::invalidate(&path);
+    assert!(analysis_cache::cached_beat_times(&path).is_empty());
+}
+
+#[test]
 fn disk_cache_hit_skips_compute_and_corrupt_entry_is_rewritten() {
     let dir = std::env::temp_dir().join(format!("bitchord-analysis-disk-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);

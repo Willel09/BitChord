@@ -20,13 +20,16 @@ struct DJLaunchCard: View {
                 .overlay(alignment: .topTrailing) {
                     ZStack {
                         DJOrb(vibe: currentChapter?.vibe, visible: inPopover || visible,
-                              active: (live && controller.isPlaying) || preparing)
-                        if live, let track = controller.current {
-                            ArtworkView(entry: track, side: 82)
-                                .clipShape(Circle())
-                                .overlay(Circle().strokeBorder(.white.opacity(0.25)))
-                                .accessibilityHidden(true)
+                              active: live && playing)
+                        ZStack {
+                            if live, let track = controller.current {
+                                ArtworkView(entry: track, side: 82)
+                                    .clipShape(Circle())
+                                    .overlay(Circle().strokeBorder(.white.opacity(0.25)))
+                                    .accessibilityHidden(true)
+                            }
                         }
+                        .modifier(TrackDissolve(track: live ? controller.current?.id : nil))
                     }
                     .frame(width: 264, height: 264)
                     .offset(x: 30, y: -26)
@@ -35,6 +38,7 @@ struct DJLaunchCard: View {
             VStack(alignment: .leading, spacing: 10) {
                 if let currentChapter {
                     Label(currentChapter.vibe.title, systemImage: currentChapter.vibe.symbol)
+                        .modifier(TrackDissolve(track: currentChapter.vibe.rawValue))
                         .font(.caption.weight(.bold))
                         .padding(.horizontal, 10)
                         .frame(height: 26)
@@ -52,6 +56,7 @@ struct DJLaunchCard: View {
                     .accessibilityLabel("Personal DJ")
                     .accessibilityAddTraits(.isHeader)
                 description
+                    .modifier(TrackDissolve(track: live ? controller.current?.id : nil))
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(.white.opacity(0.82))
                     .lineLimit(2)

@@ -69,48 +69,114 @@ extension DJSet.Vibe {
     }
 }
 
-/// Reuse the same baked texture for both layers. No frame timer or live shader.
+struct TrackDissolve: ViewModifier {
+    let track: String?
+    @Environment(\.backdropMotionAllowed) private var motionAllowed
+
+    func body(content: Content) -> some View {
+        ZStack(alignment: .leading) {
+            content.id(track).transition(.opacity)
+        }
+        .animation(motionAllowed ? .easeInOut(duration: 0.38) : nil, value: track)
+    }
+}
+
+/// The rotation survives song, chapter and transport changes. Only the baked
+/// texture crossfades, keeping the beads aligned as the palette changes.
 struct DJOrb: View {
     let vibe: DJSet.Vibe?
     let visible: Bool
     let active: Bool
     @Environment(\.backdropMotionAllowed) private var motionAllowed
+    @Environment(PlaybackController.self) private var controller
+    @State private var beat = false
+
+    private struct Sync: Equatable {
+        let source: String
+        let rate: Double
+        let planned: Bool
+    }
+
+    private var sync: Sync? {
+        guard visible, motionAllowed, active, controller.isPlaying,
+              let id = controller.engineLoadedId, id == controller.current?.id,
+              let path = controller.loadedSourcePath else { return nil }
+        return Sync(source: path, rate: controller.playbackRate, planned: controller.pendingAutomixPlan != nil)
+    }
 
     var body: some View {
-        let art = Image("DJOrb-\(vibe?.rawValue ?? "idle")").resizable().scaledToFit()
+        let clock = sync
         ZStack {
-            if visible && motionAllowed {
-                SpinningOrb(art: art, active: active)
-                    .id(active)
-            } else {
-                art
-            }
+            Image("DJOrb-\(vibe?.rawValue ?? "idle")")
+                .resizable().scaledToFit()
+                .id(vibe)
+                .transition(.opacity)
+        }
+        .animation(motionAllowed ? .easeInOut(duration: 0.85) : nil, value: vibe)
+        .modifier(Drift(moving: visible && motionAllowed, active: active))
+        .scaleEffect(active ? 1 : 0.81)
+        .animation(motionAllowed ? .smooth(duration: 0.62) : nil, value: active)
+        .scaleEffect(beat ? 1.075 : 1)
+        .animation(motionAllowed ? .easeOut(duration: beat ? 0.075 : 0.23) : nil, value: beat)
+        .task(id: clock) {
+            beat = false
+            if let clock { await followBeats(clock) }
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
 
-    private struct SpinningOrb<Art: View>: View {
-        let art: Art
+    /// Sleep until the next onset. Re-anchor to the playhead after each pulse
+    /// so skips, seeks and rate adjustments cannot accumulate drift.
+    private func followBeats(_ clock: Sync) async {
+        var times: [Double] = []
+        for delay in [0, 2, 5, 10, 20] {
+            if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
+            guard !Task.isCancelled else { return }
+            times = cachedBeatTimes(source: clock.source)
+            if !times.isEmpty { break }
+        }
+        guard !times.isEmpty, clock.rate.isFinite, clock.rate > 0 else { return }
+        while !Task.isCancelled {
+            let now = controller.livePosition(at: .now)
+            var low = 0, high = times.count
+            while low < high {
+                let mid = (low + high) / 2
+                if times[mid] <= now { low = mid + 1 } else { high = mid }
+            }
+            let next = low < times.count ? times[low] : Double.infinity
+            let wait = (next - now) / clock.rate
+            try? await Task.sleep(for: .seconds(min(1, max(0.01, wait))))
+            guard !Task.isCancelled else { return }
+            guard wait <= 1, abs(controller.livePosition(at: .now) - next) < 0.1 else { continue }
+            beat = true
+            try? await Task.sleep(for: .milliseconds(90))
+            guard !Task.isCancelled else { return }
+            beat = false
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+    }
+
+    private struct Drift: ViewModifier {
+        let moving: Bool
         let active: Bool
         @State private var turn = false
-        @State private var pulse = false
+        @State private var breathe = false
 
-        var body: some View {
-            ZStack {
-                art.scaleEffect(x: pulse ? 1.09 : 0.86, y: pulse ? 0.86 : 1.09)
-                    .rotationEffect(.degrees(turn ? -360 : 0))
-                    .opacity(pulse ? 0.65 : 0.36)
-                art.scaleEffect(x: pulse ? 0.92 : 1.04, y: pulse ? 1.04 : 0.92)
-                    .rotationEffect(.degrees(turn ? 720 : 0))
-            }
-            .onAppear {
-                withAnimation(.linear(duration: active ? 24 : 56).repeatForever(autoreverses: false)) {
-                    turn = true
-                }
-                withAnimation(.easeInOut(duration: active ? 1.8 : 4).repeatForever(autoreverses: true)) {
-                    pulse = true
-                }
+        func body(content: Content) -> some View {
+            if moving {
+                content
+                    .rotationEffect(.degrees(turn ? 360 : 0))
+                    .scaleEffect(breathe ? (active ? 1.015 : 1.06) : 0.98)
+                    .offset(y: active ? 0 : (breathe ? -3 : 3))
+                    .animation(.smooth(duration: 0.62), value: active)
+                    .onAppear {
+                        withAnimation(.linear(duration: 38).repeatForever(autoreverses: false)) { turn = true }
+                        withAnimation(.easeInOut(duration: 3.2).repeatForever(autoreverses: true)) { breathe = true }
+                    }
+                    .onDisappear { turn = false; breathe = false }
+            } else {
+                content
             }
         }
     }

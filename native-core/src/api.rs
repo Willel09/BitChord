@@ -274,6 +274,12 @@ pub fn seed_automix_analysis(path: String, overlay: AutomixAnalysisOverlayRec) -
     )
 }
 
+/// Track-relative beat times for visual feedback. Never starts analysis or I/O.
+#[uniffi::export]
+pub fn cached_beat_times(source: String) -> Vec<f64> {
+    crate::analyzer::cached_beat_times(&source)
+}
+
 /// Sources used by the most recent Automix plan: `(outgoing, incoming)`.
 /// Values are `music_understanding`, `beat_this`, `dsp`, or `disk_cache`.
 #[uniffi::export]

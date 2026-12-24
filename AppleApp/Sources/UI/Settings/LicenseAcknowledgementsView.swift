@@ -110,10 +110,10 @@ struct LicenseAcknowledgementsView: View {
             url: "https://github.com/Clash-Projects/LastWave-native/blob/main/LICENSE"
         ),
         .init(
-            name: "Personal DJ · ORB-02",
-            detail: "Pre-rendered artwork based on the ORB-02 shader by XorDev (https://x.com/XorDev), via shadercn and react-native-shader-orbs.",
+            name: "Personal DJ · ORB-19",
+            detail: "Pre-rendered artwork based on the ORB-19 shader by XorDev (https://x.com/XorDev), via shadercn and react-native-shader-orbs.",
             license: "Non-commercial use only, with attribution",
-            file: "DJOrb-02.txt",
+            file: "DJOrb-19.txt",
             url: "https://github.com/msobkyy/react-native-shader-orbs/blob/main/NOTICE.md"
         ),
         .init(

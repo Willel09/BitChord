@@ -21,6 +21,7 @@ mod tempo;
 mod vocal;
 
 pub use beat::Grid;
+pub(crate) use plan::cached_beat_times;
 
 /// A track's beat grid as a skip-mix reads it: the beat, how far the tracker
 /// trusts it, and its downbeats (track seconds).

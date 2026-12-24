@@ -6,7 +6,7 @@ This inventory describes software and resources included in the Apple app or lin
 
 ## Personal DJ artwork
 
-`AppleApp/Assets.xcassets/DJOrb-*.imageset` contains pre-rendered artwork adapted from ORB-02 by [XorDev](https://x.com/XorDev), via shadercn and [react-native-shader-orbs](https://github.com/msobkyy/react-native-shader-orbs/blob/main/NOTICE.md). Non-commercial use only, with attribution. See [the bundled notice](AppleApp/Resources/AudioLicenses/DJOrb-02.txt). Commercial use requires permission from XorDev.
+`AppleApp/Assets.xcassets/DJOrb-*.imageset` contains pre-rendered artwork adapted from ORB-19 by [XorDev](https://x.com/XorDev), via shadercn and [react-native-shader-orbs](https://github.com/msobkyy/react-native-shader-orbs/blob/main/NOTICE.md). Non-commercial use only, with attribution. See [the bundled notice](AppleApp/Resources/AudioLicenses/DJOrb-19.txt). Commercial use requires permission from XorDev.
 
 ## Main project and derived code
 

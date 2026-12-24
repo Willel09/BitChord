@@ -376,6 +376,16 @@ pub(super) mod analysis_cache {
         })
     }
 
+    pub(crate) fn cached_beat_times(path: &str) -> Vec<f64> {
+        let path = path.strip_prefix("file://").unwrap_or(path);
+        let guard = cache().lock().unwrap_or_else(|p| p.into_inner());
+        guard.order.iter().rev()
+            .find(|key| key.0.strip_prefix("file://").unwrap_or(&key.0) == path)
+            .and_then(|key| guard.entries.get(key))
+            .map(|analysis| analysis.beats.clone())
+            .unwrap_or_default()
+    }
+
     pub(crate) fn get_cached_energy_curve(
         path: &str,
     ) -> Option<Vec<crate::analyzer::audio_analysis::EnergyPoint>> {
