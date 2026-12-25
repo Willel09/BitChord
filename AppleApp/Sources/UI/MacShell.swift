@@ -804,38 +804,48 @@ private struct MacSpaceKey: NSViewRepresentable {
 /// trailing edge. The selection is a binding read here, in this view's own
 /// body, so every change of it re-lays this out.
 struct MacInspectorColumns<Page: View>: View {
-    @Binding var selection: MacInspectorKind?
     var leadingGap: Bool
-    var reduceMotion: Bool
     @ViewBuilder var page: Page
+
+    var body: some View {
+        // The panel itself lives outside the split view (`MacInspectorSide`),
+        // where RootView's own state drives it. Inside the detail column the
+        // selection was not re-read reliably, so on playlist pages the button
+        // went green and no panel came.
+        page
+            .frame(minWidth: 0, maxWidth: .infinity)
+            .clipped()
+            .dsPanel()
+            .focusSection()
+            .padding(.trailing, DS.Metrics.panelGap)
+            .padding(.leading, leadingGap ? DS.Metrics.panelGap : 0)
+            .padding(.top, DS.Metrics.panelGap)
+    }
+}
+
+/// Lyrics or the queue, in a fixed column to the right of the whole split
+/// view, sliding in from the trailing edge.
+struct MacInspectorSide<Content: View>: View {
+    let selection: MacInspectorKind?
+    var reduceMotion: Bool
+    @ViewBuilder var content: Content
 
     static var panelWidth: CGFloat { 340 }
 
     var body: some View {
-        HStack(spacing: DS.Metrics.panelGap) {
-            // A wide page (playlist table, action row) must not push the
-            // right panel out of the window: the page yields, the panel keeps 340 pt.
-            page
-                .frame(minWidth: 0, maxWidth: .infinity)
-                .clipped()
-                .dsPanel()
-                .focusSection()
-            // Lyrics and the queue sit beside the library as a plain column.
-            // The system inspector vends toolbar items of its own, and the
-            // window's toolbar fix-up answering them looped until AppKit
-            // killed the app.
+        HStack(spacing: 0) {
+            content
             if let kind = selection {
                 MacInspectorPane(kind: kind)
                     .frame(width: Self.panelWidth)
-                    .layoutPriority(1)
                     .dsPanel()
                     .focusSection()
+                    .padding(.trailing, DS.Metrics.panelGap)
+                    .padding(.top, DS.Metrics.panelGap)
                     .transition(.move(edge: .trailing).combined(with: .opacity))
             }
         }
-        .padding(.trailing, DS.Metrics.panelGap)
-        .padding(.leading, leadingGap ? DS.Metrics.panelGap : 0)
-        .padding(.top, DS.Metrics.panelGap)
+        .background(DS.Palette.canvas.ignoresSafeArea())
         .animation(Motion.once(reduceMotion, curve: .easeInOut(duration: 0.2)), value: selection)
     }
 }

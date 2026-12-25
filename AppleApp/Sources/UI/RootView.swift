@@ -478,7 +478,9 @@ struct RootView: View {
     private var macSplit: some View {
         // The bar sits under the whole split view, so it spans the library
         // as well as the page and is the same on every pushed page.
-        macSplitColumns
+        MacInspectorSide(selection: appModel.nowPlayingPresented ? nil : macInspector, reduceMotion: reduceMotion) {
+            macSplitColumns
+        }
             .modifier(MacPillInset(isPlayerPresented: appModel.nowPlayingPresented, current: macSide))
             // Over the bar as well as the columns: the bar's Lyrics and Queue
             // buttons open and close the right panel through this binding.
@@ -521,7 +523,7 @@ struct RootView: View {
             // panel's state was read inside the split view's detail closure,
             // which does not reliably re-run when it changes, so the button
             // went green and the panel (or the room for it) never came.
-            MacInspectorColumns(selection: $macInspector, leadingGap: macColumns == .detailOnly, reduceMotion: reduceMotion) {
+            MacInspectorColumns(leadingGap: macColumns == .detailOnly) {
                 // One stack for every row, bound to the window's history, so
                 // back and forward cover a page opened on any of them.
                 // While the player is up the stack is shown its root alone: a
