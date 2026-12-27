@@ -50,3 +50,16 @@ BitChord changes:
   upstream did `continue`, busy-looping forever (no await point, so even an
   outer timeout never fires). Now it fails with "Anisette provisioning
   socket closed (EOF)" (mapped to error code `anisette`).
+
+### isideload: Apple's 2026-12-25 sign-in change (-20970)
+
+Apple began answering the GrandSlam init with -20970 ("Your account
+information was entered incorrectly.") when the request does not name its
+client app, whatever the password. Applied here, from nab138/isideload
+476ca113 and d5c6e65d (search "BitChord patch"):
+
+- `src/auth/grandslam.rs`: `X-Apple-Client-App-Name: Xcode` and
+  `X-Apple-I-Client-Bundle-Id: com.apple.dt.Xcode` on every GrandSlam request.
+- `src/anisette/mod.rs`: `capp: Xcode` in the client-provided data.
+- `src/anisette/remote_v3/mod.rs`: state key `ani_state_3`, so a new anisette
+  identity is made (Apple also refuses a stale one with -29004).

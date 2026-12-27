@@ -79,7 +79,9 @@ impl AnisetteData {
             "loc": "en_US",
             "pbe": "false",
             "prkgen": "true",
-            "svct": "iCloud"
+            "svct": "iCloud",
+            // BitChord patch: names the client app (nab138/isideload 476ca113).
+            "capp": "Xcode"
         });
 
         for (key, value) in headers {
