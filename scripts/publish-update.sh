@@ -88,7 +88,9 @@ cp "$ipa" "$out/BitChord-$version-ios.ipa"
 shasum -a 256 "$out/BitChord-$version-ios.ipa" | cut -d' ' -f1 > "$out/BitChord-$version-ios.ipa.sha256"
 echo "== Building iPhone Setup app"
 cli="$repo/sideload/target/aarch64-apple-darwin/release/bitchord-setup"
-[[ -x "$cli" ]] || (cd sideload && cargo build --release -j 4 --target aarch64-apple-darwin -p bitchord-setup >/dev/null 2>&1)
+# Always built (cargo skips it when nothing changed): a leftover binary from an
+# earlier release would otherwise ship stale installer code (1.2.29).
+(cd sideload && cargo build --release -j 4 --target aarch64-apple-darwin -p bitchord-setup >/dev/null 2>&1) || fail "bitchord-setup build failed"
 cp "$out/BitChord-$version-ios.ipa" build/release/ 2>/dev/null || true
 scripts/package-setup-app.sh "$cli" > "$out/setup.log" 2>&1 || fail "Setup app failed: $out/setup.log"
 cp build/release/BitChord-iPhone-Setup-Mac.zip "$out/"
