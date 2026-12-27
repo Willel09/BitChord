@@ -9,7 +9,7 @@ use std::{collections::BTreeMap, path::PathBuf, sync::Arc, time::UNIX_EPOCH};
 
 use apple_codesign_quick::{BundleSigningSettings, ProvisioningProfile, RustCryptoCmsSigner, sign_bundle};
 use isideload::{
-    anisette::remote_v3::{DEFAULT_ANISETTE_V3_URL, RemoteV3AnisetteProvider},
+    anisette::remote_v3::{ANISETTE_STATE_KEY, DEFAULT_ANISETTE_V3_URL, RemoteV3AnisetteProvider},
     auth::apple_account::AppleAccount,
     dev::{
         app_groups::AppGroupsApi,
@@ -57,8 +57,14 @@ pub fn anisette_url(override_url: Option<&str>) -> String {
         .unwrap_or_else(|| DEFAULT_ANISETTE_V3_URL.to_string())
 }
 
+/// How many fresh anisette identities to try when Apple answers -29004.
+/// Since 2026-12-25 Apple refuses roughly 11 in 12 new identities with
+/// "possible environment mismatch" at the init step, before the password is
+/// checked (nab138/iloader#1648), so trying another one is safe for the account.
+const MAX_IDENTITY_TRIES: usize = 20;
+
 /// Logs in and opens a developer (Xcode) session.
-pub async fn login<C: TwoFactorCallback>(
+pub async fn login<C: TwoFactorCallback + Clone>(
     apple_id: &str,
     password: &str,
     anisette: &str,
@@ -66,12 +72,26 @@ pub async fn login<C: TwoFactorCallback>(
     two_factor: C,
 ) -> Result<DeveloperSession, Report> {
     init();
-    let provider = RemoteV3AnisetteProvider::new(anisette, Box::new(storage), "0".to_string())?;
-    let mut account = AppleAccount::builder(apple_id)
-        .anisette_provider(provider)
-        .login(password, two_factor)
-        .await?;
-    DeveloperSession::from_account(&mut account).await
+    let mut attempt = 0;
+    loop {
+        attempt += 1;
+        let provider = RemoteV3AnisetteProvider::new(anisette, Box::new(storage.clone()), "0".to_string())?;
+        let result = AppleAccount::builder(apple_id)
+            .anisette_provider(provider)
+            .login(password, two_factor.clone())
+            .await;
+        match result {
+            Ok(mut account) => return DeveloperSession::from_account(&mut account).await,
+            Err(e) => {
+                let refused_identity = crate::errors::facts(&e).auth_code == Some(-29004);
+                if !refused_identity || attempt >= MAX_IDENTITY_TRIES {
+                    return Err(e);
+                }
+                tracing::info!("Apple refused this anisette identity (-29004), trying a fresh one ({attempt})");
+                let _ = storage.delete(ANISETTE_STATE_KEY);
+            }
+        }
+    }
 }
 
 /// Picks the team: `preferred` if listed, else a personal/free team, else the first.

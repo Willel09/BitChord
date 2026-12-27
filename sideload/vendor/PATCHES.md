@@ -63,3 +63,8 @@ client app, whatever the password. Applied here, from nab138/isideload
 - `src/anisette/mod.rs`: `capp: Xcode` in the client-provided data.
 - `src/anisette/remote_v3/mod.rs`: state key `ani_state_3`, so a new anisette
   identity is made (Apple also refuses a stale one with -29004).
+- `src/anisette/remote_v3/mod.rs`: client info override `Mac OS X;26.2.2;25C56`
+  (Apple refuses `27.2.1;26B131` with -29004 since 2026-12-25).
+- `bitchord-sideload/src/signer.rs` (not vendored): on -29004 the anisette
+  identity is dropped and a fresh one tried, up to 20 times. Apple refuses
+  most new identities at init, before the password (nab138/iloader#1648).

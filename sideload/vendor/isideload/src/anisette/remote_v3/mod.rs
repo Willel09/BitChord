@@ -61,7 +61,9 @@ impl RemoteV3AnisetteProvider {
             websocket_proxy: None,
             client_info_override: Some(AnisetteClientInfo {
                     client_info:
-                        "<MacBookPro17,1> <Mac OS X;27.2.1;26B131> <com.apple.AuthKit/1 (com.apple.akd/1.0)>"
+                        // BitChord patch: Apple refuses 27.2.1;26B131 with -29004 since
+                        // 2026-12-25; 26.2.2;25C56 passes (nab138/iloader#1648).
+                        "<MacBookPro17,1> <Mac OS X;26.2.2;25C56> <com.apple.AuthKit/1 (com.apple.akd/1.0)>"
                             .to_string(),
                     user_agent: "akd/1.0 CFNetwork/3896.200.61 Darwin/27.2.0".to_string(),
                 }),
