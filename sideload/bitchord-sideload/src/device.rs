@@ -193,26 +193,54 @@ pub async fn diagnose_at(host: IpAddr, port: u16, pairing: Result<PairingFile, S
     };
     let left = || deadline.saturating_duration_since(tokio::time::Instant::now());
 
-    let stream = match tokio::time::timeout(left(), tokio::net::TcpStream::connect((host, port))).await {
-        Err(_) => {
-            return done(Stage::Connect, format!("no answer from {host}:{port} within {} ms", timeout.as_millis()));
+    // A lockdown query over the WireGuard tunnel can lose its socket mid-read
+    // (packets dropped while the tunnel re-keys). That is transient, so the
+    // query is retried on a fresh connection while time remains. Only a failed
+    // read is retried; a refusal or a wrong device is reported at once.
+    let mut attempt = 0;
+    let (mut l, public_udid) = loop {
+        attempt += 1;
+        let stream = match tokio::time::timeout(left(), tokio::net::TcpStream::connect((host, port))).await {
+            Err(_) => {
+                return done(Stage::Connect, format!("no answer from {host}:{port} within {} ms", timeout.as_millis()));
+            }
+            Ok(Err(e)) => {
+                let hint = match e.kind() {
+                    std::io::ErrorKind::ConnectionRefused => " (lockdownd isn't accepting network connections; run BitChord iPhone Setup on the Mac again)",
+                    std::io::ErrorKind::PermissionDenied => " (blocked: check Settings › Privacy & Security › Local Network › BitChord)",
+                    _ => "",
+                };
+                return done(Stage::Connect, format!("{host}:{port}: {e}{hint}"));
+            }
+            Ok(Ok(s)) => s,
+        };
+        let _ = stream.set_nodelay(true);
+        let mut l = LockdownClient::new(idevice::Idevice::new(Box::new(stream), LABEL));
+        match tokio::time::timeout(left(), l.get_value(Some("UniqueDeviceID"), None)).await {
+            Ok(Ok(v)) => break (l, v.as_string().unwrap_or_default().to_string()),
+            Err(_) => return done(Stage::Lockdown, "lockdownd didn't answer a query in time".into()),
+            Ok(Err(e)) if attempt < 2 && !left().is_zero() && e.to_string().contains("socket io") => {
+                tracing::debug!("lockdownd query lost its socket (attempt {attempt}), retrying");
+                continue;
+            }
+            Ok(Err(e)) => {
+                // The device hangs up on the unauthenticated query (seen on
+                // iOS 27 through the loopback tunnel, every time). The real
+                // install never makes that query: it starts the session with
+                // the pairing file. So try that on a fresh connection, and
+                // only report the original failure if it fails too.
+                if e.to_string().contains("socket io") && !left().is_zero() {
+                    if let Ok(Ok(s)) = tokio::time::timeout(left(), tokio::net::TcpStream::connect((host, port))).await {
+                        let _ = s.set_nodelay(true);
+                        let mut l2 = LockdownClient::new(idevice::Idevice::new(Box::new(s), LABEL));
+                        if let Ok(Ok(_)) = tokio::time::timeout(left(), l2.start_session(&pairing)).await {
+                            return done(Stage::Ok, format!("lockdownd at {host} accepted the pairing file (plain query refused: {e})"));
+                        }
+                    }
+                }
+                return done(Stage::Lockdown, format!("lockdownd query failed: {e}"));
+            }
         }
-        Ok(Err(e)) => {
-            let hint = match e.kind() {
-                std::io::ErrorKind::ConnectionRefused => " (lockdownd isn't accepting network connections; run BitChord iPhone Setup on the Mac again)",
-                std::io::ErrorKind::PermissionDenied => " (blocked: check Settings › Privacy & Security › Local Network › BitChord)",
-                _ => "",
-            };
-            return done(Stage::Connect, format!("{host}:{port}: {e}{hint}"));
-        }
-        Ok(Ok(s)) => s,
-    };
-    let _ = stream.set_nodelay(true);
-    let mut l = LockdownClient::new(idevice::Idevice::new(Box::new(stream), LABEL));
-    let public_udid = match tokio::time::timeout(left(), l.get_value(Some("UniqueDeviceID"), None)).await {
-        Err(_) => return done(Stage::Lockdown, "lockdownd didn't answer a query in time".into()),
-        Ok(Err(e)) => return done(Stage::Lockdown, format!("lockdownd query failed: {e}")),
-        Ok(Ok(v)) => v.as_string().unwrap_or_default().to_string(),
     };
     if let Some(expected) = pairing.udid.as_deref().filter(|u| !u.is_empty())
         && !public_udid.is_empty()
@@ -325,9 +353,12 @@ mod tests {
         // Accepts, then hangs up: lockdown stage.
         let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = l.local_addr().unwrap().port();
+        // Every connection is hung up on, including the retries.
         tokio::spawn(async move {
-            let (s, _) = l.accept().await.unwrap();
-            drop(s);
+            loop {
+                let Ok((s, _)) = l.accept().await else { break };
+                drop(s);
+            }
         });
         let d = diagnose_at(LO, port, Ok(pairing()), T).await;
         assert_eq!(d.stage, Stage::Lockdown, "{}", d.detail);
