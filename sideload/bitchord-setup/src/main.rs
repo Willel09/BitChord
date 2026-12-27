@@ -228,8 +228,19 @@ async fn cmd_install(args: &Args, full_setup: bool) -> i32 {
     match install(args, ipa, full_setup, &answers, current.clone()).await {
         Ok(()) => 0,
         Err(e) => {
-            let (code, message) = errors::classify(&e);
+            let (code, mut message) = errors::classify(&e);
             tracing::debug!("{e:?}");
+            // A sign-in refusal gets Apple's own words and code attached: the
+            // short sentence above covers several different refusals, and the
+            // difference is what decides the fix. Nothing secret is in an error.
+            if matches!(code, ErrorCode::WrongPassword | ErrorCode::Locked | ErrorCode::Other) {
+                let facts = errors::facts(&e);
+                let mut detail: String = facts.text.chars().take(400).collect();
+                if let Some(c) = facts.auth_code {
+                    detail = format!("Apple code {c}. {detail}");
+                }
+                message = format!("{message}\n\nDetails: {detail}");
+            }
             let at = *current.lock().unwrap();
             fail(at, code, message)
         }
