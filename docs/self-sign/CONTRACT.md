@@ -1,3 +1,7 @@
+> **Removed in 1.2.31:** the in-app self-signing, the WireGuard/LocalDevVPN tunnel,
+> the UniFFI iOS library and self-update. Only the `bitchord-setup` CLI protocol below
+> is still current. iPhone signing renewal is done by SideStore or BitChord iPhone Setup.
+
 # BitChord self-signing (kernl-style) — shared contract
 
 Goal: work exactly like "kernl iPhone Setup". A Mac setup app installs BitChord

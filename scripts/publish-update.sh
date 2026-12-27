@@ -3,8 +3,8 @@
 # update themselves:
 #   - Mac: Sparkle reads releases/latest/download/appcast.xml (EdDSA-signed
 #     with the keychain key under account "bitchord-willel09").
-#   - iPhone: the app's update check reads the latest GitHub release; the
-#     self-signing refresh installs the release's IPA.
+#   - iPhone: the app's update check reads the latest GitHub release; a signing
+#     app (SideStore, AltStore) or BitChord iPhone Setup installs its IPA.
 #
 #   scripts/publish-update.sh [--version X.Y.Z] [--notes FILE] [--dry-run]
 # Without --version the patch number is bumped. --dry-run builds and signs

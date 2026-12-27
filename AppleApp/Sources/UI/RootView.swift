@@ -216,10 +216,7 @@ struct RootView: View {
             get: { updateChecker.available != nil },
             set: { if !$0 { updateChecker.dismiss() } }
         ), presenting: updateChecker.available) { release in
-            if SelfRefreshManager.shared.canSelfUpdate(release), let offer = release.selfUpdate {
-                // Self-signed install: it updates itself, no signer app needed.
-                Button("Update") { SelfRefreshManager.shared.updateNow(offer, confirmed: true) }
-            } else if let url = IOSUpdateLink.url(ipa: release.download?.url, signer: updateSigner) {
+            if let url = IOSUpdateLink.url(ipa: release.download?.url, signer: updateSigner) {
                 Button("Update with " + updateSigner) {
                     // Without that signer app nothing opens, and a sheet set
                     // from this late callback is dropped while the alert is
@@ -235,11 +232,7 @@ struct RootView: View {
             Button("View Update") { updateDetails = release }
             Button("Later", role: .cancel) {}
         } message: { release in
-            if SelfRefreshManager.shared.canSelfUpdate(release) {
-                Text("BitChord \(release.identity.label) is available. BitChord downloads it from GitHub and installs it over this copy, keeping your data. It closes once; open it again afterwards.")
-            } else {
-                Text("BitChord \(release.identity.label) is available. This copy can’t install it by itself: update with BitChord iPhone Setup on your Mac, or sign the IPA from the release page with the same team and bundle ID to keep your data.")
-            }
+            Text("BitChord \(release.identity.label) is available. Update it from your signing app (SideStore refreshes and updates from the release), or with BitChord iPhone Setup on your Mac.")
         }
         .sheet(item: $updateDetails) { release in UpdateSheet(release: release) }
         #endif

@@ -90,9 +90,6 @@ targets:
         embed: true
       - framework: Frameworks/NativeCoreFFI.xcframework
         embed: true
-      # Self-signing core (scripts/build-sideload.sh): static, kernl-style refresh.
-      - framework: Frameworks/SideloadFFI.xcframework
-        embed: false
       - sdk: Security.framework
       - sdk: libiconv.tbd
       - sdk: SystemConfiguration.framework
@@ -139,11 +136,6 @@ targets:
         UIBackgroundModes:
           - audio
           - fetch
-          - processing
-        # Self-signed installs re-sign themselves in the background
-        # (Sources/SelfRefresh, docs/self-sign/CONTRACT.md).
-        BGTaskSchedulerPermittedIdentifiers:
-          - app.bitchord.self-refresh
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationPortraitUpsideDown

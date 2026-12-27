@@ -54,13 +54,6 @@ struct BitChordApp: App {
         // regex passes per line) unless the host turns it off.
         DebugLog.shared.enabled = false
         #endif
-        #if os(iOS)
-        // Self-signed installs (Sources/SelfRefresh): first exclude
-        // Documents/SelfSign from backups and move credentials.json into the
-        // Keychain, then register the BGTaskScheduler handler — all before
-        // launch finishes and before any UI.
-        SelfRefreshManager.prepareAtLaunch()
-        #endif
     }
 
     @ViewBuilder
@@ -80,9 +73,6 @@ struct BitChordApp: App {
                 .environment(auth)
                 .environment(toast)
                 .environment(party)
-                #if os(iOS)
-                .modifier(SelfRefreshHost())
-                #endif
                 .task {
                     #if DEBUG
                     if ProcessInfo.processInfo.arguments.contains("--verify-queue") {

@@ -160,9 +160,8 @@ struct ContentView: View {
         VStack(alignment: .leading, spacing: 8) {
             item("a.", "On your iPhone: Settings → General → VPN & Device Management → tap your Apple ID → Trust.")
             item("b.", "Settings → Privacy & Security → Developer Mode → On (the iPhone restarts).")
-            item("c.", "Get WireGuard from the App Store (free). Open BitChord, tap Add BitChord to WireGuard, pick WireGuard, then switch the BitChord tunnel on. Already have LocalDevVPN? Just switch it on instead.")
-            item("d.", "Open BitChord.")
-            Text("Done. Keep WireGuard (or LocalDevVPN) on and BitChord keeps itself signed and up to date. You won't need this computer again.")
+            item("c.", "Open BitChord.")
+            Text("Done. This signature lasts 7 days. To renew it without this computer, install SideStore and let it refresh BitChord; otherwise run Setup again with the cable.")
                 .fontWeight(.semibold).fixedSize(horizontal: false, vertical: true).padding(.top, 4)
         }
     }

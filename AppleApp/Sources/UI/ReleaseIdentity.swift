@@ -83,8 +83,6 @@ struct AppReleaseUpdate: Identifiable {
     let download: ReleaseAsset?
     let artifact: ReleaseManifest.Artifact?
     let revision: String?
-    /// The iPhone self-update package (`-ios.ipa` + `.sha256`), when attached.
-    var selfUpdate: SelfUpdateOffer? = nil
     var id: String { identity.key }
     var version: String { identity.version }
 

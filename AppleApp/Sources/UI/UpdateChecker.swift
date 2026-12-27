@@ -71,9 +71,6 @@ import UIKit
         }
         latest = release
         lastCheckedAt = Date()
-        #if os(iOS)
-        SelfRefreshManager.shared.noteRelease(release.identity.compared(to: currentIdentity) == .newer ? release : nil)
-        #endif
         guard release.identity.compared(to: currentIdentity) == .newer else {
             available = nil
             return nil
@@ -150,10 +147,7 @@ import UIKit
             ?? AppReleaseUpdate.legacyAsset(platform: platform, assets: assets, version: version)
         return AppReleaseUpdate(identity: ReleaseIdentity(version: version, build: manifest?.build),
             releaseUrl: page, notes: payload.body, publishedAt: payload.published_at.flatMap { ISO8601DateFormatter().date(from: $0) },
-            download: download, artifact: artifact, revision: manifest?.revision,
-            selfUpdate: platform == "ios"
-                ? SelfUpdateOffer.from(assets: assets, tag: payload.tag_name, version: version, build: manifest?.build)
-                : nil)
+            download: download, artifact: artifact, revision: manifest?.revision)
     }
     private func fetch(_ url: URL) async throws -> Data {
         var target = url
@@ -245,12 +239,7 @@ struct ReleaseInstallationView: View {
                 Button("Open Mac Updater") { MacUpdateManager.shared.checkNow() }.buttonStyle(.borderedProminent)
                 Text("For a first installation or manual recovery, download the DMG, open it and move BitChord into Applications, replacing the existing app.").font(.footnote).foregroundStyle(.secondary)
                 #else
-                if SelfRefreshManager.shared.canSelfUpdate(release), let offer = release.selfUpdate {
-                    Text("This BitChord keeps itself signed, so it can install the update itself and keep your data.")
-                    SelfUpdateButton(offer: offer)
-                } else {
-                    IOSSourceInstaller(ipa: release.download?.url)
-                }
+                IOSSourceInstaller(ipa: release.download?.url)
                 #endif
                 if let download = release.download, let url = download.url {
                     Link(destination: url) { Text(download.name.lowercased().hasSuffix(".ipa") ? "Download iOS IPA"

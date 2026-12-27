@@ -484,7 +484,7 @@ async fn install(
         Step::Finish,
         StepState::Done,
         if full_setup {
-            "Done! On your iPhone: turn on Developer Mode if asked, open BitChord and add it to WireGuard (or switch on LocalDevVPN). It keeps itself signed from then on."
+            "Done! On your iPhone: turn on Developer Mode if asked, open BitChord. The signature lasts 7 days: run this Setup again, or let SideStore refresh it."
         } else {
             "BitChord was re-signed from this Mac."
         },

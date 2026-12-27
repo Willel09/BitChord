@@ -3,21 +3,11 @@ name = "bitchord-sideload"
 version = "0.1.0"
 edition = "2024"
 license = "GPL-3.0-only"
-description = "BitChord self-signing core: isideload + idevice wrapper, iOS loopback WireGuard proxy, UniFFI surface."
+description = "BitChord signing core: isideload + idevice wrapper, used by the Mac setup app."
 
 [lib]
 name = "bitchord_sideload"
-crate-type = ["staticlib", "rlib"]
-
-[[bin]]
-name = "uniffi-bindgen"
-path = "uniffi-bindgen.rs"
-required-features = ["ios", "uniffi/cli"]
-
-[features]
-default = []
-# UniFFI surface + loopback proxy for the iOS app.
-ios = ["dep:uniffi", "dep:boringtun"]
+crate-type = ["rlib"]
 
 [dependencies]
 isideload = { git = "https://github.com/nab138/isideload", rev = "aa13fec", default-features = false, features = ["install", "tokio-mt"] }
@@ -40,9 +30,6 @@ rsa = "0.9.9"
 x509-cert = "0.2.5"
 rustls = { version = "0.23", default-features = false, features = ["ring", "tls12", "std"] }
 thiserror = "2"
-x25519-dalek = { version = "2", features = ["static_secrets"] }
-uniffi = { version = "0.33", optional = true }
-boringtun = { version = "0.7.1", default-features = false, optional = true }
 
 [dev-dependencies]
 tempfile = "3"
