@@ -225,6 +225,8 @@ impl GrandSlam {
             "X-Apple-I-Client-Bundle-Id",
             HeaderValue::from_static("com.apple.dt.Xcode"),
         );
+        // nab138/isideload 629759e2 (the -29004 environment fix).
+        headers.insert("X-Apple-I-SRL-NO", HeaderValue::from_static("C02000000000"));
         headers.insert(
             "X-Xcode-Version",
             HeaderValue::from_static("27.0 (27A5218g)"),

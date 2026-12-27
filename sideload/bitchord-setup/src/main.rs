@@ -233,7 +233,10 @@ async fn cmd_install(args: &Args, full_setup: bool) -> i32 {
             // A sign-in refusal gets Apple's own words and code attached: the
             // short sentence above covers several different refusals, and the
             // difference is what decides the fix. Nothing secret is in an error.
-            if matches!(code, ErrorCode::WrongPassword | ErrorCode::Locked | ErrorCode::Other) {
+            if matches!(
+                code,
+                ErrorCode::WrongPassword | ErrorCode::Locked | ErrorCode::Other | ErrorCode::Network | ErrorCode::Anisette
+            ) {
                 let facts = errors::facts(&e);
                 let mut detail: String = facts.text.chars().take(400).collect();
                 if let Some(c) = facts.auth_code {
