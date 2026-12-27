@@ -201,14 +201,16 @@ final class SetupModel: ObservableObject {
     static func guidance(code: String, message: String) -> String {
         switch code {
         case "wrong_password": return "Apple didn't accept that Apple ID or password. Check them and try again. \(message)"
-        case "locked": return "Apple has locked this account. Unlock it at iforgot.apple.com, then try again."
+        case "locked": return "Apple has locked this account. Unlock it at iforgot.apple.com, then try again. \(message)"
         case "2fa_wrong": return "That code wasn't right. Press Install BitChord to try again with a fresh code."
         case "app_limit", "app_id_limit": return "This free Apple ID has hit Apple's limit of 10 app IDs per week. Wait a few days, or use another Apple ID."
         case "no_device": return "No iPhone found. Plug it in with a cable and unlock it."
         case "untrusted": return "The iPhone doesn't trust this computer yet. Unlock it, tap Trust, enter your passcode, then try again."
         case "developer_mode_off": return "Turn on Developer Mode on the iPhone (Settings → Privacy & Security → Developer Mode), let it restart, then try again."
-        case "anisette": return "Couldn't reach Apple's sign-in helper. Check your internet connection and try again in a minute."
-        case "network": return "Network problem. Check your internet connection and try again."
+        // The CLI's message carries Apple's own code and words ("Details: …"),
+        // which is what tells one refusal from another, so it is always shown.
+        case "anisette": return "Couldn't reach Apple's sign-in helper. Check your internet connection and try again in a minute. \(message)"
+        case "network": return "Network problem. Check your internet connection and try again. \(message)"
         default: return message.isEmpty ? "Something went wrong. Try again." : message
         }
     }
