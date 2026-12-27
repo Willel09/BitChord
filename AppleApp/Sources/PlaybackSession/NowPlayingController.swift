@@ -86,7 +86,11 @@ final class NowPlayingController {
     init() {
 #if os(iOS)
         NowPlayingActivityController.endLegacyActivities()
-        if #available(iOS 27, *) {
+        // The MediaSession path stayed empty on a real iPhone across several
+        // releases (nothing on the Lock Screen), so the long-proven
+        // MediaPlayer path is the default. The framework path is opt-in:
+        // defaults write app.bitchord.BitChord now_playing_mediasession -bool YES
+        if #available(iOS 27, *), PlatformSettings.shared.getBoolean(key: "now_playing_mediasession", default: false) {
             resetModernModel()
             // iOS 27+: metadata and commands live EXCLUSIVELY on the
             // MediaSession. Publishing this playback through
