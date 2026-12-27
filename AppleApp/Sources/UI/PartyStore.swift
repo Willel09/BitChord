@@ -313,7 +313,70 @@ final class PartyStore {
         }
     }
 
+    /// Whether this device can run the party server itself (the Mac).
+    var canHostLocally: Bool {
+        #if os(macOS)
+        true
+        #else
+        false
+        #endif
+    }
+
+    #if os(macOS)
+    @ObservationIgnored private var localServer: LocalPartyServer?
+    /// The listener's own server address, put back when the local party ends.
+    @ObservationIgnored private var serverBeforeLocal: String?
+
+    /// Whether this Mac is running the party server right now.
+    var hostingLocally: Bool { localServer != nil }
+
+    /// Start a server on this Mac, point the party at it, and create the party there.
+    /// Everyone on the same Wi-Fi can join with the invite's QR code.
+    func createLocal(nickname: String, autoplay: Bool) async throws {
+        stopLocal()
+        let server = LocalPartyServer()
+        let address: String
+        do {
+            address = try await server.start()
+        } catch {
+            failure = error.localizedDescription
+            throw error
+        }
+        serverBeforeLocal = configuredServer
+        setConfiguredServer(address)
+        localServer = server
+        server.onEnded = { [weak self] in
+            Task { @MainActor in
+                self?.stopLocal()
+                self?.syncFromCoordinator()
+            }
+        }
+        // The party client dials the address it last resolved, so resolve the new one.
+        await resolveServer()
+        do {
+            try await create(nickname: nickname, autoplay: autoplay)
+        } catch {
+            stopLocal()
+            throw error
+        }
+    }
+
+    /// Shut the Mac's server and give the address field back to the listener.
+    func stopLocal() {
+        guard localServer != nil || serverBeforeLocal != nil else { return }
+        localServer?.stop()
+        localServer = nil
+        if let previous = serverBeforeLocal { setConfiguredServer(previous) }
+        serverBeforeLocal = nil
+    }
+    #endif
+
     func leave() async {
+        defer {
+            #if os(macOS)
+            stopLocal()
+            #endif
+        }
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             PartyCoordinator.shared.leave { _ in
                 Task { @MainActor in

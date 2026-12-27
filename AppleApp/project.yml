@@ -135,7 +135,7 @@ targets:
           - app.bitchord.playback
         NSBonjourServices:
           - _bitchord._tcp
-        NSLocalNetworkUsageDescription: BitChord uses the local network to find your other devices for BitChord Connect remote control and playback handoff.
+        NSLocalNetworkUsageDescription: BitChord uses the local network to find your other devices for BitChord Connect remote control and playback handoff, and to join a Listen Together party hosted on a Mac on the same Wi-Fi.
         UIBackgroundModes:
           - audio
           - fetch
@@ -156,6 +156,7 @@ targets:
           - UIInterfaceOrientationLandscapeRight
         UILaunchScreen: {}
         NSMotionUsageDescription: BitChord uses headphone motion to keep its spatial effect anchored when you turn your head.
+        NSCameraUsageDescription: BitChord uses the camera only to scan a party's QR code when you join a Listen Together party.
         NSPhotoLibraryAddUsageDescription: BitChord saves the lyric share cards you choose to add to Photos.
     entitlements:
       path: BitChord.entitlements
@@ -167,6 +168,8 @@ targets:
         # it; flip back to true for distribution builds.
         com.apple.security.app-sandbox: false
         com.apple.security.network.client: true
+        # The Mac can host a Listen Together party on the local network.
+        com.apple.security.network.server: true
         com.apple.security.files.user-selected.read-write: true
         com.apple.security.application-groups:
           - $(BITCHORD_APP_GROUP)

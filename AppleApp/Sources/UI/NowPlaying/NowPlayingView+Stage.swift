@@ -333,7 +333,9 @@ extension NowPlayingView {
         switch pane {
         case .main:
             Color.clear
-        case .lyrics:
+        case .lyrics, .both:
+            // (`.both` only exists in the wide Mac column; a window narrowed
+            // under it falls back to the lyrics.)
             // The pane gets the clock, not a position: only the line being
             // sung reads it every frame (upstream drives the sweep from a frame
             // clock too), and the list redraws once per line. Handing it a

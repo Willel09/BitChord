@@ -1,6 +1,35 @@
 import SwiftUI
 import BitChordShared
 
+/// Taking a song out of one of the user's playlists. Shared by the song menu,
+/// the iPhone swipe and the Mac row's remove button, so all three ask the same
+/// question and report the same way.
+@MainActor
+enum PlaylistRemoval {
+    static func confirm(entry: QueueEntry, playlistBrowseId: String, setVideoId: String, toast: ToastCenter) {
+        guard let vid = entry.videoId else { return }
+        let title = entry.title
+        toast.requestConfirmation(ConfirmationRequest(
+            title: "Remove from playlist?",
+            message: "“\(title)” will be removed from this playlist. This cannot be undone.",
+            confirm: "Remove from Playlist"
+        ) {
+            Task {
+                // These wrappers return nil on success and the failure
+                // message otherwise, so the toast reports whichever came
+                // back rather than assuming the write landed.
+                if let failure = await LibraryActions.removeFromPlaylist(
+                    playlistId: playlistBrowseId, setVideoId: setVideoId, videoId: entry.removedVideoId ?? vid
+                ) {
+                    toast.show("Couldn't remove it — \(failure)", kind: .failure)
+                } else {
+                    toast.show("Removed from playlist")
+                }
+            }
+        })
+    }
+}
+
 /// Apple equivalent of upstream `SongActionsSheet` / `BrowseActionsSheet`:
 /// context menu on both platforms, swipe actions on iOS.
 struct SongActionButtons: View {
@@ -41,25 +70,8 @@ struct SongActionButtons: View {
             }
             if playlistOwned, let setVideoId, let playlistBrowseId {
                 Button("Remove from Playlist", systemImage: "trash", role: .destructive) {
-                    let title = entry.title
-                    toast.requestConfirmation(ConfirmationRequest(
-                        title: "Remove from playlist?",
-                        message: "“\(title)” will be removed from this playlist. This cannot be undone.",
-                        confirm: "Remove from Playlist"
-                    ) {
-                        Task {
-                            // These wrappers return nil on success and the failure
-                            // message otherwise, so the toast reports whichever came
-                            // back rather than assuming the write landed.
-                            if let failure = await LibraryActions.removeFromPlaylist(
-                                playlistId: playlistBrowseId, setVideoId: setVideoId, videoId: entry.removedVideoId ?? vid
-                            ) {
-                                toast.show("Couldn't remove it — \(failure)", kind: .failure)
-                            } else {
-                                toast.show("Removed from playlist")
-                            }
-                        }
-                    })
+                    PlaylistRemoval.confirm(entry: entry, playlistBrowseId: playlistBrowseId,
+                                            setVideoId: setVideoId, toast: toast)
                 }
             }
         }

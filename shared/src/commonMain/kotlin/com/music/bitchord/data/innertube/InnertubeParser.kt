@@ -1298,8 +1298,11 @@ object InnertubeParser {
     }
 
     private val JsonElement?.isSaveToggle: Boolean
-        get() = o("defaultIcon").s("iconType") == "BOOKMARK_BORDER" ||
-            o("toggledIcon").s("iconType") == "BOOKMARK"
+        get() = o("defaultIcon").s("iconType") in SAVE_ICONS ||
+            o("toggledIcon").s("iconType") in SAVE_ICONS
+
+    // Albums use the bookmark; someone else's playlist uses the library icons.
+    private val SAVE_ICONS = setOf("BOOKMARK_BORDER", "BOOKMARK", "LIBRARY_ADD", "LIBRARY_SAVED", "LIBRARY_REMOVE")
 
     fun parsePlaylistOwned(root: JsonElement): Boolean? {
         if (collectRenderers(root, "musicEditablePlaylistDetailHeaderRenderer").isNotEmpty()) {

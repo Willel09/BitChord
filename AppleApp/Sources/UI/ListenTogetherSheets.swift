@@ -31,8 +31,12 @@ struct CreatePartySheet: View {
     /// toolbar button and the prominent action at the foot of the form, and two
     /// copies of a gate are a gate that will drift.
     private var canCreate: Bool {
-        !party.busy && party.hasServer && auth.signedIn
+        !party.busy && (party.hasServer || party.canHostLocally) && auth.signedIn
     }
+
+    /// Mac only: run the party server inside this app, for the same Wi-Fi.
+    /// On by default when no server has been set up, since there is nothing else to use.
+    @State private var hostHere = true
 
     var body: some View {
         NavigationStack {
@@ -65,6 +69,18 @@ struct CreatePartySheet: View {
                         Text("You will show up as \(party.accountName).")
                     }
                 }
+
+                #if os(macOS)
+                Section {
+                    Toggle("Host on this Mac", isOn: Binding(
+                        get: { hostHere || !party.hasServer },
+                        set: { hostHere = $0 }
+                    ))
+                    .disabled(!party.hasServer)
+                } footer: {
+                    Text("This Mac runs the party itself, so no server is needed. Friends on the same Wi-Fi scan the QR code to join. The party ends when you leave it.")
+                }
+                #endif
 
                 Section {
                     HStack {
@@ -152,7 +168,15 @@ struct CreatePartySheet: View {
 
     private func create() async {
         do {
+            #if os(macOS)
+            if hostHere || !party.hasServer {
+                try await party.createLocal(nickname: nickname, autoplay: true)
+            } else {
+                try await party.create(nickname: nickname, autoplay: true)
+            }
+            #else
             try await party.create(nickname: nickname, autoplay: true)
+            #endif
             // The party is already made by the time a size could have travelled with
             // the request, so it goes as a control rather than being pretended into
             // the create. A fresh party is one device, so the floor is never in the way.
@@ -177,9 +201,15 @@ struct JoinPartySheet: View {
 
     @State private var code: String
     @State private var looked = false
+    /// Called with an invite link read from a QR code (iPhone and iPad).
+    var onInvite: ((String) -> Void)?
+    #if os(iOS)
+    @State private var scanning = false
+    #endif
 
-    init(initialCode: String = "") {
+    init(initialCode: String = "", onInvite: ((String) -> Void)? = nil) {
         _code = State(initialValue: initialCode)
+        self.onInvite = onInvite
     }
 
     /// Whether the code is complete enough to look up. Six cells, six characters.
@@ -202,6 +232,20 @@ struct JoinPartySheet: View {
                     // the bar where the platform can spare the space.
                     Text(PartyCopy.joinCodeHint)
                 }
+
+                #if os(iOS)
+                if onInvite != nil, auth.signedIn {
+                    Section {
+                        Button {
+                            scanning = true
+                        } label: {
+                            Label("Scan QR code", systemImage: "qrcode.viewfinder")
+                        }
+                    } footer: {
+                        Text("Scan the code on the host’s screen. It works for a party hosted on a Mac on the same Wi-Fi.")
+                    }
+                }
+                #endif
 
                 if let message = party.failure {
                     Section {
@@ -246,6 +290,14 @@ struct JoinPartySheet: View {
             .formStyle(.grouped)
             .navigationTitle("Join a party")
             .modifier(PartySheetSubtitle(text: PartyCopy.joinCodeHint))
+            #if os(iOS)
+            .fullScreenCover(isPresented: $scanning) {
+                PartyQRScanner { link in
+                    dismiss()
+                    onInvite?(link)
+                }
+            }
+            #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }

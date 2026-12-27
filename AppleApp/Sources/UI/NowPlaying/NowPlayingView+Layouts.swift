@@ -388,7 +388,7 @@ extension NowPlayingView {
                         playerTransport
                     }
                     .transition(.opacity)
-                case .lyrics, .queue:
+                case .lyrics, .queue, .both:
                     // The transport stays reachable under the pane: the left
                     // column has no play/pause of its own.
                     VStack(spacing: 8) {
@@ -439,7 +439,7 @@ extension NowPlayingView {
                     // The line being sung, as the phone shows it, while the
                     // lyrics column is closed. With the column open it would
                     // print the same line twice, side by side.
-                    if column != .lyrics {
+                    if column != .lyrics && column != .both {
                         currentLyricStrip
                             .padding(.horizontal, 12)
                     }
@@ -482,30 +482,21 @@ extension NowPlayingView {
             // centered; an empty panel column would just leave dead space.
             if let column {
                 Group {
-                    if column == .queue {
-                        UpNextPane(
-                            onOpenLyrics: { pane = .lyrics }
-                        )
-                        .padding(.vertical, 12)
-                        .background(DS.Palette.base.opacity(0.94))
-                        .clipShape(RoundedRectangle(cornerRadius: DS.Metrics.panelRadius, style: .continuous))
-                        .transition(.opacity)
-                    } else {
-                        // The desktop lyrics card: a solid artwork-coloured
-                        // panel, the "Lyrics" heading and the lines on it.
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Lyrics")
-                                .font(DS.Typeface.cardTitle.weight(.bold))
-                                .foregroundStyle(DS.Palette.textPrimary)
-                                .padding(.horizontal, 22)
-                                .padding(.top, 16)
-                                .accessibilityAddTraits(.isHeader)
-                            desktopLyricsPane
-                                .padding(.horizontal, 10)
+                    if column == .both {
+                        // Lyrics and Up Next together: side by side when the
+                        // window is wide, stacked when it is not.
+                        let layout = size.width >= 1500
+                            ? AnyLayout(HStackLayout(spacing: 14))
+                            : AnyLayout(VStackLayout(spacing: 14))
+                        layout {
+                            wideLyricsCard
+                            wideQueueCard
                         }
-                        .background(lyricsTintLayer)
-                        .clipShape(RoundedRectangle(cornerRadius: DS.Metrics.panelRadius, style: .continuous))
                         .transition(.opacity)
+                    } else if column == .queue {
+                        wideQueueCard
+                    } else {
+                        wideLyricsCard
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -524,7 +515,7 @@ extension NowPlayingView {
             }
         }
         .overlay(alignment: .bottomTrailing) {
-            landscapePaneSwitcher
+            landscapePaneSwitcher(shown: column)
                 .padding(.trailing, gutter)
                 .padding(.bottom, 12)
         }
@@ -540,25 +531,72 @@ extension NowPlayingView {
         #if os(macOS)
         guard width >= PlayerArtMotion.macAutoColumnMinWidth, controller.current != nil else { return nil }
         return macHasLyrics ? .lyrics : .queue
+        // (`.both` is only ever set explicitly, through the switcher.)
         #else
         return nil
         #endif
     }
 
-    private var landscapePaneSwitcher: some View {
-        // Two separate buttons with air between them, like Music: lyrics and
-        // queue are mutually exclusive in function but not one joined
-        // toggle — no shared capsule, no cramped spacing. Each one toggles:
-        // tapping the highlighted pane returns to the main player, so the
-        // switcher can always reach the neither-selected state.
-        HStack(spacing: 18) {
-            actionGlyph(.bchLyrics, selected: pane == .lyrics, label: "Lyrics") {
-                Haptics.play(.expand)
-                pane = pane == .lyrics ? .main : .lyrics
+    private var wideQueueCard: some View {
+        UpNextPane(
+            onOpenLyrics: { pane = .lyrics }
+        )
+        .padding(.vertical, 12)
+        .background(DS.Palette.base.opacity(0.94))
+        .clipShape(RoundedRectangle(cornerRadius: DS.Metrics.panelRadius, style: .continuous))
+        .transition(.opacity)
+    }
+
+    /// The desktop lyrics card: a solid artwork-coloured panel, the "Lyrics"
+    /// heading and the lines on it.
+    private var wideLyricsCard: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Lyrics")
+                .font(DS.Typeface.cardTitle.weight(.bold))
+                .foregroundStyle(DS.Palette.textPrimary)
+                .padding(.horizontal, 22)
+                .padding(.top, 16)
+                .accessibilityAddTraits(.isHeader)
+            desktopLyricsPane
+                .padding(.horizontal, 10)
+        }
+        .background(lyricsTintLayer)
+        .clipShape(RoundedRectangle(cornerRadius: DS.Metrics.panelRadius, style: .continuous))
+        .transition(.opacity)
+    }
+
+    /// `shown` is what the right column really shows. It can differ from
+    /// `pane`: a wide Mac window fills the column by itself while `pane` is
+    /// still `.main`, so toggling from `pane` made the Lyrics button look dead.
+    private func landscapePaneSwitcher(shown: PlayerPane?) -> some View {
+        let lyricsOn = shown == .lyrics || shown == .both
+        let queueOn = shown == .queue || shown == .both
+        func apply(lyrics: Bool, queue: Bool) {
+            Haptics.play(.expand)
+            #if os(macOS)
+            // A wide window always has a column, so the last open pane
+            // stays; adding the other one is how both show at once.
+            if !lyrics && !queue && shown != nil { return }
+            if lyrics && queue { pane = .both; return }
+            #endif
+            pane = lyrics ? .lyrics : (queue ? .queue : .main)
+        }
+        // Two separate buttons with air between them, like Music. On the Mac
+        // they combine: both lit means lyrics and Up Next side by side.
+        return HStack(spacing: 18) {
+            actionGlyph(.bchLyrics, selected: lyricsOn, label: "Lyrics") {
+                #if os(macOS)
+                apply(lyrics: !lyricsOn, queue: queueOn)
+                #else
+                apply(lyrics: !lyricsOn, queue: false)
+                #endif
             }
-            actionGlyph(.bchQueue, selected: pane == .queue, label: "Up Next") {
-                Haptics.play(.expand)
-                pane = pane == .queue ? .main : .queue
+            actionGlyph(.bchQueue, selected: queueOn, label: "Up Next") {
+                #if os(macOS)
+                apply(lyrics: lyricsOn, queue: !queueOn)
+                #else
+                apply(lyrics: false, queue: !queueOn)
+                #endif
             }
         }
     }

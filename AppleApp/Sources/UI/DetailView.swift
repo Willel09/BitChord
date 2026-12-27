@@ -434,6 +434,15 @@ struct DetailView: View {
                         }
                     }
                 }
+                if auth.signedIn, libraryId(page) != nil {
+                    Button {
+                        Task { await toggleSave(page) }
+                    } label: {
+                        Label(saved ? "Remove from Library" : "Add to Library",
+                              systemImage: saved ? "checkmark.circle.fill" : "plus.circle")
+                    }
+                    .disabled(saving)
+                }
                 // Library pins hold playlists only.
                 if kind(of: page) == .playlist, !pinned {
                     Button {
@@ -851,7 +860,7 @@ struct DetailView: View {
     /// Save, Download, Search and More: the same controls in either layout.
     @ViewBuilder
     private func releaseSecondaryControls(_ page: DetailPageModel, tint: ArtworkPalette.PageTint) -> some View {
-        if auth.signedIn, page.libraryPlaylistId != nil {
+        if auth.signedIn, libraryId(page) != nil {
             CircleIconButton(
                 icon: Image(systemName: saved ? "checkmark.circle.fill" : "plus.circle"),
                 label: saved ? "Remove from Library" : "Add to Library",
@@ -923,6 +932,13 @@ struct DetailView: View {
                 toast.queueNotice("Added \(page.songs.count) tracks to the queue")
             }
             .disabled(page.songs.isEmpty)
+            if auth.signedIn, libraryId(page) != nil {
+                Button(saved ? "Remove from Library" : "Add to Library",
+                       systemImage: saved ? "checkmark.circle.fill" : "plus.circle") {
+                    Task { await toggleSave(page) }
+                }
+                .disabled(saving)
+            }
             if kind(of: page) == .playlist {
                 Button(pinned ? "Unpin from Library" : "Pin to Library") {
                     if PlaylistPinning.toggle(browseId: browseId) {
@@ -2063,8 +2079,19 @@ struct DetailView: View {
         self.page = page
     }
 
+    /// What "Add to Library" saves. The page names it for albums; someone
+    /// else's playlist did not always carry it, and the playlist's own id is
+    /// what the library call wants. One's own playlists are already in the
+    /// library, and Liked Music is not a playlist to save.
+    private func libraryId(_ page: DetailPageModel) -> String? {
+        if let id = page.libraryPlaylistId { return id }
+        guard kind(of: page) == .playlist, page.playlistOwned != true else { return nil }
+        let id = browseId.hasPrefix("VL") ? String(browseId.dropFirst(2)) : browseId
+        return id.isEmpty || id == "LM" ? nil : id
+    }
+
     private func toggleSave(_ page: DetailPageModel) async {
-        guard let pid = page.libraryPlaylistId else { return }
+        guard let pid = libraryId(page) else { return }
         guard !saving else { return }
         let generation = PageSession.generation()
         saving = true

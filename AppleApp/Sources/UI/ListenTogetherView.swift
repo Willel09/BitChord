@@ -160,7 +160,9 @@ struct ListenTogetherView: View {
                 // welcome. The invite is one tap away in the code section instead.
                 CreatePartySheet { }
             case .joinCode:
-                JoinPartySheet(initialCode: joining?.code ?? "")
+                JoinPartySheet(initialCode: joining?.code ?? "") { link in
+                    arrive(withInvite: link)
+                }
             case .confirm:
                 JoinConfirmSheet(preview: joining, server: joiningServer)
             case .invite:
@@ -218,8 +220,8 @@ struct ListenTogetherView: View {
             ListenTogetherLanding(
                 avatarUrl: party.avatarUrl,
                 accountName: party.accountName,
-                enabled: auth.signedIn && party.hasServer && !party.busy,
-                serverMissing: !party.hasServer,
+                enabled: auth.signedIn && (party.hasServer || party.canHostLocally) && !party.busy,
+                serverMissing: !party.hasServer && !party.canHostLocally,
                 busy: party.busy,
                 onCreate: { sheet = .create },
                 onJoin: { sheet = .joinCode }
@@ -640,7 +642,16 @@ struct ListenTogetherView: View {
 
     func arrive(code: String, server: String? = nil) {
         joiningServer = server
-        Task { await lookUp(code: code) }
+        Task {
+            // An invite names the server the party lives on (a Mac on the same
+            // Wi-Fi, say). Look the party up there, not on whatever server this
+            // device used last.
+            if let server, !server.isEmpty, !party.inParty, party.configuredServer != server {
+                party.setConfiguredServer(server)
+                await party.resolveServer()
+            }
+            await lookUp(code: code)
+        }
     }
 
     /// Look a party up and put its faces on screen, rather than joining it.

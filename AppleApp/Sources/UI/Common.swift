@@ -1100,6 +1100,27 @@ struct SongRow: View {
             .accessibilityFocused($menuAccessibilityFocused)
             .allowsHitTesting(revealsControls)
             .padding(.trailing, tableMode ? 8 : 4)
+            .overlay(alignment: .leading) {
+                // One click from the row: a minus beside the "…" on the user's
+                // own playlists, where the song used to hide in the menu.
+                if revealsControls, canRemoveFromPlaylist,
+                   let playlistBrowseId, let setVideoId = entry.setVideoId {
+                    Button {
+                        PlaylistRemoval.confirm(entry: entry, playlistBrowseId: playlistBrowseId,
+                                                setVideoId: setVideoId, toast: toast)
+                    } label: {
+                        Image(systemName: "minus.circle")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(DS.Palette.textSubdued)
+                            .frame(width: 32, height: 32)
+                            .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .offset(x: -34)
+                    .help("Remove from this playlist")
+                    .accessibilityLabel("Remove \(entry.title) from this playlist")
+                }
+            }
             #else
             moreMenu
             #endif
@@ -1129,7 +1150,15 @@ struct SongRow: View {
         .animation(.easeOut(duration: 0.12), value: hovering)
         .songContextMenu(entry, playlistBrowseId: playlistBrowseId, playlistOwned: playlistOwned)
         #if os(iOS)
-        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+        .swipeActions(edge: .trailing, allowsFullSwipe: !canRemoveFromPlaylist) {
+            if canRemoveFromPlaylist, let playlistBrowseId, let setVideoId = entry.setVideoId {
+                Button(role: .destructive) {
+                    PlaylistRemoval.confirm(entry: entry, playlistBrowseId: playlistBrowseId,
+                                            setVideoId: setVideoId, toast: toast)
+                } label: {
+                    Label("Remove", systemImage: "trash")
+                }
+            }
             let preferPlayNext = PlatformSettings.shared.getBoolean(key: "swipe_to_play_next", default: false)
             if preferPlayNext {
                 Button {
@@ -1375,6 +1404,12 @@ struct SongRow: View {
 
     /// The row's "…": the very song menu the context menu carries, so nothing
     /// is reachable here that was not already reachable by long press.
+    /// A row of one of the user's own playlists, which can lose the song.
+    private var canRemoveFromPlaylist: Bool {
+        playlistOwned && playlistBrowseId != nil && entry.setVideoId != nil
+            && entry.videoId != nil && auth.signedIn
+    }
+
     private var moreMenu: some View {
         Menu {
             SongActionButtons(

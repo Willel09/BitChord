@@ -415,12 +415,16 @@ struct NowPlayingView: View {
 /// nowhere to go back to, which is why the artwork has to be a control to close
 /// them.
 enum PlayerPane {
-    case main, lyrics, queue
+    /// `both` is the wide Mac window showing lyrics and Up Next side by side.
+    case main, lyrics, queue, both
 
     static var restored: PlayerPane {
         switch PlatformSettings.shared.getString(key: "last_player_screen", default: "MAIN") {
         case "LYRICS": .lyrics
         case "QUEUE": .queue
+        // Both-at-once needs the wide column; it is not restored, so a
+        // narrow window never starts in a pane it cannot draw.
+        case "BOTH": .lyrics
         default: .main
         }
     }
@@ -430,6 +434,7 @@ enum PlayerPane {
         case .main: "MAIN"
         case .lyrics: "LYRICS"
         case .queue: "QUEUE"
+        case .both: "BOTH"
         }
     }
 }
