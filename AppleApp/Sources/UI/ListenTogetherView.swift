@@ -176,6 +176,14 @@ struct ListenTogetherView: View {
             NavigationStack { PartyServerEditor() }
         }
         #endif
+        // A link opened while this screen is already up (the Camera app's QR
+        // scan, say) does not run `.task` again.
+        .onChange(of: appModel.pendingPartyInvite) { _, invite in
+            guard let invite else { return }
+            appModel.pendingPartyInvite = nil
+            sheet = nil
+            arrive(withInvite: invite)
+        }
         .onChange(of: party.pendingPreview?.code) { _, code in
             // The code sheet has looked a party up and handed it back. Both doors in —
             // a typed code and a tapped link — come through the same lookup, so what
@@ -221,6 +229,8 @@ struct ListenTogetherView: View {
                 avatarUrl: party.avatarUrl,
                 accountName: party.accountName,
                 enabled: auth.signedIn && (party.hasServer || party.canHostLocally) && !party.busy,
+                // An iPhone with no server set still joins: the QR code names one.
+                joinEnabled: auth.signedIn && !party.busy,
                 serverMissing: !party.hasServer && !party.canHostLocally,
                 busy: party.busy,
                 onCreate: { sheet = .create },
@@ -647,7 +657,7 @@ struct ListenTogetherView: View {
             // Wi-Fi, say). Look the party up there, not on whatever server this
             // device used last.
             if let server, !server.isEmpty, !party.inParty, party.configuredServer != server {
-                party.setConfiguredServer(server)
+                party.useInviteServer(server)
                 await party.resolveServer()
             }
             await lookUp(code: code)
@@ -693,6 +703,7 @@ private struct ListenTogetherLanding: View {
     let avatarUrl: String?
     let accountName: String
     let enabled: Bool
+    let joinEnabled: Bool
     let serverMissing: Bool
     let busy: Bool
     let onCreate: () -> Void
@@ -746,7 +757,7 @@ private struct ListenTogetherLanding: View {
             .buttonStyle(.bordered)
             .controlSize(.large)
             .clipShape(Capsule())
-            .disabled(!enabled)
+            .disabled(!joinEnabled)
             if serverMissing {
                 Spacer().frame(height: 10)
                 Text(PartyCopy.landingNoServer)
@@ -1192,7 +1203,7 @@ enum PartyCopy {
 
     static let landingTitle: String = "Start a party"
     static let landingSubtitle: String = "Because music sounds better together. Invite friends to listen and add songs in real time, wherever they are."
-    static let landingNoServer: String = "Set a party server first; there isn’t one built in."
+    static let landingNoServer: String = "To join, scan the host’s QR code. To start a party here, set a party server first."
 
     // ---- The server -------------------------------------------------------
 

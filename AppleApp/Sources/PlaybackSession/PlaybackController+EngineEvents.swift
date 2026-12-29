@@ -207,6 +207,13 @@ extension PlaybackController {
         dolbyRenderer?.stop()
         dolbyRenderer = nil
         engineLoadedId = nil
+        // In a party the song that follows is the party's to choose.
+        if let partyPress {
+            _ = partyPress(.ended)
+            state = .stopped
+            nowPlaying.updateRate(0.0, position: position)
+            return
+        }
         switch repeatMode {
         case .one:
             // Automix self-mix should have handed off before EOS. A natural end
@@ -347,6 +354,8 @@ extension PlaybackController {
     }
 
     var nextEntry: QueueEntry? {
+        // Nothing is lined up ahead in a party, so nothing moves on by itself.
+        if partyPress != nil { return nil }
         if repeatMode == .one {
             // Automix: blend the track into itself. Without Automix there is no
             // engine next — EOS reopens the same item.

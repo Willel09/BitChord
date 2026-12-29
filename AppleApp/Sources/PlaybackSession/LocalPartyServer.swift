@@ -22,6 +22,14 @@ final class LocalPartyServer: @unchecked Sendable {
     /// the host left, so the app can drop its own membership too.
     var onEnded: (@Sendable () -> Void)?
 
+    /// How long a socket may say nothing before it is taken for dead. The client
+    /// pings every 5 s while playing and every 20 s while paused.
+    var idleSocketMs: Int64 = 60_000
+    /// How long a connection may take to become a request or a WebSocket.
+    var requestTimeoutMs: Int64 = 10_000
+    /// How long a guest without a socket keeps their slot.
+    var awayMemberMs: Int64 = 15 * 60_000
+
     private let queue = DispatchQueue(label: "app.bitchord.local-party")
     private var listener: NWListener?
     private var clients = Set<Client>()
@@ -70,7 +78,7 @@ final class LocalPartyServer: @unchecked Sendable {
     }
 
     func stop() {
-        queue.sync { shutdown(reason: nil) }
+        queue.sync { shutdown(reason: "The host ended the party.") }
     }
 
     private func shutdown(reason: String?) {
@@ -95,6 +103,7 @@ final class LocalPartyServer: @unchecked Sendable {
 
     private func accept(_ connection: NWConnection) {
         let client = Client(connection: connection)
+        client.lastReceivedMs = now()
         clients.insert(client)
         connection.stateUpdateHandler = { [weak self, weak client] state in
             guard let self, let client else { return }
@@ -113,6 +122,7 @@ final class LocalPartyServer: @unchecked Sendable {
         client.connection.receive(minimumIncompleteLength: 1, maximumLength: 64 * 1024) { [weak self] data, _, complete, error in
             guard let self else { return }
             if let data, !data.isEmpty {
+                client.lastReceivedMs = self.now()
                 client.buffer.append(contentsOf: data)
                 if client.buffer.count > 4 * 1024 * 1024 {
                     client.connection.cancel()
@@ -165,10 +175,10 @@ final class LocalPartyServer: @unchecked Sendable {
             headers[line[..<colon].lowercased()] = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
         }
         let length = Int(headers["content-length"] ?? "") ?? 0
+        guard (0...1_000_000).contains(length) else { client.connection.cancel(); return }
         let bodyStart = end.upperBound
         guard client.buffer.count - bodyStart >= length else { return }
         let body = Data(client.buffer[bodyStart..<(bodyStart + length)])
-        if length > 1_000_000 { client.connection.cancel(); return }
         client.buffer.removeFirst(bodyStart + length)
         let path = String(first[1]).components(separatedBy: "?")[0]
         let request = Request(method: String(first[0]), path: path, headers: headers, body: body)
@@ -354,7 +364,8 @@ final class LocalPartyServer: @unchecked Sendable {
                 offset = 10
             }
             let maskLength = masked ? 4 : 0
-            guard length < 4 * 1024 * 1024 else { client.connection.cancel(); return }
+            // A 64-bit length can wrap negative, which must not reach the slice.
+            guard length >= 0, length < 4 * 1024 * 1024 else { client.connection.cancel(); return }
             guard b.count >= offset + maskLength + length else { return }
             var payload = Array(b[(offset + maskLength)..<(offset + maskLength + length)])
             if masked {
@@ -385,7 +396,7 @@ final class LocalPartyServer: @unchecked Sendable {
     // MARK: - Frames from a member
 
     private func handle(_ text: String, from client: Client) {
-        guard let party, let member = client.member,
+        guard let party, let member = client.member, party.members.contains(where: { $0 === member }),
               let object = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any],
               let type = object["type"] as? String else { return }
         member.lastSeenMs = now()
@@ -548,8 +559,11 @@ final class LocalPartyServer: @unchecked Sendable {
         case "kick":
             guard let id = o["memberId"] as? String,
                   let target = p.members.first(where: { $0.id == id }), !target.isHost else { return false }
-            target.client?.sendText(frame("bye", ["reason": "The host removed you from the party."]))
-            target.client?.connection.cancel()
+            // Closed a moment later: cancelling at once drops the reason.
+            if let socket = target.client {
+                socket.sendText(frame("bye", ["reason": "The host removed you from the party."]))
+                queue.asyncAfter(deadline: .now() + .milliseconds(600)) { socket.connection.cancel() }
+            }
             p.members.removeAll { $0 === target }
             activity(p, by: member, action, "removed \(target.displayName)")
             return true
@@ -580,9 +594,24 @@ final class LocalPartyServer: @unchecked Sendable {
 
     private func now() -> Int64 { Int64(ProcessInfo.processInfo.systemUptime * 1000) }
 
+    /// Drop what will never come back: half-open connections, dead sockets,
+    /// and guests who have been away long enough to have given up their slot.
+    private func prune(_ p: Party, _ t: Int64) {
+        for client in clients {
+            let limit = client.isSocket ? idleSocketMs : requestTimeoutMs
+            if t - client.lastReceivedMs > limit { client.connection.cancel() }
+        }
+        let gone = p.members.filter { !$0.isHost && $0.client == nil && t - $0.lastSeenMs > awayMemberMs }
+        guard !gone.isEmpty else { return }
+        p.members.removeAll { member in gone.contains { $0 === member } }
+        broadcastMembers(p)
+        for member in gone { activity(p, by: member, "left", "was away too long") }
+    }
+
     private func tick() {
         guard let p = party else { return }
         let t = now()
+        prune(p, t)
         // A song that reached its end moves the party on, for everybody at once.
         if p.isPlaying, let track = p.track, let duration = track.durationMs, duration > 0,
            p.effectivePosition(t) >= duration {
@@ -597,9 +626,11 @@ final class LocalPartyServer: @unchecked Sendable {
             broadcast(p, frame("state", ["playback": playbackJSON(p)]))
             return
         }
-        // The heartbeat: the same state again, every few seconds.
+        // The heartbeat: the same state again, every few seconds. Less often
+        // while paused, when nothing moves and a phone's radio can rest.
         p.beat += 1
-        if p.beat % 3 == 0 {
+        if p.beat >= (p.isPlaying ? 3 : 15) {
+            p.beat = 0
             broadcast(p, frame("state", ["playback": playbackJSON(p)]))
         }
     }
@@ -721,6 +752,7 @@ private final class Client: Hashable {
     var fragment: [UInt8] = []
     var isSocket = false
     var member: Member?
+    var lastReceivedMs: Int64 = 0
 
     init(connection: NWConnection) { self.connection = connection }
 

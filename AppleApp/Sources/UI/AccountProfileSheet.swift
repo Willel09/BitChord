@@ -389,6 +389,9 @@ struct TopBarAccountButton: View {
                 .contentShape(minHitSide == nil ? AnyShape(Circle()) : AnyShape(Rectangle()))
         }
         .buttonStyle(ProfileCircleButtonStyle())
+        .onChange(of: NetworkQuality.shared.connected) { _, connected in
+            if connected { Task { await auth.refreshAccountAfterReconnect() } }
+        }
         .accessibilityLabel(auth.signedIn ? "Account and Settings" : "Sign In and Settings")
         .contextMenu {
             if auth.signedIn {
@@ -569,6 +572,44 @@ struct AccountAvatarButton: View {
     }
 }
 
+/// An account picture: the saved copy at once, refreshed when there is a
+/// network. Nil until one of the two has it.
+struct AccountPhoto<Content: View>: View {
+    let url: String?
+    @ViewBuilder let content: (Image?) -> Content
+    /// Kept with its address, so a switch never shows the previous account's.
+    @State private var loaded: (url: String, image: Image)?
+
+    var body: some View {
+        content(current)
+            .task(id: "\(url ?? "")|\(NetworkQuality.shared.connected)") { await load() }
+    }
+
+    private var current: Image? {
+        guard let url else { return nil }
+        if let loaded, loaded.url == url { return loaded.image }
+        // Read in the first frame too: no monogram flash, and it draws where
+        // tasks do not run (an `ImageRenderer`, a menu label).
+        return AvatarStore.shared.cached(url).flatMap(Self.image)
+    }
+
+    private func load() async {
+        guard let url else { loaded = nil; return }
+        if let image = AvatarStore.shared.cached(url).flatMap(Self.image) { loaded = (url, image) }
+        if let data = await AvatarStore.shared.refresh(url), let image = Self.image(data) {
+            loaded = (url, image)
+        }
+    }
+
+    private static func image(_ data: Data) -> Image? {
+        #if os(macOS)
+        NSImage(data: data).map(Image.init(nsImage:))
+        #else
+        UIImage(data: data).map(Image.init(uiImage:))
+        #endif
+    }
+}
+
 /// A round image that falls back to a monogram, on a chrome backing.
 struct Avatar: View {
     let url: String?
@@ -584,27 +625,19 @@ struct Avatar: View {
                 Circle()
                     .fill(.clear)
 
-                Group {
-                    if let url, let address = URL(string: url) {
-                        AsyncImage(url: address) { phase in
-                            if case .success(let image) = phase {
-                                image
-                                    .resizable()
-                                    .scaledToFill()
-                                    // Bounded at the image itself, not only by
-                                    // the avatar's outer frame: a resizable
-                                    // image inside AsyncImage takes whatever
-                                    // its host proposes, and a toolbar item's
-                                    // measurement pass can propose unbounded
-                                    // space — which is how a loaded photo
-                                    // rendered oversized and square in the Mac
-                                    // titlebar.
-                                    .frame(width: side, height: side)
-                                    .clipShape(Circle())
-                            } else {
-                                monogram
-                            }
-                        }
+                AccountPhoto(url: url) { image in
+                    if let image {
+                        image
+                            .resizable()
+                            .scaledToFill()
+                            // Bounded at the image itself, not only by the
+                            // avatar's outer frame: a resizable image takes
+                            // whatever its host proposes, and a toolbar item's
+                            // measurement pass can propose unbounded space —
+                            // which is how a loaded photo rendered oversized
+                            // and square in the Mac titlebar.
+                            .frame(width: side, height: side)
+                            .clipShape(Circle())
                     } else {
                         monogram
                     }

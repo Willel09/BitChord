@@ -55,7 +55,8 @@ extension PlaybackController {
     /// because the next fill is seeded from whatever is playing then. It never
     /// rewrites the fill already shown.
     func maybeAutoplay(force: Bool = false, lowWaterRefill: Bool = false) {
-        guard NetworkQuality.shared.connected else { return }
+        // A party plays the party's queue, never a mix of this device's own.
+        guard NetworkQuality.shared.connected, partyPress == nil else { return }
         if force {
             // A forced fill tops the tail up to its target; it does not replace it.
             guard PlaybackQueuePolicy.fillRoom(queue, after: playingIndex) > 0 else { return }
@@ -199,7 +200,8 @@ extension PlaybackController {
         let currentPath = loadedSourcePath
         let fade = Double(PlatformSettings.shared.getInt(key: "crossfade_seconds", default: 0))
         let skipVocals = automixPerformanceMode == "EFFICIENT"
-        let listPositions = PlaybackQueuePolicy.rollingListWindow(snapshot, after: index)
+        // A shuffled list keeps its shuffle; only AutoPlay's tail is sequenced then.
+        let listPositions = shuffleEnabled ? [] : PlaybackQueuePolicy.rollingListWindow(snapshot, after: index)
         let autoplayPositions = PlaybackQueuePolicy.autoplayIndices(snapshot, after: index).filter {
             $0 > index + PlaybackQueuePolicy.committedRows && !settledAutoplayIds.contains(snapshot[$0].id)
         }
@@ -224,11 +226,12 @@ extension PlaybackController {
             // in full only when the governor allows batch analysis (charging,
             // or on battery above half, cool, on screen); otherwise only the
             // first two candidates are analysed, and none under Low Power Mode
-            // or serious heat. Taste order covers the rest, as it always did
-            // for files that are not cached.
+            // or serious heat, or in the background on battery. Taste order
+            // covers the rest, as it always did for files that are not cached.
             let governor = AnalysisResourceGovernor.shared
-            let candidateCap = governor.budget.allowSpeculativeLookahead == 0 || AutomixModelLoader.beatFallbackActive ? 0
-                : (governor.allowsBatchAnalysis ? 12 : 2)
+            let backgroundOnBattery = MusicUnderstandingAnalyzer.isBackgrounded && !governor.snapshot.isCharging
+            let candidateCap = governor.budget.allowSpeculativeLookahead == 0 || AutomixModelLoader.beatFallbackActive
+                || backgroundOnBattery ? 0 : (governor.allowsBatchAnalysis ? 12 : 2)
             var transitionFits: [Int: Double] = [:]
             var analyzedChain: [Int] = []
             var analyzedTracks = 0

@@ -44,6 +44,8 @@ final class PartySocket: NSObject, PartySocketBridgeImpl, @unchecked Sendable {
 
     /// How often to measure the clock. Five seconds is a third of a sync tolerance.
     private static let pingIntervalSeconds: Double = 5
+    /// Nothing drifts while the party is paused, so a phone's radio is left alone.
+    private static let pausedPingIntervalSeconds: Double = 20
 
     /// Grows because a server that is down will stay down, and hammering it does not
     /// make it come back sooner; capped because a party somebody is waiting to join
@@ -115,7 +117,9 @@ final class PartySocket: NSObject, PartySocketBridgeImpl, @unchecked Sendable {
     // MARK: - The loop
 
     private func run(base: String, code: String, token: String, onFrame callback: PartySocketBridgeFrameCallback) async {
-        while !isStopped {
+        // Cancellation as well as `stopped`: a newer `connect` clears `stopped`,
+        // and without this the replaced loop would carry on dialling beside it.
+        while !isStopped && !Task.isCancelled {
             guard let url = Self.socketURL(base: base, code: code) else { return }
             // Tokens are intentionally not in the URL: the server takes them in the
             // handshake, and a token in a path lands in every log between here and there.
@@ -130,10 +134,6 @@ final class PartySocket: NSObject, PartySocketBridgeImpl, @unchecked Sendable {
                 self.session = session
                 self.task = task
                 self.onFrame = callback
-                // A connection that was accepted resets the backoff. Carrying the count
-                // across a successful connect is what turns one blip into a minute of
-                // slow reconnects for a party that is otherwise fine.
-                self.attempt = 0
                 return false
             }
             if abandoned {
@@ -152,7 +152,15 @@ final class PartySocket: NSObject, PartySocketBridgeImpl, @unchecked Sendable {
             // with nobody to report to has nothing left to do.
             let terminal = await withTaskGroup(of: Bool.self, returning: Bool.self) { group in
                 let keepGoing: @Sendable () -> Bool = { [weak self] in self.map { !$0.isStopped } ?? false }
-                group.addTask { await Self.read(task: task, onFrame: callback, keepGoing: keepGoing) }
+                // A connection that delivers a frame resets the backoff, so one
+                // blip does not leave a party on slow reconnects for good.
+                let connected: @Sendable () -> Void = { [weak self] in
+                    guard let self else { return }
+                    self.lock.withLock { self.attempt = 0 }
+                }
+                group.addTask {
+                    await Self.read(task: task, onFrame: callback, keepGoing: keepGoing, connected: connected)
+                }
                 group.addTask {
                     await Self.ping(task: task, keepGoing: keepGoing)
                     return false
@@ -165,6 +173,7 @@ final class PartySocket: NSObject, PartySocketBridgeImpl, @unchecked Sendable {
             // A bye or a terminal handshake refusal is a decision, not a dropped
             // connection. In particular, do not sleep and dial the same credential
             // again after the coordinator has forgotten the membership.
+            if Task.isCancelled { return }
             if terminal {
                 stop()
                 return
@@ -203,6 +212,7 @@ final class PartySocket: NSObject, PartySocketBridgeImpl, @unchecked Sendable {
         task: URLSessionWebSocketTask,
         onFrame: PartySocketBridgeFrameCallback,
         keepGoing: @Sendable () -> Bool,
+        connected: @Sendable () -> Void,
     ) async -> Bool {
         while keepGoing() && !Task.isCancelled {
             let message: URLSessionWebSocketTask.Message
@@ -229,6 +239,7 @@ final class PartySocket: NSObject, PartySocketBridgeImpl, @unchecked Sendable {
             @unknown default: text = nil
             }
             guard let text, !text.isEmpty else { continue }
+            connected()
             onFrame.onFrame(json: text)
             if isBye(text) { return true }
         }
@@ -249,9 +260,12 @@ final class PartySocket: NSObject, PartySocketBridgeImpl, @unchecked Sendable {
     /// seconds of every member hearing the wrong bar.
     private static func ping(task: URLSessionWebSocketTask, keepGoing: @Sendable () -> Bool) async {
         while keepGoing() && !Task.isCancelled {
-            task.sendPing { _ in }
+            // A ping nobody answers means the other end is gone without saying
+            // so (a Mac asleep, a phone off the Wi-Fi): end the read and redial.
+            task.sendPing { error in if error != nil { task.cancel() } }
             task.send(.string(PartyOutgoingJson.shared.ping(clientMs: localNowMs()))) { _ in }
-            try? await Task.sleep(for: .seconds(pingIntervalSeconds))
+            let playing = PartyCoordinator.shared.session.current.playback.isPlaying
+            try? await Task.sleep(for: .seconds(playing ? pingIntervalSeconds : pausedPingIntervalSeconds))
         }
     }
 

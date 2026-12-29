@@ -75,6 +75,9 @@ struct PlaylistToolsBar: View {
     @Binding var selection: Set<String>?
     let allRowIDs: [String]
     var canRemove: Bool
+    /// Pages are still missing, so "all loaded rows" is not all of the playlist.
+    var hasMore: Bool
+    var selectAll: () -> Void
     var play: () -> Void
     var playNext: () -> Void
     var addToQueue: () -> Void
@@ -89,8 +92,9 @@ struct PlaylistToolsBar: View {
                     .foregroundStyle(DS.Palette.textPrimary)
                     .lineLimit(1)
                 Spacer(minLength: 0)
-                Button(selected.count == allRowIDs.count ? "Deselect All" : "Select All") {
-                    selection = selected.count == allRowIDs.count ? [] : Set(allRowIDs)
+                let all = !hasMore && selected.count == allRowIDs.count
+                Button(all ? "Deselect All" : "Select All") {
+                    if all { selection = [] } else { selectAll() }
                 }
                 Menu {
                     Button("Play", systemImage: "play.fill", action: play)

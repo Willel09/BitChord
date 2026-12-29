@@ -87,6 +87,7 @@ object QueueShuffle {
         now: Double,
         candidates: Int = DEFAULT_CANDIDATES,
         random: Random = Random.Default,
+        arrange: (IntArray) -> IntArray = { it },
     ): List<Song> {
         val n = songs.size
         if (n < 2) return songs
@@ -98,7 +99,7 @@ object QueueShuffle {
             recency[i] = kotlin.math.exp(-ageHours / RECENCY_HALF_LIFE_HOURS)
             if (recency[i] > 1e-9) anyRecent = true
         }
-        var best = uniformPermutation(n, random)
+        var best = arrange(uniformPermutation(n, random))
         if (!anyRecent || candidates < 2) return best.map { songs[it] }
         val weight = DoubleArray(n) { 1.0 / (1.0 + it / POSITION_SCALE) }
         fun penalty(order: IntArray): Double {
@@ -108,14 +109,105 @@ object QueueShuffle {
         }
         var bestScore = penalty(best)
         for (c in 1 until candidates) {
-            val candidate = uniformPermutation(n, random)
+            val candidate = arrange(uniformPermutation(n, random))
             val score = penalty(candidate)
             if (score < bestScore) { bestScore = score; best = candidate }
         }
         return best.map { songs[it] }
     }
 
-    /** Orders [songs] by [mode] (history only matters to [Mode.FewerRepeats]). */
+    /** Candidates compared on long lists, where spreading each one is not free. */
+    private const val LONG_LIST = 500
+    private const val LONG_LIST_CANDIDATES = 8
+
+    /**
+     * Spreads the credited artists of a random order evenly over the whole list
+     * and keeps the same artist from playing twice in a row whenever the mix
+     * allows it (no artist holds more than half of the list, rounded up).
+     *
+     * Each artist's tracks, in their random order, are placed at even steps from
+     * a random offset with some jitter; a final pass removes the remaining
+     * neighbours. A permutation of [base], still different every time.
+     */
+    private fun spreadArtists(songs: List<Song>, base: IntArray, before: List<Song>, random: Random): IntArray {
+        val n = base.size
+        if (n < 2) return base
+        val intern = HashMap<String, Int>()
+        val artist = IntArray(songs.size) { i ->
+            val name = leadArtist(songs[i])
+            // An unknown artist is nobody's neighbour: give it a key of its own.
+            intern.getOrPut(name.ifEmpty { "\u0000$i" }) { intern.size }
+        }
+        val count = IntArray(intern.size)
+        for (i in base) count[artist[i]]++
+        val offset = DoubleArray(intern.size) { random.nextDouble() }
+        val seen = IntArray(intern.size)
+        val key = DoubleArray(songs.size)
+        for (i in base) {
+            val a = artist[i]
+            key[i] = (seen[a]++ + offset[a] + (random.nextDouble() - 0.5) * 0.4) / count[a]
+        }
+        val sorted = base.sortedBy { key[it] }.toIntArray()
+        val groups = Groups(intern.size, base.map { artist[it] })
+        if (groups.max > (n + 1) / 2) {
+            // One artist is most of the list, so neighbours are unavoidable:
+            // deal everyone else out evenly among that artist's tracks.
+            val top = groups.topKey()
+            var others = 0
+            var own = 0
+            for (i in sorted) {
+                key[i] = if (artist[i] == top) (own++ + 0.5) / groups.max
+                    else (others++ + 0.2 + 0.6 * random.nextDouble()) / (n - groups.max)
+            }
+            return sorted.sortedBy { key[it] }.toIntArray()
+        }
+
+        var previous = before.lastOrNull()?.let { intern[leadArtist(it)] } ?: -1
+        var earlier = -1
+        val out = IntArray(n)
+        var left = n
+        for (slot in 0 until n) {
+            // An artist holding more than half of what is left has to go now.
+            val top = if (groups.max * 2 > left) groups.topKey() else -1
+            val forced = if (top != previous) top else -1
+            var pick = -1
+            var fallback = -1
+            var i = 0
+            while (i < left && (i < SCAN_CAP || fallback < 0)) {
+                val a = artist[sorted[i]]
+                if (forced >= 0) {
+                    if (a == forced) { pick = i; break }
+                } else if (a != previous) {
+                    if (fallback < 0) fallback = i
+                    if (a != earlier) { pick = i; break }
+                }
+                i++
+            }
+            if (pick < 0) pick = if (fallback >= 0) fallback else 0
+            val chosen = sorted[pick]
+            sorted.copyInto(sorted, pick, pick + 1, left)
+            left--
+            groups.remove(artist[chosen])
+            earlier = previous
+            previous = artist[chosen]
+            out[slot] = chosen
+        }
+        return out
+    }
+
+    /** The first credited artist, lowercased; "" when there is none. */
+    private fun leadArtist(song: Song): String {
+        val lower = song.artist.lowercase().trim()
+        val simple = lower.none { it == ',' || it == '&' || it == ';' || it == '/' } &&
+            !lower.contains("feat") && !lower.contains("ft")
+        val name = if (simple) lower else lower.split(Keys.splitter).firstOrNull { it.isNotBlank() }?.trim() ?: lower
+        return name.ifEmpty { song.artistId.orEmpty() }
+    }
+
+    /**
+     * Orders [songs] by [mode] (history only matters to [Mode.FewerRepeats]).
+     * Every mode spreads artists; see [spreadArtists].
+     */
     fun order(
         songs: List<Song>,
         mode: Mode,
@@ -125,8 +217,12 @@ object QueueShuffle {
         now: Double = 0.0,
         random: Random = Random.Default,
     ): List<Song> = when (mode) {
-        Mode.Standard -> standardOrder(songs, random)
-        Mode.FewerRepeats -> fewerRepeatsOrder(songs, lastPlayed, now, DEFAULT_CANDIDATES, random)
+        Mode.Standard -> spreadArtists(songs, uniformPermutation(songs.size, random), before, random)
+            .map { songs[it] }
+        Mode.FewerRepeats -> fewerRepeatsOrder(
+            songs, lastPlayed, now,
+            if (songs.size > LONG_LIST) LONG_LIST_CANDIDATES else DEFAULT_CANDIDATES, random,
+        ) { spreadArtists(songs, it, before, random) }
         Mode.Spread -> smartOrder(songs, before, recentIds, random)
     }
 
@@ -338,7 +434,7 @@ object QueueShuffle {
             primary.isNotEmpty() && o.primary.isNotEmpty() && artists.any { it in o.artists }
 
         companion object {
-            private val splitter = Regex("\\s*(?:,|&|;|/|\\bfeat\\.?|\\bft\\.?)\\s*", RegexOption.IGNORE_CASE)
+            val splitter = Regex("\\s*(?:,|&|;|/|\\bfeat\\.?|\\bft\\.?)\\s*", RegexOption.IGNORE_CASE)
             fun of(s: Song): Keys {
                 val lower = s.artist.lowercase()
                 val simple = lower.none { it == ',' || it == '&' || it == ';' || it == '/' } &&

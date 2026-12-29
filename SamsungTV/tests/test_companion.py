@@ -323,6 +323,36 @@ class ServerTests(unittest.TestCase):
             self.assertEqual(self.call("GET", path, token="not-a-token")[0], 401)
         self.assertEqual(self.call("POST", "/api/rescan", {})[0], 401)
 
+    def test_playlists_only_hold_indexed_songs(self):
+        song = self.lib.tracks[self.lib.track_order[0]]["path"]
+        path = os.path.join(self.music, "Road Trip.m3u")
+        with open(path, "w") as f:
+            f.write("#EXTM3U\n%s\n/etc/passwd\nmissing.mp3\n" % os.path.relpath(song, self.lib.roots[0]))
+        try:
+            self.lib.scan()
+            status, page, _ = self.get("/api/playlists")
+            self.assertEqual((status, [(p["title"], p["trackCount"]) for p in page["items"]]), (200, [("Road Trip", 1)]))
+            status, body, _ = self.get("/api/playlists/" + page["items"][0]["id"])
+            self.assertEqual(len(body["tracks"]), 1)
+            self.assertEqual(self.get("/api/playlists/nope")[0], 404)
+        finally:
+            os.remove(path)
+            self.lib.scan()
+
+    def test_lyrics_from_lrc_next_to_the_song(self):
+        tid = self.lib.track_order[0]
+        self.assertEqual(self.get("/api/tracks/%s/lyrics" % tid)[1], {"synced": False, "lines": []})
+        path = os.path.splitext(self.lib.tracks[tid]["path"])[0] + ".lrc"
+        with open(path, "w") as f:
+            f.write("[ar:x]\n[00:12.50]second\n[00:01.00][01:00]first\n")
+        try:
+            body = self.get("/api/tracks/%s/lyrics" % tid)[1]
+            self.assertTrue(body["synced"])
+            self.assertEqual([(x["t"], x["text"]) for x in body["lines"]], [(1.0, "first"), (12.5, "second"), (60.0, "first")])
+        finally:
+            os.remove(path)
+        self.assertEqual(srv.parse_lrc("just words\n"), {"synced": False, "lines": [{"t": 0, "text": "just words"}]})
+
     def test_pairing_name_is_sanitised(self):
         self.assertEqual(self.auth.clients[self.client_id]["name"], "Test TV script")
 

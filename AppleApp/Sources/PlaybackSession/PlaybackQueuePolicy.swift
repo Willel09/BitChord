@@ -124,14 +124,31 @@ enum PlaybackQueuePolicy {
     ) -> [QueueEntry] {
         let positions = listIndices(queue, after: index)
         let ordered: [Int]
-        if automix {
-            ordered = ranked(positions, scores: scores)
-        } else if shuffle {
+        // Shuffle wins over AutoMix's sequencing: ranking by taste put the
+        // favourite artist's songs first, in one block, and called it shuffle.
+        if shuffle {
             ordered = smartShuffled(positions, in: queue, after: index, history: history)
+        } else if automix {
+            ordered = ranked(positions, scores: scores)
         } else {
             ordered = positions.sorted { (queue[$0].contextOrder ?? 0) < (queue[$1].contextOrder ?? 0) }
         }
         return replacing(queue, at: positions, with: ordered.map { queue[$0] })
+    }
+
+    /// Shuffle over a playlist that arrives a page at a time: the new rows and
+    /// every list row not yet committed (queued or still waiting) are shuffled
+    /// together, so the next songs can come from any page, not only the first.
+    static func shufflingContinuation(
+        _ queue: [QueueEntry], after index: Int, remainder: [QueueEntry], additions: [QueueEntry],
+        history: [String: Double] = [:]
+    ) -> (queue: [QueueEntry], remainder: [QueueEntry]) {
+        let movable = listIndices(queue, after: index).filter { $0 > index + committedRows }
+        let combined = queue + remainder + additions
+        let positions = movable + Array(queue.count..<combined.count)
+        let ordered = smartShuffled(positions, in: combined, after: index, history: history).map { combined[$0] }
+        return (replacing(queue, at: movable, with: Array(ordered.prefix(movable.count))),
+                Array(ordered.dropFirst(movable.count)))
     }
 
     /// What the spread-aware shuffle reads from one row (artist/album, and whether

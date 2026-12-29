@@ -42,8 +42,8 @@ final class LoadingMonitor: @unchecked Sendable {
         guard changed else { return }
         if value { timer.resume() } else { timer.suspend() }
     }
-    private func scheduleIdle(deadline: DispatchTime = .now() + .milliseconds(200)) {
-        timer.schedule(deadline: deadline, repeating: .milliseconds(200), leeway: .milliseconds(40))
+    private func scheduleIdle(deadline: DispatchTime = .now() + .seconds(1)) {
+        timer.schedule(deadline: deadline, repeating: .seconds(1), leeway: .milliseconds(200))
     }
 
     private func sample() {

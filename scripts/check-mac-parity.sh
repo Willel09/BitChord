@@ -24,10 +24,10 @@ require AppleApp/Sources/UI/MacMiniPlayer.swift \
   'Keep BitChord open when windows close' 'menu-bar player exposes the close-to-tray toggle'
 require AppleApp/Sources/UI/MacMiniPlayer.swift \
   'stop_music_on_close' 'window close honors the Stop Music on Close preference'
-require AppleApp/Sources/UI/MacShell.swift \
-  'MacCompactNavigationBar()' 'compact-width shell shows navigation'
-require AppleApp/Sources/UI/MacShell.swift \
-  'appModel.requestedTab = tab' 'compact navigation routes through the root tab request'
+require AppleApp/Sources/UI/RootView.swift \
+  'private var macRailHeader' 'the sidebar folds to a rail, so navigation stays at any width'
+require AppleApp/Sources/App/BitChordApp.swift \
+  'MacSidebarCommands()' 'the View menu folds the sidebar rather than hiding it'
 require AppleApp/Sources/App/BitChordApp.swift \
   '.modifier(MacWindowAccountToolbar())' 'window-level toolbar exposes account switching once'
 require AppleApp/Sources/UI/MacMiniPlayer.swift \

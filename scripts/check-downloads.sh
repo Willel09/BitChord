@@ -40,5 +40,6 @@ xcrun swiftc -module-cache-path "$WORK/modules" -parse-as-library -o "$WORK/veri
  "$ROOT/scripts/downloads-verify/DataUsageStub.swift" \
  "$ROOT/scripts/downloads-verify/NetworkChecks.swift" \
  "$ROOT/scripts/downloads-verify/ArtworkChecks.swift" \
+ "$ROOT/scripts/downloads-verify/PlaylistChecks.swift" \
  "$ROOT/scripts/downloads-verify/main.swift"
 "$WORK/verify"

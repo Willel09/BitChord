@@ -134,7 +134,7 @@ struct ConnectPong: Codable, Sendable {
     }
 }
 
-struct ConnectState: Codable, Sendable {
+struct ConnectState: Codable, Sendable, Equatable {
     let t: String
     /// Something is loaded and this device is the one playing it.
     let active: Bool
@@ -279,6 +279,55 @@ struct ConnectDeviceInfo: Codable, Sendable {
     }
 }
 
+// MARK: - Playlist cover sync (Apple peers only)
+
+/// One playlist's cover as this device knows it: when it last changed, and
+/// whether that change was a removal.
+struct ConnectCoverStamp: Codable, Sendable, Equatable {
+    let id: String
+    /// Milliseconds since the epoch.
+    let at: Int64
+    let removed: Bool
+}
+
+/// Sent once per session by both sides: what each holds.
+struct ConnectCoverIndex: Codable, Sendable {
+    let t: String
+    let entries: [ConnectCoverStamp]
+
+    init(entries: [ConnectCoverStamp]) {
+        self.t = "covers"
+        self.entries = entries
+    }
+}
+
+/// "Send me these": the ids the other side has a newer image of.
+struct ConnectCoverRequest: Codable, Sendable {
+    let t: String
+    let ids: [String]
+
+    init(ids: [String]) {
+        self.t = "coverGet"
+        self.ids = ids
+    }
+}
+
+/// One cover, or its removal.
+struct ConnectCover: Codable, Sendable {
+    let t: String
+    let id: String
+    let at: Int64
+    /// Base64 JPEG; nil means the cover was removed.
+    let data: String?
+
+    init(id: String, at: Int64, data: String?) {
+        self.t = "cover"
+        self.id = id
+        self.at = at
+        self.data = data
+    }
+}
+
 // MARK: - Discriminated decoding
 
 /// Any message the wire can carry, decoded by its `t` discriminator.
@@ -295,6 +344,9 @@ enum ConnectMessage: Sendable {
     case control(ConnectControl)
     case release(ConnectRelease)
     case deviceInfo(ConnectDeviceInfo)
+    case coverIndex(ConnectCoverIndex)
+    case coverRequest(ConnectCoverRequest)
+    case cover(ConnectCover)
 
     static func decode(from data: Data) -> ConnectMessage? {
         guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -325,6 +377,12 @@ enum ConnectMessage: Sendable {
             return (try? decoder.decode(ConnectRelease.self, from: data)).map(ConnectMessage.release)
         case "device":
             return (try? decoder.decode(ConnectDeviceInfo.self, from: data)).map(ConnectMessage.deviceInfo)
+        case "covers":
+            return (try? decoder.decode(ConnectCoverIndex.self, from: data)).map(ConnectMessage.coverIndex)
+        case "coverGet":
+            return (try? decoder.decode(ConnectCoverRequest.self, from: data)).map(ConnectMessage.coverRequest)
+        case "cover":
+            return (try? decoder.decode(ConnectCover.self, from: data)).map(ConnectMessage.cover)
         default:
             return nil
         }
@@ -348,6 +406,9 @@ extension ConnectLoad: ConnectEncodable {}
 extension ConnectControl: ConnectEncodable {}
 extension ConnectRelease: ConnectEncodable {}
 extension ConnectDeviceInfo: ConnectEncodable {}
+extension ConnectCoverIndex: ConnectEncodable {}
+extension ConnectCoverRequest: ConnectEncodable {}
+extension ConnectCover: ConnectEncodable {}
 
 enum ConnectWire {
     // A fresh encoder per call: JSONEncoder is not documented as safe for

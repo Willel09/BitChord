@@ -62,3 +62,30 @@ actor PageRequestCoordinator {
         try? FileManager.default.removeItem(at: folder)
     }
 }
+
+/// Rules for actions that must see a whole playlist, not only the pages read so far.
+enum PlaylistPaging {
+    /// Asks for pages until none is left. `token` is the next page's (nil or
+    /// empty at the end) and `loadNext` reads it. False when a page failed
+    /// (the token did not move) or the caller was cancelled.
+    @MainActor
+    static func readAll(token: () -> String?, loadNext: () async -> Void) async -> Bool {
+        var failures = 0
+        while let next = token(), !next.isEmpty {
+            if Task.isCancelled { return false }
+            await loadNext()
+            // Twice: the first wait may have joined a request already failing.
+            failures = token() == next ? failures + 1 : 0
+            if failures == 2 { return false }
+        }
+        return true
+    }
+
+    /// Every copy after the first of each video, in list order.
+    static func laterCopies(
+        _ songs: [(setVideoId: String, videoId: String)]
+    ) -> [(setVideoId: String, videoId: String)] {
+        var seen = Set<String>()
+        return songs.filter { !seen.insert($0.videoId).inserted }
+    }
+}

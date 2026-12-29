@@ -32,14 +32,39 @@ extension PlaybackController {
         )
     }
 
+    private struct ScrobbleSettings {
+        let key: String
+        let minDuration, percent, maxDelay: Double
+        let resonancePercent: Int32
+    }
+
+    private static var scrobbleSettings: ScrobbleSettings?
+
     func tickScrobble() {
         guard let current, duration > 0 else { return }
         // Both sent: nothing left to decide for this track, so skip the four
         // bridged settings reads this tick would otherwise make.
         if scrobbleSent && resonanceScrobbleSent { return }
-        let minDur = Double(PlatformSettings.shared.getInt(key: "scrobble_min_duration", default: 30))
-        let pct = Double(PlatformSettings.shared.getFloat(key: "scrobble_delay_percent", default: 0.5))
-        let maxDelay = Double(PlatformSettings.shared.getInt(key: "scrobble_delay_seconds", default: 180))
+        // Read once per track: this tick runs up to four times a second and
+        // each read crosses the Kotlin bridge. A settings change applies from
+        // the next track.
+        let key = "\(playGeneration):\(current.id)"
+        let settings: ScrobbleSettings
+        if let cached = Self.scrobbleSettings, cached.key == key {
+            settings = cached
+        } else {
+            settings = ScrobbleSettings(
+                key: key,
+                minDuration: Double(PlatformSettings.shared.getInt(key: "scrobble_min_duration", default: 30)),
+                percent: Double(PlatformSettings.shared.getFloat(key: "scrobble_delay_percent", default: 0.5)),
+                maxDelay: Double(PlatformSettings.shared.getInt(key: "scrobble_delay_seconds", default: 180)),
+                resonancePercent: PlatformSettings.shared.getInt(key: "resonance_threshold_percent", default: 45)
+            )
+            Self.scrobbleSettings = settings
+        }
+        let minDur = settings.minDuration
+        let pct = settings.percent
+        let maxDelay = settings.maxDelay
         let threshold = min(max(duration * pct, minDur), maxDelay)
         if !scrobbleArmed, position >= minDur {
             scrobbleArmed = true
@@ -57,9 +82,8 @@ extension PlaybackController {
         // the track is skipped before its end; the natural-end backstop covers
         // a track that never reaches the percent while playing.
         if !resonanceScrobbleSent {
-            let percent = PlatformSettings.shared.getInt(key: "resonance_threshold_percent", default: 45)
             let thresholdMs = ResonanceManager.shared.thresholdMs(
-                durationMs: Int64(duration * 1000), percent: percent
+                durationMs: Int64(duration * 1000), percent: settings.resonancePercent
             )
             if thresholdMs >= 0, Int64(position * 1000) >= thresholdMs {
                 ScrobbleBridge.shared.scrobbleResonance(

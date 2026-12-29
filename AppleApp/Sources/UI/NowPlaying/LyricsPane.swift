@@ -250,7 +250,7 @@ struct LyricsPane: View {
                         Button { onChooseSource() } label: {
                             PlayerCapsuleLabel(title: "Choose a Source…")
                         }
-                        .buttonStyle(DSPressScale())
+                        .buttonStyle(PlayerPressStyle())
                     }
                 }
             } else {
@@ -338,7 +338,7 @@ struct LyricsPane: View {
                                 Button(action: onChangeSource) {
                                     PlayerCapsuleLabel(title: "Change", kind: .tinted, size: 13)
                                 }
-                                .buttonStyle(DSPressScale())
+                                .buttonStyle(PlayerPressStyle())
                             }
                             Spacer(minLength: 0)
                         }

@@ -282,6 +282,9 @@ final class ArtworkCache: @unchecked Sendable {
     static let shared = ArtworkCache()
 
     private let memory = NSCache<NSString, PlatformImage>()
+    /// url → cache key, so a lookup from a view body is not a bridge call, a
+    /// sort and a SHA-256.
+    private let keys = NSCache<NSString, NSString>()
     private let folder = DiskCache.cachesSubfolder("images")
     private static let diskLimit: Int64 = 128 * 1024 * 1024
     /// Serialises cold disk reads so a fast scroll does not queue hundreds of
@@ -294,15 +297,31 @@ final class ArtworkCache: @unchecked Sendable {
     init() {
         memory.totalCostLimit = 48 * 1024 * 1024
         memory.countLimit = 400
+        // Posted by name from files the standalone checks compile without this one.
+        NotificationCenter.default.addObserver(
+            forName: Notification.Name("bitchord.webDavChanged"), object: nil, queue: nil
+        ) { [weak self] _ in self?.forgetKeys() }
     }
 
     /// The warm path. A memory hit returns immediately; a miss returns nil and
     /// the caller falls back to its async load, which populates both tiers.
     private func cacheKey(_ url: String) -> String {
-        if LocalArtwork.isReference(url) { return PageRequestCoordinator.digest(url) }
-        let headers = WebDavBridge.shared.playbackHeaders(fileUrl: url)
-        return PageRequestCoordinator.digest(url + headers.sorted { $0.key < $1.key }.map { "\($0.key):\($0.value)" }.joined(separator: "\u{0}"))
+        if let known = keys.object(forKey: url as NSString) { return known as String }
+        let key: String
+        if LocalArtwork.isReference(url) {
+            key = PageRequestCoordinator.digest(url)
+        } else {
+            let headers = WebDavBridge.shared.playbackHeaders(fileUrl: url)
+            key = PageRequestCoordinator.digest(url + headers.sorted { $0.key < $1.key }.map { "\($0.key):\($0.value)" }.joined(separator: "\u{0}"))
+        }
+        keys.setObject(key as NSString, forKey: url as NSString)
+        return key
     }
+
+    /// The key carries the WebDAV credential, so call this whenever the share's
+    /// settings (or where its password is read from) change.
+    func forgetKeys() { keys.removeAllObjects() }
+
     func get(_ url: String) -> PlatformImage? {
         memory.object(forKey: cacheKey(url) as NSString)
     }
@@ -1150,7 +1169,8 @@ struct SongRow: View {
         .animation(.easeOut(duration: 0.12), value: hovering)
         .songContextMenu(entry, playlistBrowseId: playlistBrowseId, playlistOwned: playlistOwned)
         #if os(iOS)
-        .swipeActions(edge: .trailing, allowsFullSwipe: !canRemoveFromPlaylist) {
+        // On your own playlist a full swipe asks to remove the song.
+        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
             if canRemoveFromPlaylist, let playlistBrowseId, let setVideoId = entry.setVideoId {
                 Button(role: .destructive) {
                     PlaylistRemoval.confirm(entry: entry, playlistBrowseId: playlistBrowseId,
@@ -1648,6 +1668,14 @@ struct ThinSlider: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 }
 
+/// Frame interval for continuous sweeps (lyric words, the mix waveform):
+/// 30 fps on iPhone and iPad to save battery, 60 on the Mac.
+#if os(iOS)
+let sweepFrameInterval: TimeInterval = 1.0 / 30.0
+#else
+let sweepFrameInterval: TimeInterval = 1.0 / 60.0
+#endif
+
 /// A fluid liquid-light wave that glides across the entire scrubber bar while
 /// a mix is active. Two overlapping soft radial gradients drift at slightly
 /// different organic speeds over a warm-white/rose ambient base, so the bar
@@ -1677,7 +1705,7 @@ private struct LiquidMixBar: View {
                 )
                 .shadow(color: .white.opacity(0.28), radius: 6)
         } else {
-            TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { timeline in
+            TimelineView(.animation(minimumInterval: sweepFrameInterval)) { timeline in
                 Canvas { context, size in
                     guard size.width > 0, size.height > 0 else { return }
                     let t = timeline.date.timeIntervalSinceReferenceDate

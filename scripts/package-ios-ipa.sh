@@ -3,7 +3,7 @@ set -euo pipefail
 
 usage() {
   cat <<'USAGE'
-Build an unsigned Release IPA for sideloading or signing with your own team.
+Build an unsigned (ad-hoc, no identity) Release IPA for sideloading or signing with your own team.
 
 Usage:
   scripts/package-ios-ipa.sh <version> [--output-dir DIR] [--overwrite]
@@ -78,6 +78,19 @@ find "$stage/package/Payload/BitChord.app" -name embedded.provisionprofile -type
 # zip updates an existing archive instead of clearing entries that disappeared
 # from a rebuilt app, so start fresh when the caller explicitly allows overwrite.
 rm -f "$ipa"
+# SideStore and AltStore only register the App Groups they find in the
+# binaries' own entitlements; without them the widget gets no data. An ad-hoc
+# signature carries the claim, and the signing app replaces it.
+ents="$stage/group.entitlements"
+group="$(/usr/libexec/PlistBuddy -c 'Print :BitChordAppGroup' "$plist")"
+/usr/libexec/PlistBuddy -c 'Add :com.apple.security.application-groups array' \
+  -c "Add :com.apple.security.application-groups:0 string $group" "$ents" >/dev/null
+for code in "$staged_app"/Frameworks/*; do
+  [[ -e "$code" ]] && codesign --force --sign - --timestamp=none "$code"
+done
+for code in "$staged_app"/PlugIns/*.appex "$staged_app"; do
+  codesign --force --sign - --timestamp=none --generate-entitlement-der --entitlements "$ents" "$code"
+done
 (cd "$stage/package" && /usr/bin/zip -qry "$ipa" Payload)
 zipinfo -1 "$ipa" > "$stage/ipa-list.txt"
 grep -Fxq 'Payload/BitChord.app/Info.plist' "$stage/ipa-list.txt" || fail 'IPA archive is missing Payload/BitChord.app'

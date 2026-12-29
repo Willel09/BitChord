@@ -127,6 +127,8 @@ extension PlaybackController {
     func lookForBetterCopy(_ entry: QueueEntry, codec: String, kbps: UInt32) {
         guard NetworkQuality.shared.connected, !OfflinePlaybackPolicy.isEnabled else { return }
         guard !entry.isLocal, entry.source.hasPrefix("yt:") else { return }
+        // A saved file plays as it is: no search for a better copy online.
+        guard resolvedOrigin[entry.id] != .local else { return }
         let mediaId = entry.id
         // A pinned track is held off the automatic search on purpose: the
         // listener reverted it, and an upgrade that arrives mid-playback would

@@ -91,7 +91,6 @@ struct MiniPlayerView: View {
                 miniMode(.repeatMode)
             }
             .frame(maxWidth: .infinity)
-            .overlay(alignment: .trailing) { miniMode(.smartShuffle) }
             if compact {
                 Rectangle()
                     .fill(DS.Palette.divider)
@@ -234,7 +233,7 @@ struct MiniPlayerView: View {
         .accessibilityLabel(help)
     }
 
-    /// Shuffle, Smart Shuffle or Repeat in the mini player's glyph style.
+    /// Shuffle or Repeat in the mini player's glyph style.
     private func miniMode(_ kind: PlaybackModeKind) -> some View {
         PlaybackModeButton(kind: kind) { active, symbol in
             Image(systemName: symbol)
@@ -332,9 +331,9 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate {
             menu.addItem(title)
             menu.addItem(.separator())
         }
-        menu.addItem(DockAction(controller.isPlaying ? "Pause" : "Play") { controller.togglePlayPause() })
-        menu.addItem(DockAction("Next") { controller.next() })
-        menu.addItem(DockAction("Previous") { controller.previous() })
+        menu.addItem(DockAction(controller.isPlaying ? String(localized: "Pause") : String(localized: "Play")) { controller.togglePlayPause() })
+        menu.addItem(DockAction(String(localized: "Next")) { controller.next() })
+        menu.addItem(DockAction(String(localized: "Previous")) { controller.previous() })
         return menu
     }
 }

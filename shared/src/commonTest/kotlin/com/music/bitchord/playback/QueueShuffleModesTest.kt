@@ -78,6 +78,46 @@ class QueueShuffleModesTest {
         )
     }
 
+    private fun skewed(): List<Song> {
+        // One favourite with 40 of 100 tracks, the rest spread over 20 artists.
+        val list = (0 until 40).map { Song(videoId = "f$it", title = "f", artist = "Favourite") } +
+            (0 until 60).map { Song(videoId = "o$it", title = "o", artist = "Other ${it % 20}") }
+        return list
+    }
+
+    @Test fun shuffleNeverPutsAnArtistNextToItselfWhenAvoidable() {
+        val src = skewed()
+        val lp = (0 until 30).associate { "f$it" to now - 60.0 * it }
+        for (mode in listOf(QueueShuffle.Mode.Standard, QueueShuffle.Mode.FewerRepeats)) {
+            repeat(200) { seed ->
+                val out = QueueShuffle.order(src, mode, lastPlayed = lp, now = now, random = Random(seed))
+                assertEquals(ids(src).sorted(), ids(out).sorted(), "$mode whole list, seed $seed")
+                assertTrue(out.zipWithNext().none { (a, b) -> a.artist == b.artist }, "$mode seed $seed")
+                // Not clustered anywhere: 40 % of the list is 8 of any 20, give or take.
+                for (window in out.windowed(20)) {
+                    val n = window.count { it.artist == "Favourite" }
+                    assertTrue(n in 4..10, "$mode seed $seed: $n of 20")
+                }
+            }
+        }
+    }
+
+    @Test fun shuffleStaysRandomAndSpreadsEvenWhenOneArtistIsMostOfTheList() {
+        val src = skewed()
+        assertNotEquals(
+            ids(QueueShuffle.order(src, QueueShuffle.Mode.Standard, random = Random(1))),
+            ids(QueueShuffle.order(src, QueueShuffle.Mode.Standard, random = Random(2))),
+        )
+        val heavy = (0 until 80).map { Song(videoId = "f$it", title = "f", artist = "Favourite") } +
+            (0 until 20).map { Song(videoId = "o$it", title = "o", artist = "Other $it") }
+        repeat(100) { seed ->
+            val out = QueueShuffle.order(heavy, QueueShuffle.Mode.Standard, random = Random(seed))
+            assertEquals(100, ids(out).toSet().size)
+            // The other 20 are dealt out over the whole list, not bunched.
+            for (quarter in out.chunked(25)) assertTrue(quarter.count { it.artist != "Favourite" } in 3..7, "seed $seed")
+        }
+    }
+
     @Test fun edgeCases() {
         val lp = mapOf("v0" to now)
         assertEquals(emptyList(), QueueShuffle.standardOrder(emptyList()))

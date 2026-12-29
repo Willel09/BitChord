@@ -125,7 +125,7 @@ extension NowPlayingView {
                         .background(.black.opacity(0.45), in: Circle())
                         .contentShape(Circle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PlayerPressStyle())
                 .help("Shrink cover art")
                 .accessibilityLabel("Shrink cover art")
                 .position(x: target.maxX - 22, y: target.minY + 22)

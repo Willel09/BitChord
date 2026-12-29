@@ -180,6 +180,7 @@ enum BackupStore {
             BackupSettingsStore.shared.recordError(message)
             return BackupRestoreReport(error: message)
         }
+        defer { ArtworkCache.shared.forgetKeys() }
         switch parsed.kind {
         case .snapshot:
             if let listening = parsed.listeningData {

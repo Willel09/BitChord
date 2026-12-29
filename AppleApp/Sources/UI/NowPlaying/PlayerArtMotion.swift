@@ -6,7 +6,7 @@ import AppKit
 
 /// Cover-art motion in the player, Apple Music style: the play/pause spring,
 /// the artwork carousel, the track-change entrance, the faint banner drift
-/// and the fluid backdrop's tuning.
+/// and the backdrop's tuning.
 ///
 /// Everything is a transform or an opacity on one layer, so it costs a
 /// compositor update, never a redraw of the image. Nothing runs per frame on
@@ -50,10 +50,12 @@ enum PlayerArtMotion {
         static let commitFraction: CGFloat = 0.28
         static let commitVelocity: CGFloat = 600
         /// Neighbours shrink as they leave the centre slot.
-        static let neighbourScale: CGFloat = 0.9
+        static let neighbourScale: CGFloat = 0.84
+        /// How far a cover turns away as it leaves the centre slot.
+        static let neighbourTilt: Double = 28
         /// Resistance past the ends of the queue.
         static let rubberBand: CGFloat = 0.22
-        static let snap: Animation = .spring(response: 0.42, dampingFraction: 0.86)
+        static let snap: Animation = .spring(response: 0.5, dampingFraction: 0.76)
         /// Give up waiting for the skipped-to track after this long.
         static let commitTimeout: Double = 1.5
     }
@@ -61,27 +63,27 @@ enum PlayerArtMotion {
     /// Track change outside the carousel (lyrics header, banner): the new
     /// art enters from `swapScale` and settles while the old one fades out.
     /// Reduce Motion / motion off: cross-fade only.
-    static let swapScale: CGFloat = 1.06
-    static let swapAnimation: Animation = .easeOut(duration: 0.5)
+    static let swapScale: CGFloat = 0.86
+    static let swapAnimation: Animation = .spring(response: 0.48, dampingFraction: 0.72)
 
     /// Mac: from this window width the two-column player always fills its
     /// right column (lyrics, else Up Next).
     static let macAutoColumnMinWidth: CGFloat = 1100
 
-    /// The fluid backdrop.
+    /// The player's backdrop.
     enum Backdrop {
-        static let fps: Double = 15
-        static let downscale: CGFloat = 8
-        static let blur: CGFloat = 90
+        /// Pixels per side of the bitmap it is rendered into, and the blur
+        /// there; scaled up, that is a very soft wash.
+        static let renderSide: CGFloat = 96
+        static let blur: Double = 11
         static let saturationBoost: CGFloat = 1.4
         static let minBrightness: CGFloat = 0.28
         static let maxBrightness: CGFloat = 0.82
+        static let shade: Double = 0.16
         static let vignette: Double = 0.45
         static let footDim: Double = 0.55
         static let pausedDim: Double = 0.18
         static let colorFade: Double = 0.8
-        /// Paused this long, the blobs freeze into a static gradient.
-        static let pauseGrace: Double = 2
     }
 
     // MARK: -
@@ -113,7 +115,7 @@ enum PlayerArtMotion {
         guard !reduced else { return .opacity }
         return .asymmetric(
             insertion: .opacity.combined(with: .scale(scale: swapScale)),
-            removal: .opacity
+            removal: .opacity.combined(with: .scale(scale: 1.08))
         )
     }
 }
@@ -155,7 +157,15 @@ struct AmbientArtBreathing: ViewModifier {
     var drift: PlayerArtMotion.Drift = PlayerArtMotion.heroDrift
     @State private var inhaled = false
 
-    private var running: Bool { active && motion }
+    private var running: Bool {
+        #if os(iOS)
+        // A repeating animation keeps the display redrawing for as long as
+        // the player is open: not worth its battery on a phone.
+        false
+        #else
+        active && motion
+        #endif
+    }
 
     func body(content: Content) -> some View {
         content

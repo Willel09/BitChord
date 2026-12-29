@@ -35,4 +35,16 @@ swiftc -parse-as-library \
   -o "$binary"
 "$binary"
 
+# The account picture without a network: saved by one process, read by another
+# that is denied all networking.
+require AppleApp/Sources/UI/AccountProfileSheet.swift 'AvatarStore.shared.cached(url)'
+offline="$(mktemp -d "${TMPDIR:-/tmp}/bitchord-avatar-offline.XXXXXX")"
+trap 'rm -rf "$binary" "$offline"' EXIT
+swiftc -parse-as-library \
+  "$repo/AppleApp/Sources/UI/AvatarCache.swift" \
+  "$repo/AppleApp/tests/AvatarOfflineTests.swift" \
+  -o "$offline/test"
+"$offline/test" save "$offline/cache"
+sandbox-exec -p '(version 1)(allow default)(deny network*)' "$offline/test" offline "$offline/cache"
+
 echo "avatar toolbar contracts passed"

@@ -11,6 +11,97 @@ import AVFAudio
 import AppKit
 #endif
 
+/// The one click/tap animation of every player button: it dips while held and
+/// springs back past its size when let go, with a soft ring that fades out.
+/// One-shot (nothing ticks at rest); Reduce Motion keeps only the dim.
+struct PlayerPressStyle: ButtonStyle {
+    /// Size while held.
+    var scale: CGFloat = 0.86
+    /// The fading ring. Off for wide labels (text, strips, rows).
+    var halo = true
+
+    func makeBody(configuration: Configuration) -> some View {
+        PressBody(configuration: configuration, scale: scale, halo: halo)
+    }
+
+    private struct PressBody: View {
+        let configuration: ButtonStyle.Configuration
+        let scale: CGFloat
+        let halo: Bool
+        @Environment(\.isEnabled) private var isEnabled
+
+        var body: some View {
+            configuration.label
+                .opacity(isEnabled ? 1 : 0.4)
+                .playerPress(configuration.isPressed, scale: scale, halo: halo)
+        }
+    }
+}
+
+/// `PlayerPressStyle`'s motion, for styles that draw their own look (the Mac
+/// bar).
+private struct PlayerPress: ViewModifier {
+    let pressed: Bool
+    let scale: CGFloat
+    let halo: Bool
+    /// Bumped on release: a quick click is over before the dip can be seen, so
+    /// the bounce runs as its own keyframes.
+    @State private var releases = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private struct Frame {
+        var scale: CGFloat = 1
+        var ring: Double = 0
+        var ringScale: CGFloat = 0.6
+    }
+
+    private var still: Bool {
+        reduceMotion || PlatformSettings.shared.getBoolean(key: "reduce_animation", default: false)
+    }
+
+    func body(content: Content) -> some View {
+        if still {
+            content.opacity(pressed ? 0.6 : 1)
+        } else {
+            content
+                .scaleEffect(pressed ? scale : 1)
+                .opacity(pressed ? 0.8 : 1)
+                .animation(.spring(response: 0.22, dampingFraction: 0.7), value: pressed)
+                .keyframeAnimator(initialValue: Frame(), trigger: releases) { view, frame in
+                    view
+                        .scaleEffect(frame.scale)
+                        .background {
+                            if halo {
+                                Circle().fill(.white.opacity(frame.ring))
+                                    .scaleEffect(frame.ringScale)
+                                    .allowsHitTesting(false)
+                            }
+                        }
+                } keyframes: { _ in
+                    KeyframeTrack(\.scale) {
+                        CubicKeyframe(1.14, duration: 0.14)
+                        SpringKeyframe(1, duration: 0.28, spring: .bouncy)
+                    }
+                    KeyframeTrack(\.ring) {
+                        LinearKeyframe(0.22, duration: 0.05)
+                        LinearKeyframe(0, duration: 0.35)
+                    }
+                    KeyframeTrack(\.ringScale) {
+                        CubicKeyframe(1.35, duration: 0.4)
+                        MoveKeyframe(0.6)
+                    }
+                }
+                .onChange(of: pressed) { _, now in if !now { releases &+= 1 } }
+        }
+    }
+}
+
+extension View {
+    func playerPress(_ pressed: Bool, scale: CGFloat = 0.86, halo: Bool = true) -> some View {
+        modifier(PlayerPress(pressed: pressed, scale: scale, halo: halo))
+    }
+}
+
 /// Frosted circular chrome used for dismiss / lyrics / queue.
 /// A round, material-backed icon button for the player's secondary controls.
 ///
@@ -43,7 +134,7 @@ struct GlassCircleButton: View {
             .playerGlyph()
             .animation(.easeInOut(duration: 0.18), value: selected)
         }
-        .buttonStyle(DSPressScale())
+        .buttonStyle(PlayerPressStyle())
         .accessibilityLabel(label)
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
     }

@@ -106,7 +106,7 @@ struct UpNextPane: View {
                 } label: {
                     PlayerCapsuleLabel(title: "Find Music", kind: .filled)
                 }
-                .buttonStyle(DSPressScale())
+                .buttonStyle(PlayerPressStyle(halo: false))
                 .padding(.top, 8)
                 .padding(.horizontal, 24)
                 Spacer()
@@ -337,7 +337,7 @@ struct UpNextPane: View {
             Button("Select All") {
                 controller.queueSelection.selectAll(keys: allQueueRows.map { $0.selectionKey })
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PlayerPressStyle(halo: false))
             .font(.callout.weight(.bold))
             .foregroundStyle(DS.Palette.accent)
             .fixedSize(horizontal: true, vertical: false)
@@ -345,7 +345,7 @@ struct UpNextPane: View {
             Button("Done") {
                 controller.queueSelection.clear()
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PlayerPressStyle(halo: false))
             .font(.callout.weight(.bold))
             .foregroundStyle(DS.Palette.accent)
             .fixedSize(horizontal: true, vertical: false)
@@ -357,7 +357,7 @@ struct UpNextPane: View {
                 Button("Select") {
                     controller.queueSelection.start()
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PlayerPressStyle(halo: false))
                 .font(.callout.weight(.bold))
                 .foregroundStyle(DS.Palette.accent)
                 .fixedSize(horizontal: true, vertical: false)
@@ -365,7 +365,7 @@ struct UpNextPane: View {
                 Button("Add") {
                     addEntriesToPlaylist(allQueueRows.map(\.entry))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PlayerPressStyle(halo: false))
                 .font(.callout.weight(.bold))
                 .foregroundStyle(DS.Palette.accent)
                 .fixedSize(horizontal: true, vertical: false)
@@ -456,7 +456,7 @@ struct UpNextPane: View {
             Button("Undo") {
                 controller.undoQueueEdit(token: notice.token)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PlayerPressStyle(halo: false))
             .font(.callout.weight(.bold))
             .foregroundStyle(DS.Palette.accent)
             .frame(minHeight: PlayerHit.minimum)
@@ -509,7 +509,7 @@ struct UpNextPane: View {
                         .frame(width: PlayerHit.minimum, height: 44)
                         .contentShape(.rect)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PlayerPressStyle())
                 .accessibilityLabel(isSelected ? "Deselect \(item.entry.title)" : "Select \(item.entry.title)")
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
             }
@@ -624,7 +624,7 @@ struct UpNextPane: View {
                         .frame(width: PlayerHit.minimum, height: 44)
                         .contentShape(.rect)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PlayerPressStyle())
                 .accessibilityLabel(isSelected ? "Deselect \(item.entry.title)" : "Select \(item.entry.title)")
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
             }
@@ -764,33 +764,13 @@ struct UpNextPane: View {
     private var playbackControlPills: some View {
         HStack(spacing: 8) {
             // Shuffle
-            Button {
-                Haptics.play(controller.shuffleEnabled ? .toggleOff : .toggleOn)
-                controller.toggleShuffle()
-            } label: {
-                Image(systemName: controller.shuffleSymbol)
+            PlaybackModeButton(kind: .shuffle) { active, symbol in
+                Image(systemName: symbol)
                     .scaledFont(size: 16, weight: .regular)
-                    .modifier(QueueModeChip(active: controller.shuffleEnabled))
+                    .modifier(QueueModeChip(active: active))
                     .contentShape(Capsule())
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(controller.shuffleLabel)
-            .accessibilityAddTraits(controller.shuffleEnabled ? [.isButton, .isSelected] : .isButton)
-            .help(controller.shuffleLabel)
-
-            Button {
-                Haptics.play(controller.smartShuffleEnabled ? .toggleOff : .toggleOn)
-                controller.toggleSmartShuffle()
-            } label: {
-                Image(systemName: "sparkles")
-                    .scaledFont(size: 16, weight: .regular)
-                    .modifier(QueueModeChip(active: controller.smartShuffleEnabled))
-                    .contentShape(Capsule())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(controller.smartShuffleLabel)
-            .accessibilityAddTraits(controller.smartShuffleEnabled ? [.isButton, .isSelected] : .isButton)
-            .help(controller.smartShuffleLabel)
+            .buttonStyle(PlayerPressStyle())
 
             // Repeat — cycles off → all → one
             Button {
@@ -805,7 +785,7 @@ struct UpNextPane: View {
                     .contentShape(Capsule())
                     .contentTransition(.symbolEffect(.replace))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PlayerPressStyle())
             .accessibilityLabel("Repeat")
             .accessibilityValue(repeatAccessibilityValue)
             .accessibilityAddTraits(controller.repeatMode != .off ? [.isButton, .isSelected] : .isButton)
@@ -821,7 +801,7 @@ struct UpNextPane: View {
                     .modifier(QueueModeChip(active: controller.autoplayEnabled))
                     .contentShape(Capsule())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PlayerPressStyle())
             .accessibilityLabel("AutoPlay")
             .accessibilityValue(controller.autoplayEnabled ? "On" : "Off")
             .accessibilityAddTraits(controller.autoplayEnabled ? [.isButton, .isSelected] : .isButton)
@@ -838,7 +818,7 @@ struct UpNextPane: View {
                     .modifier(QueueModeChip(active: controller.automixEnabled))
                     .contentShape(Capsule())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PlayerPressStyle())
             .accessibilityLabel("AutoMix")
             .accessibilityValue(controller.automixEnabled ? "On" : "Off")
             .accessibilityAddTraits(controller.automixEnabled ? [.isButton, .isSelected] : .isButton)
@@ -904,7 +884,7 @@ struct UpNextPane: View {
                         .frame(width: PlayerHit.minimum, height: PlayerHit.minimum)
                         .contentShape(.rect)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PlayerPressStyle())
                 .fixedSize()
                 .accessibilityLabel("Close queue search")
             }
@@ -1023,7 +1003,7 @@ struct UpNextPane: View {
                             .frame(width: PlayerHit.minimum, height: PlayerHit.minimum, alignment: Self.queueTrailingGlyphAlignment)
                             .contentShape(.rect)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PlayerPressStyle())
                     .help("Add all to playlist")
                     .accessibilityLabel("Add all \(count) to playlist")
                 }
@@ -1161,7 +1141,7 @@ struct UpNextPane: View {
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PlayerPressStyle())
         .help("More")
         .accessibilityLabel("More")
     }

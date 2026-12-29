@@ -81,6 +81,8 @@ struct ConnectDiscoveredDevice: Identifiable, Equatable, Sendable {
     /// The Bonjour instance name, needed to resolve the service at dial time.
     let serviceName: String
     let domain: String
+    /// The TXT record's counter; a change means the device asks to be tried.
+    var sequence = ""
 }
 
 // MARK: - Browsing
@@ -138,9 +140,11 @@ final class ConnectBrowser: @unchecked Sendable {
 
             var id: String?
             var displayName: String?
+            var sequence: String?
             if case let .bonjour(txtRecord) = result.metadata {
                 id = txtRecord["id"]
                 displayName = txtRecord["name"]
+                sequence = txtRecord["s"]
             }
             // Our own advertisement must not list itself.
             if id == ConnectIdentity.id { continue }
@@ -149,7 +153,8 @@ final class ConnectBrowser: @unchecked Sendable {
                 id: id ?? name,
                 name: displayName ?? name,
                 serviceName: name,
-                domain: domain
+                domain: domain,
+                sequence: sequence ?? ""
             ))
         }
         found.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }

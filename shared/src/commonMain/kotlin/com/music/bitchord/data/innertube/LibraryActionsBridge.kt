@@ -164,6 +164,23 @@ object LibraryActionsBridge {
         }
     }
 
+    /** [jpegBase64] null removes the account's custom cover. */
+    @OptIn(kotlin.io.encoding.ExperimentalEncodingApi::class)
+    fun setPlaylistCover(playlistId: String, jpegBase64: String?, callback: DoneCallback) {
+        val generation = Innertube.sessionGeneration
+        scope.launch {
+            try {
+                Innertube.checkSession(generation)
+                if (jpegBase64 == null) Innertube.removePlaylistCover(playlistId)
+                else Innertube.setPlaylistCover(playlistId, kotlin.io.encoding.Base64.decode(jpegBase64))
+                Innertube.checkSession(generation)
+                callback.onResult(true, null)
+            } catch (e: Throwable) {
+                callback.onResult(false, e.message ?: e.toString())
+            }
+        }
+    }
+
     fun setPlaylistPrivacy(playlistId: String, privacy: String, callback: DoneCallback) {
         val generation = Innertube.sessionGeneration
         scope.launch {

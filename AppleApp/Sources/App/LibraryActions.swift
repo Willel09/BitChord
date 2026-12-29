@@ -123,28 +123,24 @@ enum LibraryActions {
     }
 
     /// Drops later copies of the same video, keeping the first occurrence.
+    /// `songs` must be the whole playlist. `removed` counts what was deleted,
+    /// also when a later removal failed.
     static func removeDuplicates(
         playlistId: String,
         songs: [(setVideoId: String, videoId: String)]
-    ) async -> String? {
+    ) async -> (removed: Int, failure: String?) {
         let generation = PageSession.generation()
-        var seen = Set<String>()
-        var extras: [(String, String)] = []
-        for song in songs {
-            if seen.contains(song.videoId) {
-                extras.append((song.setVideoId, song.videoId))
-            } else {
-                seen.insert(song.videoId)
+        let changed = String(localized: "Account changed; reload before trying again")
+        var removed = 0
+        for extra in PlaylistPaging.laterCopies(songs) {
+            guard generation == PageSession.generation() else { return (removed, changed) }
+            if let err = await removeFromPlaylist(playlistId: playlistId, setVideoId: extra.setVideoId, videoId: extra.videoId) {
+                return (removed, err)
             }
+            removed += 1
         }
-        for extra in extras {
-            guard generation == PageSession.generation() else { return "Account changed; reload before trying again" }
-            if let err = await removeFromPlaylist(playlistId: playlistId, setVideoId: extra.0, videoId: extra.1) {
-                return err
-            }
-        }
-        guard generation == PageSession.generation() else { return "Account changed; reload before trying again" }
-        return extras.isEmpty ? "No duplicates" : nil
+        guard generation == PageSession.generation() else { return (removed, changed) }
+        return (removed, nil)
     }
 
     static func userPlaylists() async -> [UserPlaylistDTO] {

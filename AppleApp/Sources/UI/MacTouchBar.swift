@@ -154,7 +154,6 @@ final class MacTouchBarController: NSObject, NSTouchBarDelegate {
     private static let likeID = ID("app.bitchord.tb.like")
     private static let modeIDs: [PlaybackModeKind: ID] = [
         .shuffle: ID("app.bitchord.tb.shuffle"),
-        .smartShuffle: ID("app.bitchord.tb.smartShuffle"),
         .repeatMode: ID("app.bitchord.tb.repeat"),
     ]
     private static let volumeID = ID("app.bitchord.tb.volume")
@@ -216,7 +215,7 @@ final class MacTouchBarController: NSObject, NSTouchBarDelegate {
                          Self.scrubberID, Self.likeID, Self.volumeID]
         let modes = PlaybackModeKind.allCases.compactMap { Self.modeIDs[$0] }
         bar.defaultItemIdentifiers = ids
-        // Shuffle, Smart Shuffle and Repeat are offered in Customize Touch Bar.
+        // Shuffle (with Smart Shuffle) and Repeat are offered in Customize Touch Bar.
         bar.customizationAllowedItemIdentifiers = ids + modes + [.flexibleSpace, .fixedSpaceSmall]
         self.bar = bar
         NSApplication.shared.touchBar = bar
@@ -347,7 +346,6 @@ final class MacTouchBarController: NSObject, NSTouchBarDelegate {
     private static func modeTitle(_ kind: PlaybackModeKind) -> String {
         switch kind {
         case .shuffle: String(localized: "Shuffle")
-        case .smartShuffle: String(localized: "Smart Shuffle")
         case .repeatMode: String(localized: "Repeat")
         }
     }
@@ -517,7 +515,7 @@ final class MacTouchBarController: NSObject, NSTouchBarDelegate {
         tint(Self.playPauseID, symbol: (c.isPlaying || c.isBuffering) ? "pause.fill" : "play.fill",
              color: .white, enabled: hasTrack)
         for (kind, id) in Self.modeIDs {
-            tint(id, symbol: c.modeSymbol(kind), color: c.isModeActive(kind) ? Self.green : .white, enabled: true)
+            tint(id, symbol: kind == .shuffle && c.shuffleState == .smart ? "sparkles" : c.modeSymbol(kind), color: c.isModeActive(kind) ? Self.green : .white, enabled: true)
         }
         let liked = c.isLiked
         tint(Self.likeID, symbol: liked ? "heart.fill" : "heart",

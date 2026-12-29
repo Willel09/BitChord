@@ -262,7 +262,7 @@ struct LyricStripView: View {
 
     @ViewBuilder
     private func wordSweptLine(row: LyricRow, swept: Text) -> some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !motion || !clock.playing)) { timeline in
+        TimelineView(.animation(minimumInterval: sweepFrameInterval, paused: !motion || !clock.playing)) { timeline in
             swept
                 .textRenderer(LyricStripSweepRenderer(
                     ms: clock.lyricMs(at: timeline.date, offsetMs: offsetMs),

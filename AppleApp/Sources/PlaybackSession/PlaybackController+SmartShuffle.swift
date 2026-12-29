@@ -67,13 +67,15 @@ extension PlaybackController {
     }
 }
 
-/// Playlist pages the listener owns, as their pages reported (session only):
-/// the queue cannot otherwise tell an own playlist from someone else's.
+/// Playlist pages the listener owns, as their pages reported (remembered, so a
+/// restored queue still knows): the queue cannot otherwise tell an own playlist from someone else's.
 @MainActor
 enum OwnedPlaylistContexts {
-    private static var ids = Set<String>()
+    private static let key = "owned_playlist_contexts"
+    private static var ids = Set(UserDefaults.standard.stringArray(forKey: key) ?? [])
     static func mark(_ browseId: String, owned: Bool) {
         if owned { ids.insert(browseId) } else { ids.remove(browseId) }
+        UserDefaults.standard.set(Array(ids), forKey: key)
     }
     static func contains(_ browseId: String) -> Bool { ids.contains(browseId) }
 }

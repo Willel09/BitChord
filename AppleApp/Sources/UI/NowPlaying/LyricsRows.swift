@@ -529,7 +529,7 @@ struct LyricRowView: View, Equatable {
     private func line(_ plain: String, swept: Text?, size: CGFloat, glow: Bool) -> some View {
         Group {
             if active, motion, let swept {
-                TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !clock.playing)) { timeline in
+                TimelineView(.animation(minimumInterval: sweepFrameInterval, paused: !clock.playing)) { timeline in
                     swept.textRenderer(LyricSweepRenderer(
                         ms: clock.lyricMs(at: timeline.date, offsetMs: offsetMs),
                         glow: glow

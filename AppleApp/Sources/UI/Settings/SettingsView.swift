@@ -466,6 +466,9 @@ struct SettingsView: View {
             buildLocalMusicRows(&rows)
             buildStorageRows(&rows)
         case .playback:
+            #if os(macOS)
+            rows.row("Samsung TV", "tv", "tizen", "television", "install", "companion") { SamsungTVSettingsRow() }
+            #endif
             buildPlaybackRows(&rows)
             appendMiscRows(&rows, titles: ["Play Next on Swipe", "Don’t Repeat Songs in Current Session", "Show Queue History", "Stop When Backgrounded", "Stop Music on Close"])
         case .appearance:

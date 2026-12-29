@@ -1,6 +1,11 @@
 import Foundation
 import BitChordShared
 import Observation
+#if os(iOS)
+import UIKit
+#else
+import AppKit
+#endif
 
 /// BitChord Connect's coordinator: discovery, pairing, the live session, and
 /// the binding to `PlaybackController` that lets a connected device drive this
@@ -68,6 +73,12 @@ final class ConnectManager {
     /// True while this device handed playback to the peer and holds the remote.
     private(set) var isControllingRemote = false
     private(set) var lastError: String?
+    /// The peer has been heard playing during this session, so a paused track
+    /// is still worth showing.
+    private(set) var remoteHasPlayed = false
+    /// A control was sent and nothing came back: the peer is asleep (iOS
+    /// suspends a paused app in the background).
+    private(set) var remoteUnresponsive = false
 
     /// Lets devices on this network find and control this one. Persisted;
     /// defaults on for iPhone and iPad so a Mac or PC finds them immediately.
@@ -92,7 +103,17 @@ final class ConnectManager {
     @ObservationIgnored private var lastQueueRevision: UInt64 = 0
     @ObservationIgnored private var remoteQueue: ConnectQueue?
     @ObservationIgnored private var expectingDisconnect = false
-    @ObservationIgnored private let busy = LockedFlag()
+    @ObservationIgnored private let linkedPeer = LockedID()
+    @ObservationIgnored private var sentState: ConnectState?
+    @ObservationIgnored private var sentQueueIndex = -1
+    @ObservationIgnored private var statesReceived = 0
+    @ObservationIgnored private var discovered: [String: String] = [:]
+    @ObservationIgnored private var autoConnectTask: Task<Void, Never>?
+    /// Devices the listener disconnected from; left alone until they connect
+    /// by hand again.
+    @ObservationIgnored private var heldOff: Set<String> = []
+    @ObservationIgnored private var observers: [NSObjectProtocol] = []
+    @ObservationIgnored private var wasPlaying = false
 
     private struct PairedRecord: Codable {
         let id: String
@@ -133,6 +154,8 @@ final class ConnectManager {
             guard let self else { return }
             self.startBrowser()
             if self.isDiscoverable { self.startListener() }
+            self.observeSystem()
+            self.observePlayback()
         }
         // The state timer runs only while a link is open (`didConnect`): its
         // push needs one, and an always-on 1 Hz timer woke an idle app.
@@ -166,6 +189,117 @@ final class ConnectManager {
         }
         // Paired rows gain a dialable address when their device is nearby.
         refreshPairedDevices()
+        // Only an appearance or a changed counter is a reason to try again.
+        let now = Dictionary(devices.map { ($0.id, $0.sequence) }, uniquingKeysWith: { first, _ in first })
+        let changed = now.contains { discovered[$0.key] != $0.value }
+        discovered = now
+        if changed { scheduleAutoConnect() }
+    }
+
+    // MARK: Auto connect
+
+    /// Connects to a nearby paired device without being asked. Event driven
+    /// (discovery, foreground, wake, a dropped link), with a short bounded
+    /// retry; it never starts a pairing.
+    private func scheduleAutoConnect() {
+        autoConnectTask?.cancel()
+        guard link == nil else { return }
+        autoConnectTask = Task { [weak self] in
+            for delay in [0.3, 3.0, 15.0] {
+                try? await Task.sleep(for: .seconds(delay))
+                guard !Task.isCancelled, let self, self.link == nil else { return }
+                await self.autoConnectOnce()
+            }
+        }
+    }
+
+    private func autoConnectOnce() async {
+        #if os(iOS)
+        guard UIApplication.shared.applicationState != .background else { return }
+        #endif
+        guard connectTask == nil, pendingPairing == nil else { return }
+        let candidates = pairedDevices.filter {
+            $0.serviceName != nil && !heldOff.contains($0.id)
+                && ConnectAutoPolicy.shouldDial(myPlatform: ConnectIdentity.platform, myId: ConnectIdentity.id,
+                                                peerPlatform: $0.platform, peerId: $0.id)
+        }
+        for device in candidates where link == nil && connectTask == nil {
+            let task = Task { [weak self] in
+                await self?.performConnect(to: device, automatic: true)
+                self?.connectTask = nil
+            }
+            connectTask = task
+            await task.value
+        }
+    }
+
+    // MARK: System events
+
+    private func observeSystem() {
+        let center = NotificationCenter.default
+        #if os(iOS)
+        let active = UIApplication.didBecomeActiveNotification
+        #else
+        let active = NSApplication.didBecomeActiveNotification
+        #endif
+        observers.append(center.addObserver(forName: active, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                if let listener = self.listener, !listener.isAlive, self.pendingPairing == nil {
+                    self.stopListener()
+                    self.startListener()
+                } else {
+                    self.listener?.readvertise()
+                }
+                self.scheduleAutoConnect()
+            }
+        })
+        #if os(macOS)
+        observers.append(NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                // A socket from before the sleep cannot be trusted.
+                if self.link != nil { self.link?.close(reason: "") }
+                self.scheduleAutoConnect()
+            }
+        })
+        #endif
+        observers.append(center.addObserver(forName: .playlistCoverChanged, object: nil, queue: .main) { [weak self] note in
+            let id = note.userInfo?["playlistId"] as? String
+            let remote = note.userInfo?["remote"] as? Bool ?? false
+            Task { @MainActor in
+                guard let id, !remote else { return }
+                self?.sendCover(id)
+            }
+        })
+    }
+
+    /// Pushes a play, pause or track change at once (the peer must hear about a
+    /// pause before iOS suspends this app), and tells unconnected paired
+    /// devices when music starts here.
+    private func observePlayback() {
+        guard let controller else { return }
+        withObservationTracking {
+            _ = controller.isPlaying
+            _ = controller.current?.id
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                guard let self, let controller = self.controller else { return }
+                let started = controller.isPlaying && !self.wasPlaying
+                self.wasPlaying = controller.isPlaying
+                if self.link != nil {
+                    // Music started here: this device is no longer the remote.
+                    if started { self.isControllingRemote = false }
+                    self.pushStateIfNeeded()
+                } else if started {
+                    self.listener?.readvertise()
+                    self.scheduleAutoConnect()
+                }
+                self.observePlayback()
+            }
+        }
     }
 
     // MARK: Listening
@@ -179,8 +313,8 @@ final class ConnectManager {
         configuration.saveKey = { [weak self] hello, key in
             Task { @MainActor in self?.didPair(hello: hello, key: key) }
         }
-        configuration.isBusy = { [weak self] in
-            self?.busy.get() ?? false
+        configuration.isBusy = { [linkedPeer] peerId in
+            linkedPeer.get().map { $0 != peerId } ?? false
         }
         configuration.onPairingRequest = { [weak self] hello, code, decision in
             Task { @MainActor in self?.showIncomingPairing(hello: hello, code: code, decision: decision) }
@@ -206,6 +340,7 @@ final class ConnectManager {
     func connect(to device: Device) {
         guard connectTask == nil else { return }
         lastError = nil
+        heldOff.remove(device.id)
         connectTask = Task { [weak self] in
             guard let self else { return }
             await self.performConnect(to: device)
@@ -225,7 +360,7 @@ final class ConnectManager {
         ))
     }
 
-    private func performConnect(to device: Device) async {
+    private func performConnect(to device: Device, automatic: Bool = false) async {
         var host = device.host
         var port = device.port ?? ConnectProtocol.defaultPort
         if host == nil, let serviceName = device.serviceName {
@@ -238,6 +373,7 @@ final class ConnectManager {
             if let resolvedPort = resolved.port { port = resolvedPort }
         }
         guard let host else {
+            if automatic { return }
             lastError = device.serviceName != nil
                 ? "Could not find \(device.name) on this network"
                 : "\(device.name) is not nearby; enter its address manually"
@@ -246,12 +382,17 @@ final class ConnectManager {
 
         do {
             let greeting = try await ConnectDialer.greet(host: host, port: port)
+            if automatic, greeting.peerHello.id != device.id || greeting.peerHello.known != true
+                || pairingKey(for: greeting.peerHello.id) == nil {
+                greeting.transport.close(reason: "bye")
+                return
+            }
             pendingTransport = greeting.transport
             let link: ConnectLink
             if let key = pairingKey(for: greeting.peerHello.id), greeting.peerHello.known == true {
                 do {
                     link = try await ConnectLink.resume(greeting: greeting, key: key)
-                } catch ConnectHandshakeError.unpaired {
+                } catch ConnectHandshakeError.unpaired where !automatic {
                     // The peer lost our key; pair again from scratch.
                     link = try await pairFlow(greeting: greeting)
                 }
@@ -260,11 +401,16 @@ final class ConnectManager {
             }
             pendingTransport = nil
             pendingPairing = nil
+            // The peer may have dialled us while this handshake ran.
+            if automatic, self.link != nil {
+                link.close(reason: "bye")
+                return
+            }
             didConnect(link: link, host: host, port: port)
         } catch {
             pendingTransport = nil
             pendingPairing = nil
-            lastError = String(describing: error)
+            if !automatic { lastError = String(describing: error) }
         }
     }
 
@@ -345,7 +491,12 @@ final class ConnectManager {
     private func didConnect(link newLink: ConnectLink, host: String? = nil, port: UInt16? = nil) {
         link?.close(reason: "replaced")
         link = newLink
-        busy.set(true)
+        linkedPeer.set(newLink.peerHello.id)
+        autoConnectTask?.cancel()
+        sentState = nil
+        sentQueueIndex = -1
+        remoteHasPlayed = false
+        remoteUnresponsive = false
         startStateTimer()
         let hello = newLink.peerHello
         connectedDevice = Device(
@@ -374,6 +525,9 @@ final class ConnectManager {
         newLink.startReading()
         newLink.send(ConnectDeviceInfo(name: ConnectIdentity.name))
         pushQueue()
+        if newLink.peerHello.app == ConnectIdentity.app {
+            newLink.send(ConnectCoverIndex(entries: PlaylistCovers.shared.stamps()))
+        }
         refreshConnectedFlags()
         refreshPairedDevices()
     }
@@ -382,7 +536,7 @@ final class ConnectManager {
         guard link != nil || connectedDevice != nil else { return }
         link = nil
         stopStateTimer()
-        busy.set(false)
+        linkedPeer.set(nil)
         connectedDevice = nil
         remoteState = nil
         remoteQueue = nil
@@ -394,14 +548,20 @@ final class ConnectManager {
         }
         refreshConnectedFlags()
         refreshPairedDevices()
+        scheduleAutoConnect()
     }
 
     func disconnect() {
-        expectingDisconnect = true
+        if let id = connectedDevice?.id { heldOff.insert(id) }
+        autoConnectTask?.cancel()
+        // Tells an Apple peer this was on purpose, so it does not dial back.
+        if link?.peerHello.app == ConnectIdentity.app {
+            link?.send(ConnectError(code: "disconnect"))
+        }
         link?.close(reason: "bye")
         link = nil
         stopStateTimer()
-        busy.set(false)
+        linkedPeer.set(nil)
         connectedDevice = nil
         remoteState = nil
         remoteQueue = nil
@@ -416,6 +576,9 @@ final class ConnectManager {
         switch message {
         case .state(let state):
             remoteState = state
+            statesReceived += 1
+            remoteUnresponsive = false
+            if state.playing { remoteHasPlayed = true }
         case .queue(let queue):
             remoteQueue = queue
         case .control(let control):
@@ -427,8 +590,26 @@ final class ConnectManager {
         case .deviceInfo(let info):
             connectedDevice?.name = info.name
             refreshConnectedFlags()
+        case .error(let error) where error.code == "disconnect":
+            if let id = connectedDevice?.id { heldOff.insert(id) }
+            expectingDisconnect = true
         case .error(let error):
             lastError = error.message ?? error.code
+        case .coverIndex(let index):
+            let plan = ConnectCoverPlan.make(mine: PlaylistCovers.shared.stamps(), theirs: index.entries)
+            for removal in plan.removals {
+                PlaylistCovers.shared.applyRemote(nil, for: removal.id, at: removal.at)
+            }
+            if !plan.wanted.isEmpty { link?.send(ConnectCoverRequest(ids: plan.wanted)) }
+        case .coverRequest(let request):
+            request.ids.forEach(sendCover)
+        case .cover(let cover):
+            var data: Data?
+            if let encoded = cover.data {
+                guard let decoded = Data(base64Encoded: encoded) else { break }
+                data = decoded
+            }
+            PlaylistCovers.shared.applyRemote(data, for: cover.id, at: cover.at)
         case .ping, .pong, .hello, .pairOffer, .ready:
             break
         }
@@ -478,6 +659,11 @@ final class ConnectManager {
             controller.pausePlayback()
         case nil:
             break
+        }
+        sentState = nil
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(300))
+            self?.pushStateIfNeeded()
         }
     }
 
@@ -545,10 +731,29 @@ final class ConnectManager {
     func sendControl(_ action: ConnectControlAction, positionMs: Int? = nil, id: String? = nil,
                      index: Int? = nil, volume: Double? = nil, repeatMode: ConnectRepeat? = nil,
                      shuffle: Bool? = nil, autoplay: Bool? = nil) {
-        link?.send(ConnectControl(
+        guard let link else { return }
+        link.send(ConnectControl(
             action: action, positionMs: positionMs, id: id, index: index,
             volume: volume, repeatMode: repeatMode, shuffle: shuffle, autoplay: autoplay
         ))
+        // One-shot check that somebody is listening.
+        let before = statesReceived
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(4))
+            guard let self, self.link === link, self.statesReceived == before else { return }
+            self.remoteUnresponsive = true
+        }
+    }
+
+    private func sendCover(_ id: String) {
+        guard let link, link.peerHello.app == ConnectIdentity.app,
+              let stamp = PlaylistCovers.shared.stamp(for: id) else { return }
+        var encoded: String?
+        if !stamp.removed {
+            guard let data = PlaylistCovers.shared.data(for: id) else { return }
+            encoded = data.base64EncodedString()
+        }
+        link.send(ConnectCover(id: stamp.id, at: stamp.at, data: encoded))
     }
 
     /// "Play this there": sends the current queue window and position to the
@@ -594,11 +799,14 @@ final class ConnectManager {
     /// device's own paused queue resumes where the peer left it.
     func takeBackPlayback(controller: PlaybackController) {
         guard let link else { return }
-        link.send(ConnectRelease(stop: true))
+        // An Apple peer just pauses and keeps its place.
+        link.send(ConnectRelease(stop: link.peerHello.app == ConnectIdentity.app ? nil : true))
         if let state = remoteState, let track = state.track,
-           let queue = remoteQueue,
            controller.current?.id != track.id {
-            let entries = queue.tracks.compactMap { connectTrack -> QueueEntry? in
+            // The peer's track, wherever it has got to in the last queue sent.
+            var tracks = remoteQueue?.tracks ?? []
+            if !tracks.contains(where: { $0.id == track.id }) { tracks = [track] }
+            let entries = tracks.compactMap { connectTrack -> QueueEntry? in
                 guard ConnectProtocol.isPortable(connectTrack.id) else { return nil }
                 return QueueEntry.youtube(
                     videoId: connectTrack.id,
@@ -615,7 +823,7 @@ final class ConnectManager {
                 )
             }
             if !entries.isEmpty {
-                let index = min(max(queue.index, 0), entries.count - 1)
+                let index = entries.firstIndex { $0.id == track.id } ?? 0
                 controller.play(entries, at: index, installSynchronously: true)
                 controller.loadCurrent(
                     controller.playingIndex,
@@ -634,6 +842,8 @@ final class ConnectManager {
         if let state = remoteState, let track = state.track,
            controller.current?.id == track.id {
             controller.restoredStart = (track.id, Double(state.positionMs) / 1000)
+            // Already loaded here: move the playhead instead.
+            if controller.duration > 1 { controller.seek(to: Double(state.positionMs) / 1000) }
         }
         if controller.current != nil, !controller.isPlaying {
             controller.togglePlayPause()
@@ -664,7 +874,7 @@ final class ConnectManager {
         guard let link, let controller, connectedDevice != nil else { return }
         guard !isControllingRemote else { return }
         guard let current = controller.current else { return }
-        link.send(ConnectState(
+        let state = ConnectState(
             active: true,
             playing: controller.isPlaying,
             buffering: controller.isBuffering ? true : nil,
@@ -675,10 +885,14 @@ final class ConnectManager {
             repeatMode: connectRepeat(controller.repeatMode),
             shuffle: controller.shuffleEnabled,
             rate: controller.playbackRate == 1 ? nil : controller.playbackRate
-        ))
-        if controller.queueEditRevision != lastQueueRevision {
+        )
+        // A paused player sends nothing: no heartbeats while nothing moves.
+        if controller.queueEditRevision != lastQueueRevision || controller.playingIndex != sentQueueIndex {
             pushQueue()
         }
+        guard state.playing || state.buffering == true || state != sentState else { return }
+        sentState = state
+        link.send(state)
     }
 
     private func pushQueue() {
@@ -691,6 +905,7 @@ final class ConnectManager {
         let window = Array(queue[lower..<upper])
         link.send(ConnectQueue(tracks: window.map(connectTrack), index: index - lower))
         lastQueueRevision = controller.queueEditRevision
+        sentQueueIndex = controller.playingIndex
     }
 
     // MARK: Paired devices
@@ -806,19 +1021,19 @@ final class ConnectManager {
     }
 }
 
-/// A lock-protected flag for the listener queue to read while the manager
-/// lives on the main actor.
-private final class LockedFlag: @unchecked Sendable {
+/// The linked peer's id, lock-protected for the listener queue to read while
+/// the manager lives on the main actor.
+private final class LockedID: @unchecked Sendable {
     private let lock = NSLock()
-    private var value = false
+    private var value: String?
 
-    func get() -> Bool {
+    func get() -> String? {
         lock.lock()
         defer { lock.unlock() }
         return value
     }
 
-    func set(_ newValue: Bool) {
+    func set(_ newValue: String?) {
         lock.lock()
         value = newValue
         lock.unlock()

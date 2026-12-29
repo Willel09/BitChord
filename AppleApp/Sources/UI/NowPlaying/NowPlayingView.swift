@@ -75,7 +75,7 @@ struct NowPlayingView: View {
     /// strip on the main player entirely. The settings switch counts synced
     /// lyrics being off as hidden too, so the slot collapses in either case.
     @AppStorage("hide_lyrics_preview") private var hideLyricsPreview = false
-    @AppStorage("hide_status_bar_in_player") private var hideStatusBarInPlayer = false
+    @AppStorage("hide_status_bar_in_player") var hideStatusBarInPlayer = false
     /// Upstream `AppSettings.keepScreenOn`: holds off the display's idle
     /// timeout while the Now Playing surface is open.
     @Environment(\.windowOnScreen) private var onScreen
@@ -138,9 +138,6 @@ struct NowPlayingView: View {
             iOSBody
             #endif
         }
-        #if os(iOS)
-        .statusBarHidden(hideStatusBarInPlayer)
-        #endif
         .modifier(KeepAwakeModifier(enabled: keepScreenOn && controller.isPlaying && onScreen))
         .sheet(isPresented: $showPipeline) {
             NavigationStack {

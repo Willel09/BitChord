@@ -72,6 +72,12 @@ final class FixtureBackend: DownloadBackend, @unchecked Sendable {
         try Data("audio fixture".utf8).write(to: path)
         return path.path
     }
+    var lyricLookups = 0
+    var lyrics: String?
+    func lookupLyrics(for entry: QueueEntry, videoId: String, completion: @escaping @Sendable (String?, String?) -> Void) {
+        lyricLookups += 1
+        completion(nil, lyrics)
+    }
     func cancel(id: String) {}
     func verify(path: String, entry: QueueEntry, provider: String) async throws {
         if verificationFails { throw NSError(domain: "Download", code: 6) }
@@ -290,6 +296,7 @@ final class FixtureBackend: DownloadBackend, @unchecked Sendable {
         try? FileManager.default.removeItem(at: report)
         try await NetworkChecks.run(root: root)
         try await ArtworkChecks.run(root: root)
+        try await PlaylistChecks.run(root: root)
         print("Download and diagnostic persistence checks complete")
     }
     @MainActor static func otherJobId(_ store: DownloadStore) -> String { store.jobs[0].id }

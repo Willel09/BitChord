@@ -121,14 +121,9 @@ struct PlaybackCommands: Commands {
 
             Divider()
 
-            // A check mark rather than a control, as Music does it: the menu
-            // states whether shuffle is on, and picking it turns it over.
-            Toggle("Shuffle", isOn: Binding(
-                get: { controller.shuffleEnabled },
-                set: { _ in controller.toggleShuffle() }
-            ))
-            .keyboardShortcut("s", modifiers: [.command, .shift])
-            SmartShuffleToggle(controller: controller)
+            // Names the state, as Repeat does; picking it moves to the next.
+            ShuffleMenuButton(controller: controller)
+                .keyboardShortcut("s", modifiers: [.command, .shift])
 
             Button(repeatTitle) { controller.cycleRepeat() }
                 .keyboardShortcut("r", modifiers: [.command, .shift])

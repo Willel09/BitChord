@@ -47,7 +47,20 @@ final class DownloadStore {
         var accountId: String
         var title: String
         var requests: [String]
+        var thumbnailUrl: String? = nil
+        /// What each request asked for, so a saved playlist keeps its own
+        /// rows (title, id, artwork) even when audio is shared or not there yet.
+        var entries: [String: QueueEntry]? = nil
     }
+    /// One row of a saved playlist, in playlist order.
+    struct PlaylistSong: Identifiable {
+        let id: Int
+        let requestId: String
+        let entry: QueueEntry
+        let saved: Bool
+    }
+    /// A playlist that exists only on this device (an import); never synced.
+    static let localPrefix = "local:"
     struct Asset: Codable {
         var id: String
         var path: String
@@ -145,6 +158,7 @@ final class DownloadStore {
                     self.historyOriginsByPath = nil
                     self.canonicalAssetPaths = nil
                     self.jobs = Self.recoveredJobs(restoredIndex.jobs)
+                    self.backfillOwnerEntries()
                     self.writable = true
                     self.reconcileRecoveredJobs()
                     self.refreshDownloadedEntryKeys()
@@ -167,6 +181,7 @@ final class DownloadStore {
                 guard index.version == 1 else { throw CocoaError(.fileReadCorruptFile) }
             }
             jobs = Self.recoveredJobs(index.jobs)
+            backfillOwnerEntries()
         } catch {
             // A corrupt/newer index must not authorize deletion or overwrite.
             writable = false
@@ -514,7 +529,7 @@ final class DownloadStore {
     }
     func retainPlayback(paths: Set<String>) { leasePaths = Set(paths.map(canonicalPath)); prune() }
     func progress(_ owner: Owner) -> String {
-        let done = owner.requests.filter { id in index.bindings[id].flatMap { index.assets[$0] }.map(valid) ?? false }.count
+        let done = owner.requests.filter { id in index.bindings[id].flatMap { index.assets[$0] }.map(sizeMatches) ?? false }.count
         let failed = jobs.filter { owner.requests.contains($0.id) && $0.status == .failed }.count
         return "\(done) of \(owner.requests.count) saved" + (failed > 0 ? " · \(failed) failed" : "")
     }
@@ -554,8 +569,75 @@ final class DownloadStore {
     /// not arrived (upstream's `downloadedCopyOf`).
     func savedEntries(for browseId: String) -> [QueueEntry] {
         guard let owner = index.owners[collectionId(browseId)] else { return [] }
-        return owner.requests.compactMap { request in
-            index.bindings[request].flatMap { index.assets[$0]?.entry }
+        return songs(in: owner).filter(\.saved).map(\.entry)
+    }
+
+    /// Every song of a saved playlist, in its order, repeats included.
+    func songs(in owner: Owner) -> [PlaylistSong] {
+        let current = index.owners[owner.id] ?? owner
+        var rows: [PlaylistSong] = []
+        for (position, request) in current.requests.enumerated() {
+            let asset = index.bindings[request].flatMap { index.assets[$0] }
+            guard let entry = current.entries?[request] ?? jobs.first(where: { $0.id == request })?.entry ?? asset?.entry else { continue }
+            rows.append(PlaylistSong(id: position, requestId: request, entry: entry, saved: asset != nil))
+        }
+        return rows
+    }
+
+    /// Songs for the Songs tab: downloaded one by one, or in no saved playlist.
+    var singleItems: [DownloadedTrack] {
+        var single: Set<String> = [], listed: Set<String> = []
+        for owner in index.owners.values {
+            let paths = owner.requests.compactMap { index.bindings[$0].flatMap { index.assets[$0]?.path } }
+            if owner.browseId == nil { single.formUnion(paths) }
+            else if owner.accountId == accountId { listed.formUnion(paths) }
+        }
+        return items.filter { single.contains($0.path) || !listed.contains($0.path) }
+    }
+
+    private var coversDirectory: URL { directory.appendingPathComponent("covers", isDirectory: true) }
+    private func coverURL(_ ownerId: String) -> URL { coversDirectory.appendingPathComponent(ownerId) }
+    @ObservationIgnored private var coverCache: [String: Data] = [:]
+    /// The playlist's own cover as saved on this device.
+    func coverData(_ owner: Owner) -> Data? {
+        if let data = coverCache[owner.id] { return data }
+        let data = try? Data(contentsOf: coverURL(owner.id))
+        coverCache[owner.id] = data
+        return data
+    }
+    /// The first saved song's own artwork, for a playlist with no cover.
+    func coverFallback(_ owner: Owner) -> String? {
+        owner.requests.lazy.compactMap { self.index.bindings[$0].flatMap { self.index.assets[$0]?.path } }
+            .first.map { LocalArtwork.reference(path: $0) }
+    }
+    private func saveCover(ownerId: String, url: String, title: String) async {
+        var entry = QueueEntry(id: ownerId, title: title, artist: "", source: "", isLocal: false)
+        entry.thumbnailUrl = url
+        guard let data = await backend.artwork(for: entry), index.owners[ownerId] != nil else { return }
+        try? FileManager.default.createDirectory(at: coversDirectory, withIntermediateDirectories: true)
+        try? (OfflineArtworkStore.normalized(data) ?? data).write(to: coverURL(ownerId), options: .atomic)
+        coverCache[ownerId] = nil
+        // Republish so views showing this playlist pick the cover up.
+        index.owners[ownerId]?.thumbnailUrl = url
+    }
+    private func removeCover(_ ownerId: String) {
+        coverCache[ownerId] = nil
+        try? FileManager.default.removeItem(at: coverURL(ownerId))
+    }
+
+    /// Indexes written before playlists kept their own rows: take them from the
+    /// jobs and assets already there. Nothing is downloaded again.
+    private func backfillOwnerEntries() {
+        let jobEntries = Dictionary(jobs.map { ($0.id, $0.entry) }, uniquingKeysWith: { a, _ in a })
+        for (key, owner) in index.owners where owner.browseId != nil {
+            var entries = owner.entries ?? [:]
+            for request in owner.requests where entries[request] == nil {
+                if var entry = jobEntries[request] ?? index.bindings[request].flatMap({ index.assets[$0]?.entry }) {
+                    entry.artworkData = nil
+                    entries[request] = entry
+                }
+            }
+            if entries != (owner.entries ?? [:]) { index.owners[key]?.entries = entries }
         }
     }
 
@@ -572,12 +654,19 @@ final class DownloadStore {
     /// page of the playlist).
     func syncIfOwned(browseId: String) async {
         await waitUntilReady()
-        guard hasCollection(browseId) else { return }
+        guard !browseId.hasPrefix(Self.localPrefix), hasCollection(browseId), NetworkQuality.shared.connected else { return }
         if let last = lastPageSync[browseId], Date().timeIntervalSince(last) < 600 { return }
-        lastPageSync[browseId] = Date()
-        _ = await downloadCollection(browseId: browseId)
+        _ = await downloadCollection(browseId: browseId, onlyIfOwned: true)
     }
-    @discardableResult func downloadCollection(browseId: String) async -> RequestResult {
+    /// Brings every saved playlist up to date (added, removed, reordered).
+    func syncCollections() async {
+        await waitUntilReady()
+        for browseId in collections.compactMap(\.browseId) {
+            guard !Task.isCancelled else { return }
+            await syncIfOwned(browseId: browseId)
+        }
+    }
+    @discardableResult func downloadCollection(browseId: String, onlyIfOwned: Bool = false) async -> RequestResult {
         let generation = PageSession.generation()
         await waitUntilReady()
         guard generation == PageSession.generation(), !Task.isCancelled else { return .ignoredLocalTrack }
@@ -594,19 +683,68 @@ final class DownloadStore {
                 page.songs += extra.songs; page.continuation = extra.continuation
             }
             guard accountId == scope, generation == PageSession.generation() else { return .ignoredLocalTrack }
-            let quality = PlatformSettings.shared.getString(key: "download_quality", default: "LOSSLESS")
-            var requests: [String] = []
-            for song in page.songs {
-                let entry = song.asEntry(fallbackArt: page.thumbnailUrl), id = requestId(entry, quality: quality)
-                requests.append(id); _ = enqueue(entry, quality: quality, fromSync: true)
+            // Deleted while the pages were loading: do not bring it back.
+            if onlyIfOwned, index.owners[ownerId] == nil { return .ignoredLocalTrack }
+            // An answer with no songs (signed out, changed page) must not
+            // delete every saved file of a playlist that had some.
+            if page.songs.isEmpty, index.owners[ownerId]?.requests.isEmpty == false {
+                throw CocoaError(.fileReadCorruptFile)
             }
-            refreshDownloadedEntryKeys()
-            index.owners[ownerId] = Owner(id: ownerId, browseId: browseId, accountId: scope, title: page.title, requests: requests)
-            persist(); prune(); pump()
+            lastPageSync[browseId] = Date()
+            saveCollection(ownerId: ownerId, browseId: browseId, accountId: scope, title: page.title,
+                           entries: page.songs.map { $0.asEntry(fallbackArt: page.thumbnailUrl) })
+            if let cover = page.thumbnailUrl, index.owners[ownerId]?.thumbnailUrl != cover
+                || !FileManager.default.fileExists(atPath: coverURL(ownerId).path) {
+                await saveCover(ownerId: ownerId, url: cover, title: page.title)
+            }
             return .started
         } catch { PlaybackDebugLog.shared.record("collection refresh failed; previous membership retained: \(error)"); return .ignoredLocalTrack }
     }
-    func removeOwner(_ id: String) { if afterRestore({ self.removeOwner(id) }) { return }; index.owners.removeValue(forKey: id); persist(); prune(); refresh() }
+
+    /// Saves a list that only this device knows (an imported playlist) as an
+    /// offline playlist, or brings an already saved one up to date.
+    @discardableResult func downloadPlaylist(id: String, title: String, entries: [QueueEntry], onlyIfOwned: Bool = false) -> RequestResult {
+        if afterRestore({ _ = self.downloadPlaylist(id: id, title: title, entries: entries, onlyIfOwned: onlyIfOwned) }) { return .started }
+        let browseId = Self.localPrefix + id, scope = accountId
+        // An import belongs to the device; keep the account it was saved under.
+        let existing = index.owners.first { $0.value.browseId == browseId }
+        if onlyIfOwned && existing == nil { return .ignoredLocalTrack }
+        guard writable, !entries.isEmpty || existing != nil else { return .ignoredLocalTrack }
+        saveCollection(ownerId: existing?.key ?? collectionId(browseId), browseId: browseId,
+                       accountId: scope, title: title, entries: entries.filter { !$0.isLocal })
+        return .started
+    }
+
+    private func saveCollection(ownerId: String, browseId: String, accountId: String, title: String, entries: [QueueEntry]) {
+        let quality = PlatformSettings.shared.getString(key: "download_quality", default: "LOSSLESS")
+        let previous = index.owners[ownerId]
+        // A song already in the playlist keeps its request, and with it its
+        // file, whatever the quality setting says now: an update only fetches
+        // what was added.
+        var kept: [String: String] = [:]
+        for request in previous?.requests ?? [] {
+            guard let asset = index.bindings[request].flatMap({ index.assets[$0] }), sizeMatches(asset),
+                  let entry = previous?.entries?[request] else { continue }
+            kept[entryKey(entry)] = request
+        }
+        var requests: [String] = [], rows: [String: QueueEntry] = [:]
+        for var entry in entries {
+            entry.artworkData = nil
+            let id: String
+            if let old = kept[entryKey(entry)] {
+                id = old
+            } else {
+                id = requestId(entry, quality: quality)
+                _ = enqueue(entry, quality: quality, fromSync: true)
+            }
+            requests.append(id); rows[id] = entry
+        }
+        refreshDownloadedEntryKeys()
+        index.owners[ownerId] = Owner(id: ownerId, browseId: browseId, accountId: accountId, title: title,
+                                      requests: requests, thumbnailUrl: previous?.thumbnailUrl, entries: rows)
+        persist(); prune(); pump()
+    }
+    func removeOwner(_ id: String) { if afterRestore({ self.removeOwner(id) }) { return }; index.owners.removeValue(forKey: id); removeCover(id); persist(); prune(); refresh() }
     func retryOwner(_ owner: Owner) { for id in owner.requests { _ = retry(id) } }
     @discardableResult func retryAllFailed() -> RetryAllResult {
         let ids = jobs.filter { $0.status == .failed }.map(\.id)
@@ -667,7 +805,7 @@ final class DownloadStore {
         if index.pendingDeletes == nil { index.pendingDeletes = [] }; index.pendingDeletes?.insert(asset.id)
         persist(); prune(); refresh()
     }
-    func clearDownloads() { if afterRestore({ self.clearDownloads() }) { return }; cancelAll(); index.owners = [:]; persist(); prune(); refresh() }
+    func clearDownloads() { if afterRestore({ self.clearDownloads() }) { return }; cancelAll(); index.owners = [:]; coverCache = [:]; try? FileManager.default.removeItem(at: coversDirectory); persist(); prune(); refresh() }
     // Keep retry polling only while jobs or playback-held deletions need it.
     private var deferredPrune = false
     private func updateWorkerTimer() {
@@ -935,6 +1073,35 @@ final class DownloadStore {
         PowerDiagnostics.shared.note(.downloadSaved)
         PlaybackDebugLog.shared.record("download saved provider=\(hit.provider) codec=\(codec) bytes=\(bytes)", about: job.id)
     }
+    // MARK: - Lyrics missing from a saved song
+
+    /// Saved lyrics never cause a request. Missing ones are fetched only on a
+    /// connection that is not metered.
+    nonisolated static func shouldFetchLyrics(saved: Bool, enabled: Bool, connected: Bool, metered: Bool) -> Bool {
+        !saved && enabled && connected && !metered
+    }
+    /// Lookups that found nothing are not repeated until the next launch.
+    @ObservationIgnored private var lyricMisses: Set<String> = []
+    /// Fetches lyrics for a downloaded song that has none and saves them beside
+    /// its file. True when there is now something new to read.
+    func saveMissingLyrics(for entry: QueueEntry, asset: Asset, enabled: Bool) async -> Bool {
+        let saved = FileManager.default.fileExists(atPath: Self.sidecarURL(for: asset.path).path)
+        guard Self.shouldFetchLyrics(saved: saved, enabled: enabled, connected: NetworkQuality.shared.connected,
+                                     metered: NetworkQuality.shared.metered),
+              !lyricMisses.contains(asset.path) else { return false }
+        // A row played from the Songs tab is only a file path; the asset knows the song.
+        let song = entry.source.hasPrefix("yt:") ? entry : asset.entry
+        lyricMisses.insert(asset.path)
+        let lookup = LyricLookup()
+        backend.lookupLyrics(for: song, videoId: asset.youtubeVideoId ?? song.videoId ?? song.id) { plain, enhanced in
+            lookup.complete(plain: plain, synced: enhanced)
+        }
+        let lyrics = await waitForLyrics(lookup)
+        guard FileManager.default.fileExists(atPath: asset.path) else { return false }
+        writeLyricsSidecar(at: URL(fileURLWithPath: asset.path), plain: lyrics.plain, synced: lyrics.synced)
+        return FileManager.default.fileExists(atPath: Self.sidecarURL(for: asset.path).path)
+    }
+
     private func beginLyricLookup(job: Job, videoId: String) -> LyricLookup {
         let lookup = LyricLookup()
         backend.lookupLyrics(for: job.entry, videoId: videoId) { plain, enhanced in

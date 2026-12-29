@@ -378,11 +378,13 @@ struct AccountIntegrationsView: View {
 
     @ViewBuilder
     private var accountAvatar: some View {
-        if let url = auth.accountPhotoUrl.flatMap(URL.init(string:)) {
-            AsyncImage(url: url) { image in
-                image.resizable().scaledToFill()
-            } placeholder: {
-                SettingsGlyph(kind: .person)
+        if let url = auth.accountPhotoUrl {
+            AccountPhoto(url: url) { image in
+                if let image {
+                    image.resizable().scaledToFill()
+                } else {
+                    SettingsGlyph(kind: .person)
+                }
             }
             .frame(width: 52, height: 52)
             .clipShape(Circle())

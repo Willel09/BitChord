@@ -45,6 +45,18 @@ import BitChordShared
 /// **A device that cannot control does not publish.** Otherwise a listener's own
 /// playhead becomes the party's, and a party of five becomes whichever device's
 /// network was worst.
+/// A press on this device's player, offered to the party before the player acts.
+enum PartyPress {
+    case transport(play: Bool)
+    case seek(seconds: Double)
+    case next
+    case previous
+    case play([QueueEntry], at: Int, shuffled: Bool)
+    case add([QueueEntry], next: Bool)
+    /// The current song played to its end.
+    case ended
+}
+
 @MainActor
 final class PartySync {
 
@@ -71,6 +83,17 @@ final class PartySync {
     private var pausedByParty = false
     private var localIntentAtMs: Int64?
 
+    /// Set by a press that changes the music: the party state as it was, so the
+    /// frames still describing the old transport are not applied over the press.
+    private var held: (seq: Int64, atMs: Int64)?
+    /// Set when this device asked to play a song: load it again even if it is the
+    /// one already loaded, once the party's answer (a newer `seq`) arrives.
+    private var reloadAfterSeq: Int64?
+    private var seeded = false
+
+    /// Told when a press cannot be shared, so the app can say why.
+    var onRefused: ((String) -> Void)?
+
     private var task: Task<Void, Never>?
 
     private(set) var isActive = false
@@ -85,6 +108,8 @@ final class PartySync {
     var partyPositionMs: Int64? {
         let playback = PartyCoordinator.shared.session.current.playback
         guard PartyCoordinator.shared.session.current.clockSynced else { return nil }
+        // A paused party does not move, however long ago it was paused.
+        guard playback.isPlaying else { return playback.positionMs }
         return PartyCoordinator.shared.session.correctedPosition(
             playback: playback,
             localNowMs: PartySocket.localNowMs()
@@ -109,6 +134,12 @@ final class PartySync {
         loadedVideoId = nil
         pausedByParty = false
         localIntentAtMs = nil
+        held = nil
+        reloadAfterSeq = nil
+        seeded = false
+        controller.partyPress = { [weak self] press in self?.handle(press) ?? false }
+        // Nothing may be lined up behind the current song: the party decides what is next.
+        controller.syncEngineQueueNext()
         reconcile()
         task = Task { [weak self] in
             while !Task.isCancelled {
@@ -124,6 +155,8 @@ final class PartySync {
         isActive = false
         task?.cancel()
         task = nil
+        controller.partyPress = nil
+        controller.syncEngineQueueNext()
         judge.reset()
         loadedVideoId = nil
         pausedByParty = false
@@ -148,6 +181,105 @@ final class PartySync {
         localIntentAtMs = PartySocket.localNowMs()
     }
 
+    // MARK: - Presses that go to the whole party
+
+    /// Returns true when the player must not act itself: either the party will
+    /// tell every device (this one included) what to do, or this device may not.
+    func handle(_ press: PartyPress) -> Bool {
+        let party = PartyCoordinator.shared
+        let state = party.session.current
+        guard isActive, state.inParty else { return false }
+        let playback = state.playback
+        guard state.canControl else {
+            switch press {
+            // Pausing and resuming on your own device stays your own business.
+            case .transport, .ended: return false
+            default:
+                onRefused?(String(localized: "Only the host can change the music"))
+                return true
+            }
+        }
+        switch press {
+        case .transport(let play):
+            guard playback.track != nil else { return false }
+            if play { _ = party.play() } else { _ = party.pause() }
+            // So that somebody else resuming the party resumes this device too.
+            pausedByParty = !play
+            hold(playback)
+            return false
+        case .seek(let seconds):
+            guard playback.track != nil else { return false }
+            _ = party.seek(positionMs: Int64(seconds * 1000))
+            hold(playback)
+            return false
+        case .next:
+            _ = party.next()
+        case .previous:
+            _ = party.previous()
+        case .play(let entries, let index, let shuffled):
+            guard entries.indices.contains(index) else { return false }
+            guard !entries[index].isLocal, let chosen = entries[index].videoId else {
+                onRefused?(String(localized: "Files on this device can’t be played in a party"))
+                return true
+            }
+            var list = shareable(entries)
+            if shuffled { list.shuffle() }
+            let start = shuffled ? 0 : list.firstIndex { $0.videoId == chosen } ?? 0
+            // A window around the chosen song: a whole library would not fit in a frame.
+            let lower = max(0, start - 20)
+            let window = Array(list[lower..<min(list.count, lower + 200)])
+            reloadAfterSeq = playback.seq
+            pausedByParty = false
+            _ = party.setQueue(items: window, queueIndex: Int32(start - lower))
+        case .add(let entries, let next):
+            let tracks = shareable(entries)
+            if tracks.isEmpty {
+                onRefused?(String(localized: "Files on this device can’t be played in a party"))
+            } else {
+                _ = party.queueAdd(tracks: tracks, playNext: next)
+            }
+        case .ended:
+            // The server moves on by itself when it knows how long the song is.
+            if state.isHost, playback.track?.durationMs == nil,
+               Int(playback.queueIndex) + 1 < Int(playback.queueLength) {
+                _ = party.next()
+            }
+        }
+        return true
+    }
+
+    private func shareable(_ entries: [QueueEntry]) -> [PartyTrack] {
+        var seen = Set<String>()
+        return entries.compactMap { entry in
+            guard !entry.isLocal, entry.videoId != nil else { return nil }
+            let track = entry.asPartyTrack()
+            return seen.insert(track.videoId).inserted ? track : nil
+        }
+    }
+
+    private func hold(_ playback: PartyPlayback) {
+        held = (playback.seq, PartySocket.localNowMs())
+    }
+
+    /// The host's own music becomes the party's when the party starts empty.
+    private func seed(_ state: PartyState) {
+        guard !seeded else { return }
+        seeded = true
+        guard state.isHost, state.queue.items.isEmpty,
+              let current = controller.current, !current.isLocal, let videoId = current.videoId else { return }
+        let upcoming = Array(controller.queue.drop { $0.id != current.id })
+        let tracks = Array(shareable(upcoming.isEmpty ? [current] : upcoming).prefix(200))
+        let party = PartyCoordinator.shared
+        loadedVideoId = videoId
+        _ = party.setQueue(items: tracks, queueIndex: 0)
+        _ = party.seek(positionMs: Int64(controller.position * 1000))
+        if !controller.isPlaying {
+            pausedByParty = true
+            _ = party.pause()
+        }
+        hold(state.playback)
+    }
+
     // MARK: - The tick
 
     private func reconcile() {
@@ -159,6 +291,23 @@ final class PartySync {
             return
         }
         let playback = state.playback
+        // Before the first frame there is nothing to follow.
+        guard state.connection == PartyConnection.live else { return }
+
+        if let held {
+            if playback.seq == held.seq, PartySocket.localNowMs() - held.atMs < 2_000 { return }
+            self.held = nil
+        }
+        if let seq = reloadAfterSeq, playback.seq > seq {
+            reloadAfterSeq = nil
+            loadedVideoId = nil
+        }
+        // The same song again after it ran out here (played again from the start).
+        if playback.isPlaying, let track = playback.track, track.videoId == loadedVideoId,
+           controller.state == .stopped, let duration = track.durationMs?.int64Value,
+           (partyPositionMs ?? duration) < duration - 3_000 {
+            loadedVideoId = nil
+        }
 
         // 1. The track. Nothing else means anything until the right song is loaded.
         if let track = playback.track, track.videoId != loadedVideoId {
@@ -168,11 +317,18 @@ final class PartySync {
         }
         // A party with no track at all, and something of ours playing, means the
         // party is empty rather than that we should carry on alone.
-        if playback.track == nil, loadedVideoId != nil {
-            controller.pauseForBackground()
-            loadedVideoId = nil
+        if playback.track == nil {
+            if loadedVideoId != nil {
+                controller.pauseForBackground()
+                loadedVideoId = nil
+            } else {
+                seed(state)
+            }
             return
         }
+        // Seeking a song that is still loading does nothing but use up the
+        // judge's cooldown.
+        if controller.state == .buffering, playback.isPlaying { return }
 
         let now = PartySocket.localNowMs()
 
@@ -195,7 +351,7 @@ final class PartySync {
         let decision = judge.onTick(
             partyPositionMs: partyPosition,
             localPositionMs: Int64(controller.position * 1000),
-            localIsPlaying: controller.isPlaying,
+            localIsPlaying: controller.isPlaying || controller.state == .buffering,
             partyIsPlaying: playback.isPlaying,
             nowMs: now
         )
@@ -210,7 +366,7 @@ final class PartySync {
             controller.withLocalIntentSuppressed {
                 controller.seek(to: Double(seek.seekToMs) / 1000)
             }
-        } else if decision is PartyDriftJudgeDecisionPause, controller.isPlaying {
+        } else if decision is PartyDriftJudgeDecisionPause {
             pausedByParty = true
             controller.withLocalIntentSuppressed {
                 controller.togglePlayPause()
@@ -254,7 +410,7 @@ final class PartySync {
         )
         pausedByParty = false
         loadedVideoId = track.videoId
-        controller.play([entry], at: 0)
+        controller.play([entry], at: 0, shuffleRequested: false)
     }
 
     private var lastPublishedMs: Int64 = -1

@@ -1,6 +1,9 @@
 import SwiftUI
 import Observation
 import BitChordShared
+#if os(macOS)
+import AppKit
+#endif
 
 extension Notification.Name {
     static let partyMembershipDidChange = Notification.Name("BitChordPartyMembershipDidChange")
@@ -32,6 +35,7 @@ final class PartyStore {
     private(set) var state: PartyState = PartyCoordinator.shared.session.current {
         didSet {
             guard oldValue.inParty != state.inParty else { return }
+            if !state.inParty { restoreInviteServer() }
             NotificationCenter.default.post(name: .partyMembershipDidChange, object: nil)
         }
     }
@@ -182,6 +186,8 @@ final class PartyStore {
         let session = PartyCoordinator.shared.session
         let playback = session.current.playback
         guard session.current.clockSynced else { return nil }
+        // A paused party does not move, however long ago it was paused.
+        guard playback.isPlaying else { return playback.positionMs }
         return session.correctedPosition(playback: playback, localNowMs: PartySocket.localNowMs())
     }
 
@@ -246,6 +252,22 @@ final class PartyStore {
         AppSettings.shared.setListenTogetherServer(value: value)
     }
 
+    /// The listener's own address, kept while an invite has this device elsewhere.
+    @ObservationIgnored private var serverBeforeInvite: String?
+
+    /// Point at the server an invite names, for as long as that party lasts.
+    func useInviteServer(_ value: String) {
+        guard value != configuredServer else { return }
+        if serverBeforeInvite == nil { serverBeforeInvite = configuredServer }
+        setConfiguredServer(value)
+    }
+
+    private func restoreInviteServer() {
+        guard let previous = serverBeforeInvite else { return }
+        serverBeforeInvite = nil
+        setConfiguredServer(previous)
+    }
+
     /// Whether an address is usable, and what is wrong with it if not.
     func serverProblem(_ raw: String) -> String? { PartyCoordinator.shared.serverProblem(raw: raw) }
 
@@ -286,6 +308,7 @@ final class PartyStore {
 
     func joinInvite(link: String, nickname: String) async throws {
         setNickname(nickname)
+        if let server = JamInviteLink.shared.parseInvite(value: link)?.serverUrl { useInviteServer(server) }
         do {
             _ = try await joinInviteMembership(link: link, nickname: nickname)
             failure = nil
@@ -324,6 +347,7 @@ final class PartyStore {
 
     #if os(macOS)
     @ObservationIgnored private var localServer: LocalPartyServer?
+    @ObservationIgnored private var quitObserver: NSObjectProtocol?
     /// The listener's own server address, put back when the local party ends.
     @ObservationIgnored private var serverBeforeLocal: String?
 
@@ -345,6 +369,18 @@ final class PartyStore {
         serverBeforeLocal = configuredServer
         setConfiguredServer(address)
         localServer = server
+        // Quitting the app ends the party, and the guests should be told.
+        if quitObserver == nil {
+            quitObserver = NotificationCenter.default.addObserver(
+                forName: NSApplication.willTerminateNotification, object: nil, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, self.hostingLocally else { return }
+                    self.stopLocal()
+                    Thread.sleep(forTimeInterval: 0.3)
+                }
+            }
+        }
         server.onEnded = { [weak self] in
             Task { @MainActor in
                 self?.stopLocal()
@@ -395,7 +431,16 @@ final class PartyStore {
     func next() { PartyCoordinator.shared.next() }
     func previous() { PartyCoordinator.shared.previous() }
     func seek(toMs ms: Int64) { PartyCoordinator.shared.seek(positionMs: ms) }
-    func setMaxMembers(_ count: Int32) { PartyCoordinator.shared.setMaxMembers(count: count) }
+    func setMaxMembers(_ count: Int32) {
+        Task {
+            // Right after a create the socket is not up yet, and a frame sent
+            // then is dropped.
+            for _ in 0..<50 where PartyCoordinator.shared.session.current.connection != PartyConnection.live {
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            _ = PartyCoordinator.shared.setMaxMembers(count: count)
+        }
+    }
     func setHostOnlyControl(_ on: Bool) { PartyCoordinator.shared.setHostOnlyControl(enabled: on) }
     func kick(_ memberId: String) { PartyCoordinator.shared.kick(memberId: memberId) }
     func addToPartyQueue(_ entry: QueueEntry) { PartyCoordinator.shared.queueAdd(tracks: [entry.asPartyTrack()], playNext: false) }

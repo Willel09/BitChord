@@ -127,6 +127,9 @@
   Api.prototype.artists = function (o) { o = o || {}; return this.get('/api/artists' + qs({ offset: o.offset, limit: o.limit })); };
   Api.prototype.artist = function (id) { return this.get('/api/artists/' + seg(id)); };
   Api.prototype.tracks = function (o) { o = o || {}; return this.get('/api/tracks' + qs({ offset: o.offset, limit: o.limit })); };
+  Api.prototype.playlists = function () { return this.get('/api/playlists'); };
+  Api.prototype.playlist = function (id) { return this.get('/api/playlists/' + seg(id)); };
+  Api.prototype.lyrics = function (id) { return this.get('/api/tracks/' + seg(id) + '/lyrics'); };
   Api.prototype.search = function (q) { return this.get('/api/search' + qs({ q: q })); };
   Api.prototype.shuffle = function (limit) { return this.get('/api/shuffle' + qs({ limit: limit })); };
   Api.prototype.rescan = function () { return this.request('POST', '/api/rescan', {}); };

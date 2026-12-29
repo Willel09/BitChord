@@ -43,7 +43,7 @@ struct WidgetShortcut: Codable, Hashable, Identifiable {
     /// Opens it in the app: `bitchord://open-page?id=…` or `bitchord://play-track?id=…`.
     var link: String
 
-    static func load(from defaults: UserDefaults?) -> [WidgetShortcut] {
+    static func load(from defaults: WidgetDefaults?) -> [WidgetShortcut] {
         guard let data = defaults?.data(forKey: WidgetKeys.shortcuts),
               let items = try? JSONDecoder().decode([WidgetShortcut].self, from: data) else { return [] }
         return items
@@ -54,9 +54,7 @@ struct WidgetShortcut: Codable, Hashable, Identifiable {
 /// the widget (reader). Widgets may not fetch remote URLs, so every cover
 /// they draw must be one of these local files.
 enum WidgetArtworkFiles {
-    static var container: URL? {
-        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: BitChordAppGroup.id)
-    }
+    static var container: URL? { BitChordAppGroup.container }
 
     static func url(_ file: String) -> URL? {
         // Only a bare name: never let a stored value walk out of the container.

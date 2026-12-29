@@ -90,7 +90,7 @@ extension NowPlayingView {
             .sharedBackgroundVisibility(.hidden)
             ToolbarItem(placement: .navigation) {
                 MacFullScreenButton()
-                    .buttonStyle(.plain)
+                    .buttonStyle(PlayerPressStyle())
                     .frame(width: 32, height: 32)
                     .glassEffect(.regular.interactive(), in: Circle())
             }
@@ -165,7 +165,7 @@ extension NowPlayingView {
                 .frame(width: 32, height: 32)
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PlayerPressStyle())
         .keyboardShortcut(.cancelAction)
         .labelStyle(.iconOnly)
         .help("Back to Library")

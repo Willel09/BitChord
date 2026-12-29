@@ -1,24 +1,52 @@
 import SwiftUI
 
-extension PlaybackController {
-    var shuffleSymbol: String { "shuffle" }
-    // Localized here: these Strings go to String-taking APIs (Label, help,
-    // accessibility labels) that show them verbatim.
-    var shuffleLabel: String { shuffleEnabled ? String(localized: "Shuffle on") : String(localized: "Shuffle off") }
-    var smartShuffleLabel: String {
-        smartShuffleEnabled ? String(localized: "Smart Shuffle on") : String(localized: "Smart Shuffle off")
+/// The one Shuffle button's three positions.
+enum ShuffleState: CaseIterable {
+    case off, shuffle, smart
+
+    var next: ShuffleState {
+        switch self {
+        case .off: .shuffle
+        case .shuffle: .smart
+        case .smart: .off
+        }
     }
 }
 
-struct SmartShuffleToggle: View {
+extension PlaybackController {
+    var shuffleState: ShuffleState {
+        smartShuffleEnabled ? .smart : shuffleEnabled ? .shuffle : .off
+    }
+
+    func setShuffleState(_ state: ShuffleState) {
+        setShuffle(enabled: state != .off, smart: state == .smart)
+    }
+
+    /// Off → Shuffle → Smart Shuffle → Off.
+    func cycleShuffle() {
+        LoadingMonitor.shared.noteAction(#function)
+        setShuffleState(shuffleState.next)
+    }
+
+    var shuffleSymbol: String { "shuffle" }
+    // Localized here: these Strings go to String-taking APIs (Label, help,
+    // accessibility labels) that show them verbatim.
+    var shuffleLabel: String {
+        switch shuffleState {
+        case .off: String(localized: "Shuffle off")
+        case .shuffle: String(localized: "Shuffle on")
+        case .smart: String(localized: "Smart Shuffle on")
+        }
+    }
+}
+
+/// The Shuffle button as a menu row: names the state, picking it moves on.
+struct ShuffleMenuButton: View {
     let controller: PlaybackController
 
     var body: some View {
-        Toggle(isOn: Binding(
-            get: { controller.smartShuffleEnabled },
-            set: { controller.setShuffle(enabled: controller.shuffleEnabled, smart: $0) }
-        )) {
-            Label("Smart Shuffle", systemImage: "sparkles")
+        Button(controller.shuffleLabel, systemImage: controller.shuffleState == .smart ? "sparkles" : "shuffle") {
+            controller.cycleShuffle()
         }
     }
 }

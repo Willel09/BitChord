@@ -27,6 +27,7 @@ extension PlaybackController {
     ) {
         noteLocalIntent()
         guard entries.indices.contains(index) else { return }
+        if partyTakes(.play(entries, at: index, shuffled: shuffleStart)) { return }
         let entry = entries[index]
         if boundedContext, current?.id == entry.id, playbackContextID == contextID,
            !shuffleStart, shuffleRequested == nil || shuffleRequested == shuffleEnabled,
@@ -87,8 +88,8 @@ extension PlaybackController {
                                         history: () -> ListeningStore.RankingHistory) -> [QueueEntry] {
         PlaybackQueuePolicy.orderList(
             entries, after: index, automix: automix, shuffle: shuffle,
-            scores: automix ? tasteScores(entries, history: history()) : [],
-            history: shuffle && !automix ? SmartShuffleBridge.recentPlays(history) : [:]
+            scores: automix && !shuffle ? tasteScores(entries, history: history()) : [],
+            history: shuffle ? SmartShuffleBridge.recentPlays(history) : [:]
         )
     }
 
@@ -161,10 +162,11 @@ extension PlaybackController {
     /// only fetched when the queue ran low — then appended in playlist order
     /// after the shuffled first page. So Shuffle always played the same ~100
     /// newest songs first. With Shuffle on, the remaining pages are fetched
-    /// up front (a few small JSON pages; fewer under Data Saver) and each one
-    /// is shuffled into the part of the list that has not played yet.
+    /// up front (small JSON pages) and each one is shuffled into the part of
+    /// the list that has not played yet.
     func fetchShuffleContinuationIfNeeded() {
-        let cap = DataSaver.isOn ? 3 : 15
+        // A runaway guard only (about 10,000 songs); the whole list is the point.
+        let cap = 100
         guard shuffleEnabled, !DJSet.ownsContext(playbackContextID),
               shuffleContinuationPages < cap,
               playbackContextContinuation?.isEmpty == false,
@@ -173,19 +175,22 @@ extension PlaybackController {
         fetchContextContinuation()
     }
 
-    /// New rows from a continuation page, shuffled in among the not yet
-    /// materialized rows of the list (what is already in the visible queue
-    /// stays where it is).
+    /// New rows from a continuation page, shuffled in with everything of the
+    /// list that is not committed to play next.
     private func shuffledIntoRemainder(_ additions: [QueueEntry]) {
         let cursor = min(contextWindowCursor, contextWindowEntries.count)
-        let rest = Array(contextWindowEntries[cursor...]) + additions
         let anchor = queue.indices.contains(playingIndex) ? playingIndex : max(0, queue.count - 1)
-        let order = PlaybackQueuePolicy.smartShuffled(
-            Array(queue.count..<(queue.count + rest.count)), in: queue + rest, after: anchor,
+        let mixed = PlaybackQueuePolicy.shufflingContinuation(
+            queue, after: anchor, remainder: Array(contextWindowEntries[cursor...]), additions: additions,
             history: SmartShuffleBridge.recentPlays { ListeningStore.shared.rankingHistory()() }
         )
-        let mixed = order.map { (queue + rest)[$0] }
-        contextWindowEntries = Array(contextWindowEntries[..<cursor]) + mixed
+        contextWindowEntries = Array(contextWindowEntries[..<cursor]) + mixed.remainder
+        if mixed.queue != queue {
+            queue = mixed.queue
+            queueEditRevision &+= 1
+            queueUndoManager.invalidate()
+            syncEngineQueueNext()
+        }
     }
 
     var automixSequencingEnabled: Bool {
@@ -558,6 +563,7 @@ extension PlaybackController {
     func playNext(_ entries: [QueueEntry]) {
         guard !entries.isEmpty else { return }
         noteLocalIntent()
+        if partyTakes(.add(entries, next: true)) { return }
         let wasEmpty = queue.isEmpty
         let prepared = entries.map { entry -> QueueEntry in
             var entry = entry
@@ -658,6 +664,7 @@ extension PlaybackController {
     /// then simply sat there until Next was pressed.
     func addToQueue(_ entry: QueueEntry) {
         noteLocalIntent()
+        if partyTakes(.add([entry], next: false)) { return }
         let wasEmpty = queue.isEmpty
         var entry = entry
         entry.smartSuggestion = nil
@@ -873,7 +880,8 @@ extension PlaybackController {
         case .manual:
             return PlaybackQueuePolicy.upcomingIndices(queue, after: playingIndex, tier: .user).map { queue[$0] }
         case .context:
-            return PlaybackQueuePolicy.upcomingIndices(queue, after: playingIndex, tier: .context).map { queue[$0] }
+            // Smart Shuffle's picks are not part of the list being played.
+            return PlaybackQueuePolicy.listIndices(queue, after: playingIndex).map { queue[$0] }
         case .autoplay:
             return PlaybackQueuePolicy.upcomingIndices(queue, after: playingIndex, tier: .autoplay).map { queue[$0] }
         }

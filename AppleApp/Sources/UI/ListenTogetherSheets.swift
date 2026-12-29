@@ -479,7 +479,7 @@ struct JoinConfirmSheet: View {
                 // came from is actually known. Already being in a party then means a
                 // switch, which keeps this device where it is if the new party turns
                 // it away.
-                party.setConfiguredServer(server)
+                party.useInviteServer(server)
             }
             try await party.join(code: preview.code, nickname: nickname)
             dismiss()

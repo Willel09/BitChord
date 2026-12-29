@@ -61,7 +61,7 @@ struct MediaWidgetProvider: TimelineProvider {
 /// inside WidgetKit's per-widget image budget. Problems are left in the
 /// group defaults for the app's diagnostics log.
 enum WidgetArtworkReader {
-    static func cover(defaults: UserDefaults, displaySize: CGSize) -> Data? {
+    static func cover(defaults: WidgetDefaults, displaySize: CGSize) -> Data? {
         let candidates = [
             defaults.string(forKey: WidgetKeys.artworkFile).flatMap(WidgetArtworkFiles.url),
             defaults.string(forKey: WidgetKeys.artworkPath).map { URL(fileURLWithPath: $0) },
@@ -70,7 +70,7 @@ enum WidgetArtworkReader {
         return load(candidates, maxEdge: maxEdge(for: displaySize), defaults: defaults)
     }
 
-    static func load(_ urls: [URL], maxEdge: Int, defaults: UserDefaults?) -> Data? {
+    static func load(_ urls: [URL], maxEdge: Int, defaults: WidgetDefaults?) -> Data? {
         var problem: String?
         for url in urls {
             do {

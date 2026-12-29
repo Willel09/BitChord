@@ -94,7 +94,9 @@ final class WidgetShortcutsPublisher {
         let keep = Set(all.compactMap(\.artworkFile))
         writeQueue.async {
             guard let data = try? JSONEncoder().encode(all) else { return }
-            BitChordAppGroup.defaults?.set(data, forKey: WidgetKeys.shortcuts)
+            let defaults = BitChordAppGroup.defaults
+            defaults?.set(data, forKey: WidgetKeys.shortcuts)
+            defaults?.synchronize()
             WidgetArtworkFiles.prune(prefix: "widget-pin-", keeping: keep)
             WidgetArtworkFiles.prune(prefix: "widget-recent-", keeping: keep)
         }

@@ -255,7 +255,7 @@ extension NowPlayingView {
                     )
                 }
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PlayerPressStyle(halo: false))
             .accessibilityLabel("Back to player")
             .padding(.top, 8)
             .padding(.bottom, 4)

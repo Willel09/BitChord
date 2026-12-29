@@ -50,7 +50,12 @@ final class ConnectURLSessionTransport: ConnectTransport, @unchecked Sendable {
         components.port = Int(port)
         components.path = ConnectProtocol.path
         guard let url = components.url else { return nil }
-        task = URLSession.shared.webSocketTask(with: url)
+        // A paused peer sends nothing, and URLSession's default 60 s request
+        // timeout would drop the link for being quiet.
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 7 * 24 * 3600
+        task = URLSession.shared.webSocketTask(with: request)
+        task.maximumMessageSize = 4 * 1024 * 1024
     }
 
     func start() {
@@ -476,9 +481,11 @@ final class ConnectListener: @unchecked Sendable {
         /// The stored pairing key for a peer id, nil when never paired.
         var keyForPeer: (String) -> Data? = { _ in nil }
         var saveKey: (ConnectHello, Data) -> Void = { _, _ in }
-        /// True while a session is already up, so a second dialler is told
-        /// `busy` instead of replacing the live link.
-        var isBusy: () -> Bool = { false }
+        /// True while a session with a *different* device is up, so a second
+        /// dialler is told `busy`. The linked peer itself may dial again (it
+        /// slept, or changed network) and replaces its own dead link once it
+        /// has proved the pairing key.
+        var isBusy: (String) -> Bool = { _ in false }
         /// A dialler is pairing. The completion must be called exactly once
         /// with the user's decision; the manager also answers false when its
         /// own 90-second window lapses.
@@ -491,6 +498,7 @@ final class ConnectListener: @unchecked Sendable {
     private let queue = DispatchQueue(label: "app.bitchord.connect.listener")
     private var listener: NWListener?
     private var preferredPortFailed = false
+    private var sequence = 0
 
     init(configuration: Configuration) {
         self.configuration = configuration
@@ -506,23 +514,50 @@ final class ConnectListener: @unchecked Sendable {
         listener = nil
     }
 
+    /// False once the system has torn the socket down, as iOS may while the
+    /// app is suspended.
+    var isAlive: Bool {
+        switch listener?.state {
+        case .ready, .setup: return true
+        default: return false
+        }
+    }
+
+    /// Changes one TXT value, which paired devices see as a Bonjour event and
+    /// take as "try me now". Nothing polls on either side.
+    func readvertise() {
+        sequence += 1
+        listener?.service = makeService()
+    }
+
+    private func makeService() -> NWListener.Service {
+        var txtRecord = NWTXTRecord()
+        txtRecord["id"] = ConnectIdentity.id
+        txtRecord["name"] = ConnectIdentity.name
+        txtRecord["s"] = String(sequence)
+        return NWListener.Service(
+            name: ConnectIdentity.name,
+            type: ConnectProtocol.service,
+            domain: nil,
+            txtRecord: txtRecord
+        )
+    }
+
     private func startListener(on port: UInt16) {
-        let parameters = NWParameters.tcp
+        // Kernel keepalives find a peer that vanished without closing.
+        let tcp = NWProtocolTCP.Options()
+        tcp.enableKeepalive = true
+        tcp.keepaliveIdle = 60
+        tcp.keepaliveInterval = 15
+        tcp.keepaliveCount = 4
+        let parameters = NWParameters(tls: nil, tcp: tcp)
         let webSocket = NWProtocolWebSocket.Options()
         webSocket.autoReplyPing = true
         parameters.defaultProtocolStack.applicationProtocols.insert(webSocket, at: 0)
 
         do {
             let listener = try NWListener(using: parameters, on: NWEndpoint.Port(rawValue: port) ?? .any)
-            var txtRecord = NWTXTRecord()
-            txtRecord["id"] = ConnectIdentity.id
-            txtRecord["name"] = ConnectIdentity.name
-            listener.service = NWListener.Service(
-                name: ConnectIdentity.name,
-                type: ConnectProtocol.service,
-                domain: nil,
-                txtRecord: txtRecord
-            )
+            listener.service = makeService()
             listener.newConnectionHandler = { [weak self] connection in
                 self?.accept(connection)
             }
@@ -553,11 +588,6 @@ final class ConnectListener: @unchecked Sendable {
     private func accept(_ connection: NWConnection) {
         let transport = ConnectNWConnectionTransport(connection: connection)
         transport.start(queue: queue)
-        guard !configuration.isBusy() else {
-            sendError(transport, code: "busy", message: "This device is already connected")
-            transport.close(reason: "busy")
-            return
-        }
         Task { await runHandshake(transport) }
     }
 
@@ -574,6 +604,11 @@ final class ConnectListener: @unchecked Sendable {
         guard hello.v == ConnectProtocol.version else {
             sendError(transport, code: "version", message: "This device speaks Connect v\(hello.v)")
             transport.close(reason: "bye")
+            return
+        }
+        guard !configuration.isBusy(hello.id) else {
+            sendError(transport, code: "busy", message: "This device is already connected")
+            transport.close(reason: "busy")
             return
         }
         guard let clientNonce = Data(base64Encoded: hello.nonce) else {

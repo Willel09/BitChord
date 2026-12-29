@@ -57,6 +57,11 @@ enum PlayerLayout {
     /// Desktop windows need room for both the player deck and a wide lyric or
     /// queue column. This is intentionally separate from the iPad page width.
     static let macLandscapeMaxWidth: CGFloat = 1440
+    /// The ceiling once a window is larger than that (full screen).
+    static let macFullScreenMaxWidth: CGFloat = 1900
+    /// From this window width lyrics and Up Next sit side by side rather than
+    /// stacked: a full-screen 13-inch laptop is wide enough.
+    static let sideBySidePanesMinWidth: CGFloat = 1400
 
     /// Gutter either side of the columns, in a landscape window.
     static let landscapeGutter: CGFloat = 30

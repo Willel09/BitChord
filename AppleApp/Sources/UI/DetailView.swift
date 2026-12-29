@@ -49,6 +49,11 @@ struct DetailView: View {
     /// succeeds, so this is what keeps duplicate requests out.
     @State private var loadingMore = false
     @State private var loadMoreTask: Task<Void, Never>?
+    /// Set when reading the remaining pages for filter/sort failed.
+    @State private var pagingFailed = false
+    @State private var pagingAttempt = 0
+    @State private var removingDuplicates = false
+    @State private var selectingAll = false
     @State private var pageRequestID = UUID()
     @State private var suggested: [DetailPageModel.SongPayload] = []
     @Environment(AuthController.self) private var auth
@@ -209,6 +214,13 @@ struct DetailView: View {
             page?.songs.removeAll { $0.setVideoId == id }
         }
         .onChange(of: controller.playbackContextRevision) { _, _ in mirrorPlaybackContext() }
+        // Filtering and sorting look at every song, so read all the pages.
+        .task(id: allPagesKey) {
+            guard needsAllSongs, !loading else { return }
+            pagingFailed = false
+            let complete = await loadAllPages()
+            if !Task.isCancelled { pagingFailed = !complete }
+        }
         .task(id: signatureLookupKey) {
             await loadArtistSignature()
         }
@@ -894,15 +906,10 @@ struct DetailView: View {
     }
 
     private var shuffleControl: some View {
-        HStack(spacing: isWide ? 20 : 8) {
-            CircleIconButton(icon: Image(.bchShuffle), label: controller.shuffleLabel, active: controller.shuffleEnabled) {
-                controller.toggleShuffle()
-            }
-            CircleIconButton(icon: Image(systemName: "sparkles"), label: controller.smartShuffleLabel,
-                             active: controller.smartShuffleEnabled) {
-                controller.toggleSmartShuffle()
-            }
+        CircleIconButton(icon: Image(.bchShuffle), label: controller.shuffleLabel, active: controller.shuffleEnabled) {
+            controller.cycleShuffle()
         }
+        .modifier(SmartShuffleBadge(shown: controller.shuffleState == .smart))
     }
 
     private func playContext(_ page: DetailPageModel) {
@@ -973,7 +980,7 @@ struct DetailView: View {
                     privacyPresented = true
                 }
                 Button("Remove Duplicates") {
-                    Task { await removeDuplicates(page) }
+                    Task { await removeDuplicates() }
                 }
                 Button("Delete Playlist", role: .destructive) {
                     confirmDelete(page)
@@ -1241,6 +1248,42 @@ struct DetailView: View {
         !(continuation ?? "").isEmpty
     }
 
+    private var needsAllSongs: Bool {
+        !filter.isEmpty || (page.map { activeSort($0) != .custom } ?? false) || removingDuplicates
+            || selectingAll
+    }
+
+    private var allPagesKey: String {
+        "\(needsAllSongs)|\(loading)|\(pageRequestID)|\(pagingAttempt)"
+    }
+
+    private func loadAllPages() async -> Bool {
+        await PlaylistPaging.readAll(token: { continuation }) {
+            requestMoreIfNeeded()
+            await loadMoreTask?.value
+        }
+    }
+
+    /// Shown while the list is filtered, sorted or de-duplicated and pages are
+    /// still missing, so partial results do not read as the whole answer.
+    @ViewBuilder
+    private var allSongsStatus: some View {
+        if needsAllSongs, hasMoreSongs {
+            HStack(spacing: 8) {
+                if pagingFailed {
+                    Text("Couldn't load all songs")
+                    Button("Try Again") { pagingAttempt += 1 }
+                } else {
+                    ProgressView().controlSize(.small)
+                    Text("Loading all songs…")
+                }
+            }
+            .scaledFont(size: 13, weight: .medium, relativeTo: .callout)
+            .foregroundStyle(DS.Palette.textSubdued)
+            .frame(maxWidth: .infinity, minHeight: 44)
+        }
+    }
+
     /// The four-digit year in a page subtitle, when it has one.
     private func releaseYear(_ page: DetailPageModel) -> String? {
         page.subtitle
@@ -1437,6 +1480,8 @@ struct DetailView: View {
             selection: $selection,
             allRowIDs: orderedSongs(page).map(\.rowID),
             canRemove: owned,
+            hasMore: hasMoreSongs,
+            selectAll: { Task { await selectAllSongs() } },
             play: {
                 let entries = selectedSongs(page).map { toEntry($0, fallbackArt: fallback) }
                 guard !entries.isEmpty else { return }
@@ -1464,6 +1509,21 @@ struct DetailView: View {
             },
             remove: { confirmRemoveSelected(page) }
         )
+    }
+
+    /// Select All means the whole playlist, so read the remaining pages first.
+    private func selectAllSongs() async {
+        guard !selectingAll else { return }
+        let generation = PageSession.generation()
+        selectingAll = true
+        defer { selectingAll = false }
+        let complete = await loadAllPages()
+        guard generation == PageSession.generation(), !Task.isCancelled, selection != nil else { return }
+        guard complete, let page else {
+            toast.show(String(localized: "Couldn't load all songs"), kind: .failure)
+            return
+        }
+        selection = Set(orderedSongs(page).map(\.rowID))
     }
 
     private func confirmRemoveSelected(_ page: DetailPageModel) {
@@ -1505,6 +1565,8 @@ struct DetailView: View {
         let owned = page.playlistOwned == true && filter.isEmpty && activeSort(page) == .custom && selection == nil
         // Smart Shuffle's picks live in the queue only: the playlist page
         // shows the playlist itself, nothing mixed in that looks part of it.
+
+        allSongsStatus
 
         if kind(of: page) == .artist {
             VStack(alignment: .leading, spacing: 8) {
@@ -1551,6 +1613,15 @@ struct DetailView: View {
                     .onMove { source, dest in
                         Task { await reorder(from: source, to: dest) }
                     }
+                    #if os(iOS)
+                    // Edit mode's red minus: the quick way to clear out songs.
+                    .onDelete { offsets in
+                        guard auth.signedIn, let index = offsets.first, songs.indices.contains(index),
+                              let setVideoId = songs[index].setVideoId else { return }
+                        PlaylistRemoval.confirm(entry: toEntry(songs[index], fallbackArt: fallback),
+                                                playlistBrowseId: browseId, setVideoId: setVideoId, toast: toast)
+                    }
+                    #endif
                 }
                 .listStyle(.plain)
                 .scrollContentBackground(.hidden)
@@ -1565,10 +1636,10 @@ struct DetailView: View {
                 // in one — see the note in `NowPlayingView.UpNextPane`.
                 .environment(\.editMode, $editMode)
                 .safeAreaInset(edge: .top, spacing: 0) {
-                    if songs.count > 1 {
+                    if !songs.isEmpty {
                         HStack {
                             Spacer()
-                            Button(editMode == .active ? "Done" : "Reorder") {
+                            Button(editMode == .active ? "Done" : "Edit") {
                                 withAnimation {
                                     editMode = editMode == .active ? .inactive : .active
                                 }
@@ -1601,12 +1672,12 @@ struct DetailView: View {
                 .rowKeyboardNavigation(ids: songs.map { toEntry($0, fallbackArt: fallback).id })
             } else {
                 #if os(iOS)
-                if owned, songs.count > 1 {
+                if owned, !songs.isEmpty {
                     // The reorderable List builds every row (and so pages the
                     // whole playlist in); it is only used while reordering.
                     HStack {
                         Spacer()
-                        Button("Reorder") { withAnimation { editMode = .active } }
+                        Button("Edit") { withAnimation { editMode = .active } }
                             .scaledFont(size: 14, weight: .bold, relativeTo: .callout)
                             .foregroundStyle(DS.Palette.textPrimary)
                             .frame(minHeight: 44)
@@ -2053,12 +2124,16 @@ struct DetailView: View {
     // The queue is a snapshot. Replaying it over an editable page restores
     // deleted rows and can replace the original playlist IDs with playback IDs.
     private var mirrorsPlayback: Bool {
-        page?.playlistOwned != true && controller.ownsPlaybackContextWindow(browseId)
+        page?.playlistOwned != true && !needsAllSongs && controller.ownsPlaybackContextWindow(browseId)
     }
 
     private func mirrorPlaybackContext() {
         guard mirrorsPlayback, var page else { return }
-        page.songs = controller.playbackContextEntries.compactMap { entry in
+        // Filtering or Select All may have read further than playback has:
+        // never drop rows the page already shows.
+        let entries = controller.playbackContextEntries
+        guard entries.count >= page.songs.count else { return }
+        page.songs = entries.compactMap { entry in
             guard let videoId = entry.videoId else { return nil }
             return DetailPageModel.SongPayload(
                 videoId: videoId,
@@ -2176,15 +2251,30 @@ struct DetailView: View {
         }
     }
 
-    private func removeDuplicates(_ page: DetailPageModel) async {
+    private func removeDuplicates() async {
+        guard !removingDuplicates else { return }
         let generation = PageSession.generation()
+        removingDuplicates = true
+        defer { removingDuplicates = false }
+        let complete = await loadAllPages()
+        guard generation == PageSession.generation(), !Task.isCancelled else { return }
+        guard complete, let page else {
+            toast.show(String(localized: "Couldn't load all songs"), kind: .failure)
+            return
+        }
         let pairs = page.songs.compactMap { song -> (setVideoId: String, videoId: String)? in
             guard let setVideoId = song.setVideoId else { return nil }
             return (setVideoId, song.removedVideoId ?? song.videoId)
         }
-        let failure = await LibraryActions.removeDuplicates(playlistId: browseId, songs: pairs)
+        let result = await LibraryActions.removeDuplicates(playlistId: browseId, songs: pairs)
         guard generation == PageSession.generation(), !Task.isCancelled else { return }
-        if let failure { toast.show(failure, kind: .failure) }
+        if let failure = result.failure {
+            toast.show(failure, kind: .failure)
+        } else if result.removed == 0 {
+            toast.show(String(localized: "No duplicates"))
+        } else {
+            toast.show(String(localized: "Removed \(result.removed) duplicates"))
+        }
     }
 
     private func reorder(from source: IndexSet, to dest: Int) async {

@@ -294,10 +294,15 @@ final class PlaybackController {
     }
 #endif
     var canPlayPrevious: Bool {
-        playingIndex > 0 || contextWindowBaseIndex > 0 || (repeatMode == .all && !queue.isEmpty)
+        if partyPress != nil { return current != nil }
+        return playingIndex > 0 || contextWindowBaseIndex > 0 || (repeatMode == .all && !queue.isEmpty)
     }
     var canPlayNext: Bool {
-        playingIndex + 1 < queue.count
+        if partyPress != nil {
+            let playback = PartyStore.shared.state.playback
+            return Int(playback.queueIndex) + 1 < Int(playback.queueLength)
+        }
+        return playingIndex + 1 < queue.count
             || (repeatMode == .all && !queue.isEmpty)
             || (repeatMode == .one && automixEnabled && current != nil)
     }
@@ -1138,6 +1143,15 @@ final class PlaybackController {
     /// A closure rather than a direct reference to the binding, because the controller
     /// is created before anything else exists and a party is not always there.
     @ObservationIgnored var onLocalIntent: (() -> Void)?
+    /// Set while in a Listen Together party. True means the party has taken the press.
+    @ObservationIgnored var partyPress: ((PartyPress) -> Bool)?
+
+    /// Offers a listener's press to the party. False outside one, and for the
+    /// party binding's own moves.
+    func partyTakes(_ press: @autoclosure () -> PartyPress) -> Bool {
+        guard intentSuppression == 0, let partyPress else { return false }
+        return partyPress(press())
+    }
 
     /// How deep the party binding is in the middle of moving the transport itself.
     ///

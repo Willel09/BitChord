@@ -104,6 +104,16 @@ targets:
       - package: Sparkle
         product: Sparkle
         destinationFilters: [macOS]
+    postBuildScripts:
+      # The Mac app installs the TV app and serves music to it (Settings > Samsung TV).
+      - name: Bundle Samsung TV app
+        basedOnDependencyAnalysis: false
+        script: |
+          [ "$PLATFORM_NAME" = macosx ] || exit 0
+          DEST="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/SamsungTV"
+          rm -rf "$DEST"
+          mkdir -p "$DEST"
+          rsync -a --exclude '.*' --exclude __pycache__ "$SRCROOT/../SamsungTV/app" "$SRCROOT/../SamsungTV/companion" "$SRCROOT/../SamsungTV/tools" "$DEST/"
     info:
       path: BitChord-Info.plist
       properties:
@@ -130,6 +140,8 @@ targets:
         # `PlaybackHandoffPayload.activityType`.
         NSUserActivityTypes:
           - app.bitchord.playback
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
         NSBonjourServices:
           - _bitchord._tcp
         NSLocalNetworkUsageDescription: BitChord uses the local network to find your other devices for BitChord Connect remote control and playback handoff, and to join a Listen Together party hosted on a Mac on the same Wi-Fi.

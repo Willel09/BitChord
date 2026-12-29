@@ -114,7 +114,7 @@ extension SettingsView {
                 )) {
                     ForEach(ShuffleMode.allCases) { Text($0.title).tag($0) }
                 }
-                Text("Fewer Repeats picks the shuffle that replays recently heard tracks the latest. Standard is purely random.")
+                Text("Fewer Repeats picks the shuffle that replays recently heard tracks the latest. Standard is a random order that spreads each artist out.")
                     .font(.footnote).foregroundStyle(DS.Palette.textSubdued)
             }
         }

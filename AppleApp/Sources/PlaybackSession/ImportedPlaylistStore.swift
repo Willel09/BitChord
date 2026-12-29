@@ -91,6 +91,7 @@ final class ImportedPlaylistStore {
         playlists.removeAll { $0.id == playlist.id }
         playlists.insert(playlist, at: 0)
         try persist()
+        syncDownload(playlist)
         return playlist
     }
 
@@ -103,6 +104,13 @@ final class ImportedPlaylistStore {
         guard let index = playlists.firstIndex(where: { $0.id == playlist.id }) else { return }
         playlists[index] = playlist
         try persist()
+        syncDownload(playlist)
+    }
+
+    /// A downloaded copy follows edits (order, added and removed songs).
+    private func syncDownload(_ playlist: ImportedPlaylist) {
+        DownloadStore.shared.downloadPlaylist(id: playlist.id, title: playlist.title,
+                                              entries: playlist.tracks.compactMap(\.queueEntry), onlyIfOwned: true)
     }
 
     private func load() {
@@ -199,6 +207,12 @@ struct ImportedPlaylistDetailView: View {
         .listStyle(.plain)
         .navigationTitle(playlist.title)
         .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button("Download All", systemImage: "arrow.down.circle") {
+                    DownloadStore.shared.downloadPlaylist(id: playlist.id, title: playlist.title, entries: playable)
+                }
+                .disabled(playable.isEmpty)
+            }
             ToolbarItem(placement: .primaryAction) {
                 if playlist.tracks.contains(where: { $0.videoId == nil }) {
                     Button {

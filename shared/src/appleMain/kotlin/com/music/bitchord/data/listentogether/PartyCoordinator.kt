@@ -85,7 +85,8 @@ object PartyCoordinator {
         scope = scope,
         client = client,
         localNowMs = { localNowMs() },
-        clientProvider = { url -> ProxyHttpClients.clientFor(url) },
+        // A party server on the local network is never reached through a proxy.
+        clientProvider = { url -> if (isLocalNetworkUrl(url)) client else ProxyHttpClients.clientFor(url) },
     )
     private val membershipStore = PartyMembershipStore.platform()
     private val pseudonymSecretMutex = Mutex()
@@ -394,7 +395,10 @@ object PartyCoordinator {
             _session.recordPong(frame.clientMs, frame.serverMs, localNowMs())
         }
         val applied = _session.apply(frame)
-        if (applied is PartySession.Applied.Queue) _session.queueRefetchSent()
+        if (applied is PartySession.Applied.Queue) {
+            if (frame is PartyFrame.State) askForQueue()
+            _session.queueRefetchSent()
+        }
         if (applied is PartySession.Applied.Left) endMembership()
         publish()
     }
@@ -614,6 +618,15 @@ object PartyCoordinator {
         scope.cancel()
         client.close()
     }
+}
+
+/** Whether [url] names a private IPv4 address. */
+private fun isLocalNetworkUrl(url: String): Boolean {
+    val host = url.substringAfter("://").substringBefore('/').substringBefore(':')
+    val parts = host.split('.').map { it.toIntOrNull() ?: return false }
+    if (parts.size != 4) return false
+    return parts[0] == 10 || parts[0] == 127 || (parts[0] == 192 && parts[1] == 168) ||
+        (parts[0] == 172 && parts[1] in 16..31) || (parts[0] == 169 && parts[1] == 254)
 }
 
 /** Whether [ServerChoice] landed on a fallback rather than on what was configured. */

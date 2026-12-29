@@ -25,7 +25,7 @@ struct BestPartPill: View {
                 } label: {
                     pillLabel
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PlayerPressStyle(halo: false))
                 .accessibilityLabel("Skip to the best part")
                 .accessibilityHint("Jumps to the most replayed part of this song")
                 .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.9)).combined(with: .move(edge: .bottom)))

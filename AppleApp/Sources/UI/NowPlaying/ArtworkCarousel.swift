@@ -76,6 +76,7 @@ struct ArtworkCarousel: View {
             .id(current?.id)
             .transition(.opacity)
             .scaleEffect(scale(at: offset))
+            .rotation3DEffect(tilt(at: offset), axis: (x: 0, y: 1, z: 0), perspective: 0.5)
             .offset(x: offset)
             if neighboursShown, let nextEntry {
                 neighbour(nextEntry, at: offset + pitch)
@@ -94,12 +95,19 @@ struct ArtworkCarousel: View {
         return 1 - (1 - Tuning.neighbourScale) * progress
     }
 
+    /// Covers turn away from the centre as they travel, like a shelf of
+    /// records.
+    private func tilt(at x: CGFloat) -> Angle {
+        .degrees(-Tuning.neighbourTilt * Double(max(-1, min(1, x / pitch))))
+    }
+
     private func neighbour(_ entry: QueueEntry, at x: CGFloat) -> some View {
         ArtworkView(entry: entry, side: side)
             .frame(width: side, height: side)
             .clipShape(.rect(cornerRadius: PlayerArtStyle.radius(for: side), style: .continuous))
             .modifier(SleeveMotion(isPlaying: controller.isPlaying, large: side >= 120))
             .scaleEffect(scale(at: x))
+            .rotation3DEffect(tilt(at: x), axis: (x: 0, y: 1, z: 0), perspective: 0.5)
             .opacity(Double(min(1, max(0, 1 - abs(x) / pitch * 0.6))))
             .offset(x: x)
             .allowsHitTesting(false)

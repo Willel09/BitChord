@@ -64,8 +64,8 @@ check(contextReordered[1].contextOrder == 2 && contextReordered[3].contextOrder 
 check(PlaybackQueuePolicy.reordered(reorderQueue, from: 1, to: 1, within: [1, 2]) == nil, "Reorder rejects positions from another tier")
 check(PlaybackQueuePolicy.reordered(reorderQueue, from: 1, to: 9, within: [1, 3]) == nil, "Reorder rejects an invalid destination")
 let scores = [0.0, 0, 100, 0.1, 0.9, 100]
-let ordered = PlaybackQueuePolicy.orderList(queue, after: 1, automix: true, shuffle: true, scores: scores)
-check(ordered.map(\.id) == ["played", "selected", "manual", "high", "low", "suggestion"], "Automix wins and only sequences unplayed list slots")
+let ordered = PlaybackQueuePolicy.orderList(queue, after: 1, automix: true, shuffle: false, scores: scores)
+check(ordered.map(\.id) == ["played", "selected", "manual", "high", "low", "suggestion"], "Automix only sequences unplayed list slots")
 let rollingQueue = [
     track("now", order: 0), track("committed-a", order: 1), track("committed-b", order: 2),
     track("manual"), track("window-a", order: 3), track("window-b", order: 4),
@@ -78,7 +78,11 @@ let analyzedOnly = PlaybackQueuePolicy.replacing(
     rollingQueue, at: [4, 6], with: [rollingQueue[6], rollingQueue[4]]
 )
 check(analyzedOnly[4...6].map(\.id) == ["window-c", "window-b", "window-a"], "Only analyzed rows move, and only among their original slots")
-check(PlaybackQueuePolicy.orderList(queue, after: 1, automix: true, shuffle: false, scores: scores) == ordered, "Shuffle preference cannot override Automix")
+var automixShuffles = Set<[String]>()
+for _ in 0..<60 {
+    automixShuffles.insert(PlaybackQueuePolicy.orderList(queue, after: 1, automix: true, shuffle: true, scores: scores).map(\.id))
+}
+check(automixShuffles.count == 2, "Shuffle stays random with Automix on; taste ranking does not replace it")
 check(PlaybackQueuePolicy.orderList(ordered, after: 1, automix: false, shuffle: false, scores: scores) == queue, "Ordered mode restores upcoming source order without rewinding history")
 check(PlaybackQueuePolicy.orderList(queue, after: 1, automix: true, shuffle: false, scores: Array(repeating: 0, count: queue.count)) == queue, "Equal affinity preserves source order")
 var sawShuffle = false
@@ -109,6 +113,24 @@ check(PlaybackQueuePolicy.tier(of: smart[4]) == .context && !PlaybackQueuePolicy
 check(PlaybackQueuePolicy.withoutSuggestions(smart, after: 0) == originalQueue, "Turning off restores every original and manual row")
 check(PlaybackQueuePolicy.withoutSuggestions(smart, after: 4)[4] == smart[4], "Turning off leaves a playing recommendation alone")
 check(PlaybackQueuePolicy.interleaved(smart, from: 1, candidates: [track("c")], excluding: []) == smart, "Refill waits for three more originals")
+// A 300-song playlist arriving in pages of 100 while the first page plays.
+var pageQueue = (0..<26).map { (n: Int) in track("p\(n)", order: n) }
+var pageRest = (26..<100).map { (n: Int) in track("p\(n)", order: n) }
+var suggestion = track("pick")
+suggestion.smartSuggestion = true
+pageQueue.insert(suggestion, at: 5)
+for page in [100..<200, 200..<300] {
+    let mixed = PlaybackQueuePolicy.shufflingContinuation(
+        pageQueue, after: 0, remainder: pageRest, additions: page.map { (n: Int) in track("p\(n)", order: n) }
+    )
+    check(Array(mixed.queue.prefix(3)) == Array(pageQueue.prefix(3)) && mixed.queue[5] == suggestion, "A new page leaves the committed rows and suggestions in place")
+    check(mixed.queue.count == pageQueue.count, "A new page does not grow the visible queue")
+    pageQueue = mixed.queue
+    pageRest = mixed.remainder
+}
+let pageIDs = (pageQueue + pageRest).filter { $0.smartSuggestion != true }.map(\.id)
+check(pageIDs.count == 300 && Set(pageIDs) == Set((0..<300).map { "p\($0)" }), "Every song of every page is in the shuffle exactly once")
+check(pageQueue.dropFirst(3).contains { ($0.contextOrder ?? 0) >= 100 }, "The visible queue draws from later pages, not only the first")
 let shuffledSeed = PlaybackQueuePolicy.startingWith(queue, seed: 4)
 check(shuffledSeed.first?.id == "high" && Set(shuffledSeed.map(\.id)) == Set(queue.map(\.id)), "A random Shuffle seed keeps all earlier candidates")
 let mixed = [track("played-auto", autoplay: true), track("seed"), track("manual"), track("old-auto", autoplay: true)]

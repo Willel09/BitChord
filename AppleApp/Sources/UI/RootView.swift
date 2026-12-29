@@ -26,8 +26,10 @@ struct RootView: View {
     @State private var navigator = MacNavigator()
     /// The top bar's search field, live on every page (MacWindowSearch).
     @State private var windowSearch = MacWindowSearch()
-    @State private var macColumns: NavigationSplitViewVisibility = .all
-    @State private var columnsBeforePlayer: NavigationSplitViewVisibility = .all
+    /// The library panel as a rail of icons and covers.
+    @AppStorage(MacSidebar.collapsedKey) private var sidebarCollapsed = false
+    @AppStorage("mac.sidebar.width") private var sidebarWidth = 280.0
+    @State private var widthAtDragStart: Double?
     private var macSide: MacSide {
         get { navigator.side }
         nonmutating set { navigator.side = newValue }
@@ -425,26 +427,15 @@ struct RootView: View {
     /// The Mac window: a real sidebar, a detail column, and the full player over
     /// both.
     ///
-    /// The sidebar is a `NavigationSplitView` rather than the adaptable
-    /// `TabView` the iPad uses. That is not a style preference: a `TabView`'s
-    /// sidebar is generated from its `Tab`s and cannot hold the listener's own
-    /// playlists, which is exactly what Music puts there.
+    /// The sidebar is our own column rather than the adaptable `TabView` the
+    /// iPad uses or a `NavigationSplitView`: it holds the listener's own
+    /// playlists, and collapsed it stays as a rail instead of leaving.
     private var macShell: some View {
-        // Keep the split view mounted while the player covers the window:
-        // removing it loses navigation paths, scroll offsets and local loaders.
-        // The player is drawn in the split view's detail column with the
-        // sidebar collapsed, not over the split view: over it, the window
-        // toolbar kept the sidebar's column section and every player control
-        // landed beside the traffic lights.
+        // Keep the columns mounted while the player covers the window:
+        // removing them loses navigation paths, scroll offsets and local
+        // loaders. The player is drawn in the detail column, with the sidebar
+        // folded to nothing.
         macSplit
-            .onChange(of: appModel.nowPlayingPresented) { _, presented in
-                if presented {
-                    columnsBeforePlayer = macColumns
-                    macColumns = .detailOnly
-                } else {
-                    macColumns = columnsBeforePlayer
-                }
-            }
         .task(id: auth.sessionEpoch) { await loadMacPlaylists() }
         .onReceive(NotificationCenter.default.publisher(for: .libraryPlaylistsChanged)) { _ in
             Task { await loadMacPlaylists() }
@@ -474,7 +465,7 @@ struct RootView: View {
         MacInspectorSide(selection: appModel.nowPlayingPresented ? nil : macInspector, reduceMotion: reduceMotion) {
             macSplitColumns
         }
-            .modifier(MacPillInset(isPlayerPresented: appModel.nowPlayingPresented, current: macSide))
+            .modifier(MacPillInset(isPlayerPresented: appModel.nowPlayingPresented))
             // Over the bar as well as the columns: the bar's Lyrics and Queue
             // buttons open and close the right panel through this binding.
             .environment(\.macInspectorSelection, $macInspector)
@@ -506,17 +497,15 @@ struct RootView: View {
     }
 
     private var macSplitColumns: some View {
-        NavigationSplitView(columnVisibility: $macColumns) {
-            macSidebar
-                .navigationSplitViewColumnWidth(min: 220, ideal: 280, max: 420)
-        } detail: {
+        HStack(spacing: 0) {
+            macSidebarColumn
             ZStack {
             // The page and, beside it, the lyrics / queue panel. A view of its
             // own with the selection as a binding: laid out inline here, the
             // panel's state was read inside the split view's detail closure,
             // which does not reliably re-run when it changes, so the button
             // went green and the panel (or the room for it) never came.
-            MacInspectorColumns(leadingGap: macColumns == .detailOnly) {
+            MacInspectorColumns(leadingGap: false) {
                 // One stack for every row, bound to the window's history, so
                 // back and forward cover a page opened on any of them.
                 // While the player is up the stack is shown its root alone: a
@@ -552,8 +541,8 @@ struct RootView: View {
                 NowPlayingView()
             }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .navigationSplitViewStyle(.balanced)
         // The titlebar is the streaming app's dark top bar: the canvas colour
         // straight through, so the panels read as cards below it. The full
         // player keeps its own see-through titlebar.
@@ -626,10 +615,20 @@ struct RootView: View {
     /// remaining sections and the listener's playlists.
     private var macSidebar: some View {
         VStack(alignment: .leading, spacing: 0) {
-            macLibraryHeader
-            macLibraryChips
+            if sidebarCollapsed {
+                macRailHeader
+            } else {
+                macLibraryHeader
+                macLibraryChips
+            }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
+                    // The rail has no chips, so their sections are rows.
+                    if sidebarCollapsed {
+                        ForEach(MacLibraryChips.primary) { chip in
+                            macLibraryRow(chip.side, LocalizedStringKey(chip.title.key), chip.symbol)
+                        }
+                    }
                     macLibraryRow(.recent, "Recently Played", "clock")
                     macLibraryRow(.madeForYou, "Made for You", "person.crop.square")
                     macLibraryRow(.subscriptions, "Subscriptions", "bell")
@@ -665,10 +664,10 @@ struct RootView: View {
                         }
                     }
                 }
-                .padding(.horizontal, 8)
+                .padding(.horizontal, sidebarCollapsed ? 4 : 8)
                 .padding(.bottom, 8)
             }
-            .scrollIndicators(.automatic)
+            .scrollIndicators(sidebarCollapsed ? .never : .automatic)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .dsPanel()
@@ -677,12 +676,73 @@ struct RootView: View {
         .padding(.trailing, DS.Metrics.panelGap)
         .padding(.top, DS.Metrics.panelGap)
         .background(DS.Palette.canvas.ignoresSafeArea())
-        .navigationTitle("BitChord")
+    }
+
+    /// The panel at its chosen width, or as the rail. Under the full player it
+    /// folds to nothing but stays mounted.
+    private var macSidebarColumn: some View {
+        let hidden = appModel.nowPlayingPresented
+        let rail = MacSidebar.railWidth + DS.Metrics.panelGap * 2
+        return macSidebar
+            .frame(
+                minWidth: hidden ? 0 : sidebarCollapsed ? rail : MacSidebar.minWidth,
+                maxWidth: hidden ? 0 : sidebarCollapsed ? rail : sidebarWidth
+            )
+            .overlay(alignment: .trailing) {
+                if !sidebarCollapsed { macSidebarResizer }
+            }
+            .clipped()
+            .opacity(hidden ? 0 : 1)
+            .disabled(hidden)
+            .accessibilityHidden(hidden)
+    }
+
+    /// The gap beside the panel drags its width.
+    private var macSidebarResizer: some View {
+        Color.clear
+            .frame(width: DS.Metrics.panelGap)
+            .contentShape(.rect)
+            .pointerStyle(.columnResize)
+            .gesture(
+                DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                    .onChanged { drag in
+                        let start = widthAtDragStart ?? sidebarWidth
+                        widthAtDragStart = start
+                        sidebarWidth = min(max(start + drag.translation.width, MacSidebar.minWidth), MacSidebar.maxWidth)
+                    }
+                    .onEnded { _ in widthAtDragStart = nil }
+            )
+            .accessibilityHidden(true)
+    }
+
+    /// The one button that folds the panel to its rail and back.
+    private var macSidebarToggle: some View {
+        let title: LocalizedStringKey = sidebarCollapsed ? "Expand Sidebar" : "Collapse Sidebar"
+        return MacPanelIconButton(title: title, symbol: "sidebar.left") {
+            sidebarCollapsed.toggle()
+        }
+        .help(Text(title))
+    }
+
+    private var macRailHeader: some View {
+        VStack(spacing: 4) {
+            macSidebarToggle
+            if auth.signedIn { macNewPlaylistButton }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 8)
+    }
+
+    private var macNewPlaylistButton: some View {
+        MacPanelIconButton(title: "New Playlist", symbol: "plus") {
+            appModel.playlistPicker = PlaylistPickerRequest(videoId: "", title: "")
+        }
+        .help("Create a new playlist")
     }
 
     /// The library panel's title row, as the streaming apps head it: the
     /// title opens the library, "+" makes a playlist, and the last button
-    /// folds the panel away (the toolbar's sidebar button brings it back).
+    /// folds the panel to its rail.
     private var macLibraryHeader: some View {
         HStack(spacing: 4) {
             Button {
@@ -702,16 +762,8 @@ struct RootView: View {
             .help("Your Library")
             .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 0)
-            if auth.signedIn {
-                MacPanelIconButton(title: "New Playlist", symbol: "plus") {
-                    appModel.playlistPicker = PlaylistPickerRequest(videoId: "", title: "")
-                }
-                .help("Create a new playlist")
-            }
-            MacPanelIconButton(title: "Hide Your Library", symbol: "sidebar.left") {
-                macColumns = .detailOnly
-            }
-            .help("Hide Your Library")
+            if auth.signedIn { macNewPlaylistButton }
+            macSidebarToggle
         }
         .padding(.leading, 16)
         .padding(.trailing, 10)
@@ -747,6 +799,7 @@ struct RootView: View {
         MacSidebarRow(
             isSelected: isSelected,
             title: Text(title),
+            collapsed: sidebarCollapsed,
             subtitle: nil,
             icon: RoundedRectangle(cornerRadius: DS.Metrics.artRadius, style: .continuous)
                 .fill(DS.Palette.highlight)
@@ -767,6 +820,7 @@ struct RootView: View {
         MacSidebarRow(
             isSelected: macSide == side,
             title: Text(title),
+            collapsed: sidebarCollapsed,
             subtitle: Text(subtitle),
             icon: icon(),
             pinBrowseId: id
@@ -1163,6 +1217,8 @@ enum MacSide: Hashable {
 private struct MacSidebarRow<Icon: View>: View {
     let isSelected: Bool
     let title: Text
+    /// In the rail: the icon alone, its title in the tooltip.
+    let collapsed: Bool
     let subtitle: Text?
     let icon: Icon
     /// A playlist row's browse id, for the "pinned to Home" badge.
@@ -1177,6 +1233,7 @@ private struct MacSidebarRow<Icon: View>: View {
             HStack(spacing: 12) {
                 icon
                     .frame(width: DS.Metrics.rowArt, height: DS.Metrics.rowArt)
+                if !collapsed {
                 VStack(alignment: .leading, spacing: 2) {
                     title
                         .scaledFont(size: 15, weight: isSelected ? .semibold : .regular)
@@ -1193,6 +1250,7 @@ private struct MacSidebarRow<Icon: View>: View {
                     }
                 }
                 Spacer(minLength: 0)
+                }
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
@@ -1214,6 +1272,9 @@ private struct MacSidebarRow<Icon: View>: View {
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
         .animation(Motion.once(reduceMotion, curve: .easeOut(duration: 0.15)), value: isHovered)
+        .help(collapsed ? title : Text(verbatim: ""))
+        // Open, the row reads its own title and subtitle.
+        .accessibilityLabel(title, isEnabled: collapsed)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
@@ -1266,9 +1327,7 @@ private struct MacPanelIconButton: View {
     }
 }
 
-/// Configure the system-generated toolbar items without creating another
-/// sidebar button. TabView puts its toggle in the sidebar's toolbar section;
-/// that section can have no room for it when the sidebar is collapsed.
+/// Hides the browse controls while the full player owns the window.
 private struct MacWindowToolbar: NSViewRepresentable {
     let isPlayerPresented: Bool
 
@@ -1334,8 +1393,8 @@ private final class MacWindowToolbarView: NSView {
         defer { isConfiguring = false }
         if isPlayerPresented {
             // Spacing and window-level controls stay visible; browse controls
-            // and the sidebar toggle are hidden while the player owns the window.
-            for item in toolbar.items where (normalItems[item.itemIdentifier] != nil || Self.isSidebarToggle(item))
+            // are hidden while the player owns the window.
+            for item in toolbar.items where normalItems[item.itemIdentifier] != nil
                 && !Self.isSpacing(item)
                 && !Self.isWindowControl(item) {
                 item.isHidden = true
@@ -1345,22 +1404,6 @@ private final class MacWindowToolbarView: NSView {
                 for item in toolbar.items {
                     if let hidden = normalItems[item.itemIdentifier] { item.isHidden = hidden }
                 }
-            }
-            // The sidebar toggle belongs in the sidebar's own titlebar, beside
-            // the traffic lights, as in Music and Finder — not floating at the
-            // head of the content column. Keep SwiftUI's own control and
-            // action: reinserting its identifier asks the window's existing
-            // toolbar delegate for the same item.
-            if let toggleIndex = toolbar.items.firstIndex(where: Self.isSidebarToggle),
-               let dividerIndex = toolbar.items.firstIndex(where: {
-                   $0 is NSTrackingSeparatorToolbarItem
-               }), toggleIndex > dividerIndex {
-                let identifier = toolbar.items[toggleIndex].itemIdentifier
-                toolbar.removeItem(at: toggleIndex)
-                toolbar.insertItem(withItemIdentifier: identifier, at: dividerIndex)
-            }
-            if let toggle = toolbar.items.first(where: Self.isSidebarToggle) {
-                toggle.visibilityPriority = .user
             }
             normalItems = Dictionary(toolbar.items.map { ($0.itemIdentifier, $0.isHidden) }, uniquingKeysWith: { first, _ in first })
         }
@@ -1378,10 +1421,6 @@ private final class MacWindowToolbarView: NSView {
             || item.itemIdentifier.rawValue == MacToolbarItemID.downloads
     }
 
-    private static func isSidebarToggle(_ item: NSToolbarItem) -> Bool {
-        item.itemIdentifier == .toggleSidebar
-            || item.itemIdentifier.rawValue.hasSuffix(".toggleSidebar")
-    }
 }
 #endif
 

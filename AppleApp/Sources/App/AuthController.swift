@@ -107,7 +107,44 @@ final class AuthController {
         signedIn = true
         sessionEpoch += 1
         refreshAccounts()
+        // Before the network answers, and instead of it when offline.
+        showStoredIdentity()
         Task { await refreshAccount() }
+    }
+
+    /// Name and picture of the selected identity, as last verified. Falls back
+    /// to the account store's channel record, never to another identity's.
+    private func showStoredIdentity() {
+        let key = avatarKey
+        let stored = AvatarStore.shared.identity(account: key.account, profile: key.profile)
+        accountName = stored?.name ?? listeningAs?.displayName
+        accountEmail = stored?.email ?? listeningAs?.email
+        accountPhotoUrl = stored?.photoUrl ?? listeningAs?.activeProfile?.avatar
+    }
+
+    private func rememberIdentity(_ info: AccountInfo) {
+        let key = avatarKey
+        AvatarStore.shared.remember(
+            AvatarIdentity(name: info.name, email: info.email, photoUrl: info.photoUrl),
+            account: key.account, profile: key.profile
+        )
+    }
+
+    /// "legacy" covers an install that only has the old single cookie.
+    private var avatarKey: (account: String, profile: String) {
+        let selection = AccountStore.shared.activeSelection()
+        return (selection?.account.accountId ?? "legacy", selection?.profile.profileId ?? "")
+    }
+
+    private func forgetAvatars(accountId: String) {
+        let channels = accounts.first { $0.id == accountId }?.profiles.compactMap(\.avatar) ?? []
+        AvatarStore.shared.forget(account: accountId, alsoRemoving: channels)
+    }
+
+    /// Re-reads name and picture once the network is back.
+    func refreshAccountAfterReconnect() async {
+        guard signedIn else { return }
+        await refreshAccount()
     }
 
     /// The account, pushed to the one place that keeps a copy for anybody else who
@@ -226,6 +263,7 @@ final class AuthController {
                     self.accountName = info.name
                     self.accountEmail = info.email
                     self.accountPhotoUrl = info.photoUrl
+                    self.rememberIdentity(info)
                     self.publishAccount()
                     Task { await self.refreshAccount(); await self.refreshChannels() }
                     onComplete?(true)
@@ -308,10 +346,12 @@ final class AuthController {
             sessionUnavailableReason = "The session could not be removed from Keychain. Try again after unlocking this device."
             return
         }
-        guard AccountStore.shared.forget(accountId: AccountStore.shared.activeAccount()?.accountId ?? "") else {
+        let leaving = AccountStore.shared.activeAccount()?.accountId
+        guard AccountStore.shared.forget(accountId: leaving ?? "") else {
             sessionUnavailableReason = "The account could not be removed from Keychain. Try again after unlocking this device."
             return
         }
+        forgetAvatars(accountId: leaving ?? "legacy")
         // The selection is about to move to whatever remains, so an in-flight
         // switch journal must not replay on the next launch. Upstream's
         // `AuthStore.signOut` clears it for the same reason.
@@ -324,9 +364,7 @@ final class AuthController {
             signedIn = true
             sessionEpoch += 1
             refreshAccounts()
-            accountName = listeningAs?.displayName
-            accountEmail = listeningAs?.email
-            accountPhotoUrl = listeningAs?.activeProfile?.avatar
+            showStoredIdentity()
             publishAccount()
             Task { await refreshAccount() }
             return
@@ -397,9 +435,7 @@ final class AuthController {
         if previous?.account.accountId != AccountStore.shared.activeSelection()?.account.accountId
             || previous?.profile.profileId != AccountStore.shared.activeSelection()?.profile.profileId {
             sessionEpoch += 1
-            accountName = listeningAs?.displayName
-            accountEmail = listeningAs?.email
-            accountPhotoUrl = listeningAs?.activeProfile?.avatar
+            showStoredIdentity()
             publishAccount()
             Task { await refreshAccount() }
         }
@@ -413,9 +449,7 @@ final class AuthController {
         if moved {
             refreshAccounts()
             sessionEpoch += 1
-            accountName = listeningAs?.displayName
-            accountEmail = listeningAs?.email
-            accountPhotoUrl = listeningAs?.activeProfile?.avatar
+            showStoredIdentity()
             publishAccount()
             Task { await refreshAccount() }
         }
@@ -497,6 +531,7 @@ final class AuthController {
                 "The account could not be removed from Keychain. Try again after unlocking this device."
             return false
         }
+        forgetAvatars(accountId: accountId)
         guard removingActive else {
             refreshAccounts()
             return true
@@ -510,9 +545,7 @@ final class AuthController {
             signedIn = true
             sessionEpoch += 1
             refreshAccounts()
-            accountName = listeningAs?.displayName
-            accountEmail = listeningAs?.email
-            accountPhotoUrl = listeningAs?.activeProfile?.avatar
+            showStoredIdentity()
             publishAccount()
             Task { await refreshAccount() }
         } else {
@@ -556,6 +589,7 @@ final class AuthController {
                             self.accountName = info.name
                             self.accountEmail = info.email
                             self.accountPhotoUrl = info.photoUrl
+                            self.rememberIdentity(info)
                             self.sessionUnavailableReason = nil
                             self.publishAccount()
                             self.publishSharedSession(info: info)

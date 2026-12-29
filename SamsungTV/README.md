@@ -17,10 +17,23 @@ SamsungTV/
 ## What it does
 
 - **Browse:** Home (library summary, Shuffle all, Recently added, Albums, Artists), Albums, Artists, Songs (paged as you scroll), album and artist pages.
+- **Playlists:** `.m3u` / `.m3u8` files anywhere in the music folders.
+- **Lyrics:** a `.lrc` file with the same name as the song; **Lyrics** on Now Playing shows them, following the song when timed.
 - **Search:** songs, albums and artists, matching as you type, ignoring case and accents.
 - **Playback:** the TV's own audio decoder plays the actual file through HTTP range requests, so seeking works. Play, Shuffle, Add to queue, Play next, repeat off/all/one, shuffle on/off, and a Now Playing screen with Up next.
 - **Queue:** jump to a song, move it up or down, remove it, or clear the queue.
 - **Remote:** arrows move focus spatially, OK selects, Back steps back (on Home it first moves focus to the menu, then two presses in a row exit). Play/Pause, Play, Pause, Stop, ⏮ ⏭ and ⏪ ⏩ (10 s) work on every screen. On the Now Playing seek bar, Left and Right move 10 s. The colour keys are shortcuts: on a song, **B** (green) plays it next and **C** (yellow) adds it to the queue; in the queue, **A** removes, **C** moves up and **D** moves down. **D** (blue) elsewhere opens Now Playing. Smart Remotes without colour keys get the same actions from the ⋯ button on each row. Pointer clicks work too.
+
+## Easiest: install from BitChord for Mac
+
+**Settings → Playback → Install on Samsung TV…** walks you through it:
+
+1. **Developer Mode on the TV.** Apps → press `1 2 3 4 5` → Developer mode **On** → Host PC IP = the Mac's address (shown in the guide). Turn the TV off and on again.
+2. **Find the TV.** The guide searches your network and shows when the TV accepts installs.
+3. **Install.** **Open TV Installer** packs `~/Downloads/BitChord.wgt` and opens [SmartTV Installer](https://github.com/Krishnakant010/smarttv-installer). Choose Samsung, type the TV's IP, pick that file, press Install and sign in to a Samsung account when the browser asks. The first run downloads Node.js (checksum-checked) and the installer (fixed commit) into `~/Library/Application Support/BitChord/tv-installer`, a few hundred MB.
+4. **Play.** **Start sharing with the TV** runs the companion and shows the address and PIN to type on the TV. Needs Apple's command line tools (`xcode-select --install`) for Python.
+
+The same installer without the app: `sh SamsungTV/tools/tv_installer.sh`. The rest of this file is the manual way.
 
 ## 1. Run the companion
 
@@ -60,7 +73,7 @@ python3 bitchord_tv_server.py --no-pair ...         # serve paired TVs without o
 
 ## 2. Install on the TV
 
-Samsung TVs only install **signed** packages, and signing requires Samsung's Tizen tools on your computer. Nothing in this repo installs or downloads them.
+Samsung TVs only install **signed** packages. To sign with Samsung's own Tizen tools instead of the installer above:
 
 1. Install **Tizen Studio** with the **TV Extensions** and **Samsung Certificate Extension** (Package Manager). This puts the `tizen` and `sdb` command-line tools in `~/tizen-studio/tools/` and `tools/ide/bin/`.
 2. **Turn on Developer Mode on the TV:** open **Apps**, enter `12345` on the remote, switch Developer mode **On**, enter your computer's IP address, then restart the TV.
@@ -103,7 +116,7 @@ sh SamsungTV/tests/run-tests.sh
 
 ## Scope and limitations
 
-- **Source:** local files served by the companion. The TV app does not use YouTube Music, sign-in, WebDAV, downloads, lyrics, Automix or the Apple apps' audio engine. Those live in the Apple app (Swift/Rust) and cannot run in a TV browser.
+- **Source:** local files served by the companion. The TV app does not use YouTube Music, sign-in, WebDAV, downloads, online lyrics, Automix or the Apple apps' audio engine. Those live in the Apple app (Swift/Rust) and cannot run in a TV browser.
 - **TVs:** built for Samsung Tizen TVs from 2018 onwards (Tizen 4.0+, 1920×1080 layout scaled by the TV). Older Orsay models are not supported.
 - **Formats:** whatever the TV's decoder plays. MP3, AAC/M4A and WAV work on all supported models, and FLAC on most. Ogg and Opus vary by model; tracks the TV reports it can't play are skipped with a message. The companion does not transcode.
 - **Background:** Samsung suspends web apps that leave the foreground, so music stops when you switch to another app or input. There is no lock-screen or system media panel integration.

@@ -67,37 +67,15 @@ struct MacPillInset: ViewModifier {
     /// The full player owns the window while it is up: the bar steps out of
     /// the way (kept mounted, as the pages under the player are).
     var isPlayerPresented = false
-    /// The page on screen, from the window's history, so the narrow bar's
-    /// chips follow back and forward too.
-    var current: MacSide = .home
-    @State private var windowWidth: CGFloat = 0
 
     /// The bar's band: 72 pt of controls with an 8 pt canvas gutter above and
     /// below, 88 pt in all. `ToastHost` keeps its banners 96 pt clear of the
-    /// window's bottom, so the band must not grow past that: the narrow
-    /// window's icon bar goes above the panels instead of on top of the bar.
+    /// window's bottom, so the band must not grow past that.
     static let barHeight: CGFloat = DS.Metrics.nowPlayingBarHeight
     static let gutter: CGFloat = DS.Metrics.panelGap
 
     func body(content: Content) -> some View {
-        // Only a window that is actually narrow gets the icon bar over the
-        // bar. Keying it off a collapsed sidebar too put an iPhone-style tab
-        // bar above the player in a full-width window, and the window's
-        // width reads 0 until AppKit reports it, which flashed the icon bar
-        // on the first frame. A collapsed sidebar is one click on the
-        // toolbar's sidebar button away.
-        let compact = windowWidth > 0 && windowWidth < 900
         VStack(spacing: 0) {
-            if compact {
-                MacCompactNavigationBar(current: current)
-                    .padding(.top, Self.gutter)
-                    .opacity(isPlayerPresented ? 0 : 1)
-                    .allowsHitTesting(!isPlayerPresented)
-                    .accessibilityHidden(isPlayerPresented)
-                    .frame(height: isPlayerPresented ? 0 : nil, alignment: .bottom)
-                    .clipped()
-                    .background(DS.Palette.canvas)
-            }
             content
             PlaybackPill()
                 .frame(maxWidth: .infinity, minHeight: Self.barHeight, maxHeight: Self.barHeight)
@@ -112,98 +90,54 @@ struct MacPillInset: ViewModifier {
                 .clipped()
                 .focusSection()
         }
-        .background(WindowWidthReader { windowWidth = $0 }.frame(width: 0, height: 0))
     }
 }
 
-/// The library's sections as filter chips: the library panel's chip row,
-/// and the narrow window's bar, which stands in for the panel once the
-/// split view is too narrow to show it.
+/// The sidebar's sizes, and where its folded state is kept.
+enum MacSidebar {
+    static let collapsedKey = "mac.sidebar.collapsed"
+    static let railWidth: CGFloat = 72
+    static let minWidth = 220.0
+    static let maxWidth = 420.0
+}
+
+/// View > Collapse Sidebar, with the system's usual shortcut. It folds the
+/// sidebar to its rail, never away.
+struct MacSidebarCommands: Commands {
+    @AppStorage(MacSidebar.collapsedKey) private var collapsed = false
+
+    var body: some Commands {
+        CommandGroup(before: .sidebar) {
+            Button(collapsed ? "Expand Sidebar" : "Collapse Sidebar") { collapsed.toggle() }
+                .keyboardShortcut("s", modifiers: [.command, .control])
+        }
+    }
+}
+
+/// The library's sections: chips in the open panel, icon rows in the rail.
 enum MacLibraryChips {
     struct Item: Identifiable {
         let side: MacSide
         let title: LocalizedStringResource
+        let symbol: String
         var id: String { "\(side.tab.rawValue)" }
     }
 
     /// The panel's chips: the sections a listener filters by most. The
     /// panel's list holds the rest of the sections, so each is shown once.
     static let primary: [Item] = [
-        Item(side: .playlists, title: "Playlists"),
-        Item(side: .artists, title: "Artists"),
-        Item(side: .albums, title: "Albums"),
-        Item(side: .songs, title: "Songs"),
-        Item(side: .downloads, title: "Downloads"),
-        Item(side: .onDevice, title: "On Device"),
+        Item(side: .playlists, title: "Playlists", symbol: "music.note.list"),
+        Item(side: .artists, title: "Artists", symbol: "music.mic"),
+        Item(side: .albums, title: "Albums", symbol: "square.stack"),
+        Item(side: .songs, title: "Songs", symbol: "music.note"),
+        Item(side: .downloads, title: "Downloads", symbol: "arrow.down.circle"),
+        Item(side: .onDevice, title: "On Device", symbol: "internaldrive"),
     ]
-
-    /// Every section, for the narrow window, which has no panel list.
-    @MainActor
-    static var all: [Item] {
-        [Item(side: .recent, title: "Recently Played")] + primary + [
-            Item(side: .madeForYou, title: "Made for You"),
-            Item(side: .subscriptions, title: "Subscriptions"),
-        ] + (WebDavStore.shared.isConfigured ? [Item(side: .webdav, title: "WebDAV")] : [])
-    }
 
     /// A playlist's page belongs to the Playlists chip.
     static func isSelected(_ chip: MacSide, current: MacSide) -> Bool {
         if chip == .playlists, case .playlist = current { return true }
         return chip == current
-    }
-}
-
-/// The library stays reachable after the split view becomes too narrow to
-/// show its leading column: "Your Library" and its sections as chips. Home,
-/// Radio, Search and Explore are in the top bar at every width. The
-/// now-playing bar remains directly below.
-private struct MacCompactNavigationBar: View {
-    @Environment(AppModel.self) private var appModel
-    let current: MacSide
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Button {
-                appModel.requestedTab = .library
-            } label: {
-                Image(systemName: "books.vertical.fill")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(isLibrary ? DS.Palette.textPrimary : DS.Palette.textSubdued)
-                    .frame(width: 32, height: 32)
-                    .contentShape(Circle())
-            }
-            .buttonStyle(DSPressScale())
-            .dsHover(radius: 16)
-            .help("Your Library")
-            .accessibilityLabel("Your Library")
-            .accessibilityAddTraits(isLibrary ? .isSelected : [])
-
-            ScrollView(.horizontal) {
-                HStack(spacing: 8) {
-                    ForEach(MacLibraryChips.all) { chip in
-                        DSChip(
-                            title: String(localized: chip.title),
-                            isSelected: MacLibraryChips.isSelected(chip.side, current: current)
-                        ) {
-                            appModel.requestedTab = chip.side.tab
-                        }
-                    }
-                }
-                .padding(.vertical, 2)
-            }
-            .scrollIndicators(.never)
-        }
-        .padding(.horizontal, DS.Metrics.panelGap + 4)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .focusSection()
-    }
-
-    /// Any library page lights the library button.
-    private var isLibrary: Bool {
-        switch current {
-        case .home, .explore, .radio, .search: false
-        default: true
-        }
     }
 }
 
@@ -226,7 +160,7 @@ enum MacTopBarDestination {
 
 /// The streaming app's global top bar, centred in the titlebar: a round Home
 /// button, a round Radio button, and the wide search capsule with Explore's
-/// browse button at its end. Back and forward, the sidebar toggle, account
+/// browse button at its end. Back and forward, account
 /// and Downloads keep their own toolbar slots either side of it.
 ///
 /// The main window passes its own live field (`MacWindowSearchField`), the
@@ -560,8 +494,8 @@ private struct MacAccountToolbarButton: View {
                 if auth.signedIn, let photo = auth.accountPhotoUrl {
                     // AppKit can extract the original image from a Menu label,
                     // bypassing SwiftUI's frame and clip. Give it only the crop.
-                    AsyncImage(url: URL(string: photo)) { phase in
-                        if let image = phase.image, let icon = Self.toolbarIcon(image) {
+                    AccountPhoto(url: photo) { image in
+                        if let image, let icon = Self.toolbarIcon(image) {
                             Image(nsImage: icon).renderingMode(.original)
                         } else {
                             Avatar(url: nil, name: auth.accountName ?? "Account", side: 24, host: .macToolbar)
@@ -585,6 +519,9 @@ private struct MacAccountToolbarButton: View {
             isPresented.wrappedValue = true
         }
         .menuIndicator(.hidden)
+        .onChange(of: NetworkQuality.shared.connected) { _, connected in
+            if connected { Task { await auth.refreshAccountAfterReconnect() } }
+        }
         .help(auth.signedIn ? "Account and profiles" : "Sign in")
         .accessibilityLabel(auth.signedIn ? "Account and profiles" : "Sign in")
     }

@@ -40,6 +40,7 @@ SOURCES=(
   "$APP/Sources/UI/ListenTogetherSheets.swift"
   "$APP/Sources/UI/PartyMembersSheet.swift"
   "$APP/Sources/UI/Theme.swift"
+  "$APP/Sources/UI/DesignSystem.swift"
   "$APP/Sources/UI/YtMusicLoginView.swift"
   "$APP/Sources/UI/SignInCapture.swift"
   "$APP/Sources/UI/SignInNavigation.swift"
@@ -48,9 +49,11 @@ SOURCES=(
   "$APP/Sources/PlaybackSession/ProxyTransport.swift"
   "$APP/Sources/PlaybackSession/PartySync.swift"
   "$APP/Sources/PlaybackSession/PartySocket.swift"
+  "$APP/Sources/PlaybackSession/LocalPartyServer.swift"
   "$APP/Sources/UI/Toast.swift"
   "$APP/Sources/App/AuthController.swift"
   "$APP/Sources/App/AuthStore.swift"
+  "$APP/Sources/UI/AvatarCache.swift"
   "$APP/Sources/App/SharedSessionCredential.swift"
   "$APP/Sources/PlaybackSession/LyricsTranslator.swift"
   "$ROOT/scripts/CheckPartyUI.swift"
@@ -131,6 +134,12 @@ final class AppModel {
 /// portable Kotlin with tests, and this check is about the screens.
 @MainActor
 final class PlaybackController {
+    enum State { case stopped, buffering, playing, paused }
+    var state: State { isPlaying ? .playing : .paused }
+    var current: QueueEntry?
+    var queue: [QueueEntry] = []
+    var partyPress: ((PartyPress) -> Bool)?
+    func syncEngineQueueNext() {}
     var isPlaying = false
     var position: Double = 0
     var onLocalIntent: (() -> Void)?
@@ -144,7 +153,7 @@ final class PlaybackController {
 
     func seek(to seconds: Double) { position = seconds }
     func togglePlayPause() { isPlaying.toggle() }
-    func play(_ entries: [QueueEntry], at index: Int = 0) {}
+    func play(_ entries: [QueueEntry], at index: Int = 0, shuffleRequested: Bool? = nil) {}
     func pauseForBackground() {}
 }
 
@@ -186,6 +195,7 @@ struct ConfirmationDialog<ConfirmLabel: View>: View {
 /// exist; `generation()` still reads the real bridge, because sign-in state is
 /// what it measures.
 enum QualityUpgrade { static func forgetLastSession() {} }
+enum DataUsageMetrics { static func record(_ metrics: URLSessionTaskMetrics, task: URLSessionTask) {} }
 extension Notification.Name { static let sessionExpired = Notification.Name("sessionExpired") }
 enum PageSession {
     static func reset() {}

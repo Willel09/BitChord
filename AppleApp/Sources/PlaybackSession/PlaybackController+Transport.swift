@@ -30,6 +30,7 @@ extension PlaybackController {
         // interruption-ended event can toggle already resumed audio back off.
         wasInterrupted = false
         noteLocalIntent()
+        if partyTakes(.transport(play: !(isPlaying || isBuffering))) { return }
         startEngineIfNeeded()
         if state == .buffering {
             // Pausing a track that is still loading keeps the load: the bytes
@@ -261,7 +262,10 @@ extension PlaybackController {
     }
 
     func advanceToNext(userInitiated: Bool) {
-        if userInitiated { noteLocalIntent() }
+        if userInitiated {
+            noteLocalIntent()
+            if partyTakes(.next) { return }
+        }
         guard !queue.isEmpty else { return }
         // A second Next counts from the requested song while the mixer opens it.
         let pending = pendingSkip?.generation == playGeneration ? pendingSkip?.target : nil
@@ -420,6 +424,7 @@ extension PlaybackController {
 
     func previous() {
         noteLocalIntent()
+        if partyTakes(.previous) { return }
         if position > Self.backRestartsAfter {
             seek(to: 0)
             return
@@ -459,18 +464,16 @@ extension PlaybackController {
         maybeAutoplay(force: true)
     }
 
+    /// Plain on/off, for remote controls that only know Shuffle.
     func toggleShuffle() {
         LoadingMonitor.shared.noteAction(#function)
-        setShuffle(enabled: !shuffleEnabled, smart: smartShuffleEnabled)
+        setShuffle(enabled: !shuffleEnabled, smart: false)
     }
 
-    /// Smart Shuffle only adds recommendations; it never changes the list order.
-    func toggleSmartShuffle() {
-        LoadingMonitor.shared.noteAction(#function)
-        setShuffle(enabled: shuffleEnabled, smart: !smartShuffleEnabled)
-    }
-
+    /// Smart Shuffle is Shuffle plus suggestions in the queue: the three states
+    /// of the one button (`ShuffleState`).
     func setShuffle(enabled: Bool, smart: Bool) {
+        let smart = smart && enabled
         guard shuffleEnabled != enabled || smartShuffleEnabled != smart else { return }
         let orderChanged = shuffleEnabled != enabled
         smartShuffleTask?.cancel()
@@ -560,6 +563,7 @@ extension PlaybackController {
         var seconds = max(0, requestedSeconds)
         if duration > 0, duration.isFinite { seconds = min(seconds, duration) }
         noteLocalIntent()
+        if partyTakes(.seek(seconds: seconds)) { return }
         // Queues and returns: the playhead is the engine's to move, and waiting
         // for it here would stall whatever thread asked — usually the main one.
         guard engineLoadedId == current?.id, engineLoadedId != nil else { return }

@@ -48,6 +48,25 @@ actor Counter {
             }
             fatalError("Old account response escaped")
         } catch is CancellationError {}
+        // Filter, sort and Remove Duplicates read every page first.
+        var rows = [("a", "1")]
+        var token: String? = "p2"
+        var calls = 0
+        let pages = ["p2": ([("b", "2")], "p3" as String?), "p3": ([("c", "1"), ("d", "2")], nil)]
+        let complete = await PlaylistPaging.readAll(token: { token }) {
+            calls += 1
+            guard let page = pages[token ?? ""] else { return }
+            rows += page.0
+            token = page.1
+        }
+        precondition(complete && calls == 2 && rows.count == 4, "All pages must be read")
+        let extras = PlaylistPaging.laterCopies(rows.map { (setVideoId: $0.0, videoId: $0.1) })
+        precondition(extras.map(\.setVideoId) == ["c", "d"], "Later copies across pages must go")
+        token = "offline"
+        calls = 0
+        let failed = await PlaylistPaging.readAll(token: { token }) { calls += 1 }
+        precondition(!failed && calls == 2, "A page that keeps failing must stop the read")
+        print("PASS whole-playlist paging and duplicate selection")
         print("PASS fresh revisits, concurrent deduplication, offline errors, obsolete account rejection")
     }
 }

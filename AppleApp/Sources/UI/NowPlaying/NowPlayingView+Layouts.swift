@@ -126,6 +126,11 @@ extension NowPlayingView {
                     #endif
                     .animation(isIPad ? .easeInOut(duration: 0.22) : nil, value: pane)
                 }
+                // Sideways is the full-screen mode: nothing but the player.
+                .statusBarHidden(hideStatusBarInPlayer || PlayerLayout.takesLandscapeShape(width: geo.size.width, height: geo.size.height))
+                .persistentSystemOverlays(
+                    PlayerLayout.takesLandscapeShape(width: geo.size.width, height: geo.size.height) ? .hidden : .automatic
+                )
                 // Keep the grabber and the header outside the scrollable panes.
                 .overlay(alignment: .top) {
                     if topBar {
@@ -208,7 +213,7 @@ extension NowPlayingView {
                 .frame(width: 80, height: 20)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PlayerPressStyle(halo: false))
         .accessibilityLabel("Close")
     }
 
@@ -226,7 +231,7 @@ extension NowPlayingView {
                     .frame(width: 120, height: PlayerTopBarMetrics.grabber)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PlayerPressStyle(halo: false))
             .accessibilityLabel("Close player")
             HStack(spacing: 8) {
                 Button {
@@ -240,7 +245,7 @@ extension NowPlayingView {
                         .contentShape(Rectangle())
                         .playerGlyph()
                 }
-                .buttonStyle(DSPressScale())
+                .buttonStyle(PlayerPressStyle())
                 .accessibilityLabel("Close")
                 .accessibilityHint("Returns to the app")
 
@@ -408,10 +413,12 @@ extension NowPlayingView {
 
     private func wideTwoColumnPlayer(size: CGSize, gutter: CGFloat) -> some View {
 #if os(macOS)
-        let maximumWidth = PlayerLayout.macLandscapeMaxWidth
-        let artworkMaximum: CGFloat = 540
-        let artworkHeightFraction: CGFloat = 0.52
-        let leftColumnMaximum: CGFloat = 480
+        // Full screen and other large windows grow the whole stage with them
+        // instead of leaving a small player in the middle of a big display.
+        let maximumWidth = min(max(PlayerLayout.macLandscapeMaxWidth, size.width), PlayerLayout.macFullScreenMaxWidth)
+        let artworkMaximum: CGFloat = min(max(540, size.height * 0.56), 760)
+        let artworkHeightFraction: CGFloat = 0.56
+        let leftColumnMaximum: CGFloat = max(480, min(size.width * 0.42, artworkMaximum + 40))
 #else
         let maximumWidth = PlayerLayout.ipadLandscapeMaxWidth
         let artworkMaximum: CGFloat = 560
@@ -485,7 +492,7 @@ extension NowPlayingView {
                     if column == .both {
                         // Lyrics and Up Next together: side by side when the
                         // window is wide, stacked when it is not.
-                        let layout = size.width >= 1500
+                        let layout = size.width >= PlayerLayout.sideBySidePanesMinWidth
                             ? AnyLayout(HStackLayout(spacing: 14))
                             : AnyLayout(VStackLayout(spacing: 14))
                         layout {
@@ -499,7 +506,10 @@ extension NowPlayingView {
                         wideLyricsCard
                     }
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // A single pane keeps a readable measure on a wide display.
+                .frame(maxWidth: column == .both ? .infinity : 860, maxHeight: .infinity)
+                .frame(maxWidth: .infinity)
+                .padding(.top, 8)
                 .padding(.bottom, 72)
                 .padding(.trailing, gutter)
                 .transition(.opacity)
@@ -542,8 +552,8 @@ extension NowPlayingView {
             onOpenLyrics: { pane = .lyrics }
         )
         .padding(.vertical, 12)
-        .background(DS.Palette.base.opacity(0.94))
-        .clipShape(RoundedRectangle(cornerRadius: DS.Metrics.panelRadius, style: .continuous))
+        .background(.black.opacity(0.34))
+        .modifier(PlayerPaneCard())
         .transition(.opacity)
     }
 
@@ -560,8 +570,8 @@ extension NowPlayingView {
             desktopLyricsPane
                 .padding(.horizontal, 10)
         }
-        .background(lyricsTintLayer)
-        .clipShape(RoundedRectangle(cornerRadius: DS.Metrics.panelRadius, style: .continuous))
+        .background(lyricsTintLayer.opacity(0.6))
+        .modifier(PlayerPaneCard())
         .transition(.opacity)
     }
 
@@ -612,7 +622,7 @@ extension NowPlayingView {
                 .chromeGlass(in: Circle())
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PlayerPressStyle())
         .accessibilityLabel("Lyrics options")
     }
 
@@ -649,6 +659,17 @@ extension NowPlayingView {
         #if os(macOS)
         .frame(minWidth: 350, minHeight: 280)
         #endif
+    }
+}
+
+/// The wide player's lyrics and queue panes: rounded sheets of tinted glass
+/// with a hairline edge, floating on the backdrop.
+private struct PlayerPaneCard: ViewModifier {
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
+        content
+            .clipShape(shape)
+            .overlay { shape.strokeBorder(.white.opacity(0.09)).allowsHitTesting(false) }
     }
 }
 

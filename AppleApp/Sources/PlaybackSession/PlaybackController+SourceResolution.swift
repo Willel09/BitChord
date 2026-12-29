@@ -707,7 +707,7 @@ extension PlaybackController {
         let metered = NetworkQuality.shared.metered
         let prefetchCount = 1
         let prefetch = queue.dropFirst(index + 1).prefix(prefetchCount).filter {
-            $0.source.hasPrefix("yt:") && !$0.id.hasPrefix("saavn:")
+            $0.source.hasPrefix("yt:") && !$0.id.hasPrefix("saavn:") && !DownloadStore.shared.isDownloaded($0)
         }
         let prefs = ResolvePrefs.current()
         let fingerprint = "\(prefs.maxKbps)|metered=\(metered)|codec=\(prefs.ytmCodecPreference)|" + prefetch.map(\.id).joined(separator: "|")

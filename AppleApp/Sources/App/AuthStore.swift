@@ -60,6 +60,7 @@ enum AuthStore {
 enum SecretStoreWiring {
     static func install() {
         SecretStoreBridge.shared.setImpl(value: Impl())
+        NotificationCenter.default.post(name: Notification.Name("bitchord.webDavChanged"), object: nil)
     }
 
     private final class Impl: SecretStoreBridgeImpl {

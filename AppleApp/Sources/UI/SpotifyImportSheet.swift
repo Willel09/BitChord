@@ -444,30 +444,23 @@ struct SpotifyImportSheet: View {
         guard !matchedRows.isEmpty else { return }
         downloading = true
         defer { downloading = false }
-        var started = 0
-        var skipped = 0
-        for row in matchedRows {
-            guard let videoId = row.videoId else { skipped += 1; continue }
-            let entry = QueueEntry.youtube(
+        guard let playlist else { return }
+        let entries = matchedRows.compactMap { row -> QueueEntry? in
+            guard let videoId = row.videoId else { return nil }
+            return QueueEntry.youtube(
                 videoId: videoId,
                 title: row.matchedTitle ?? row.title,
                 artist: row.matchedArtist ?? row.artists,
                 thumbnailUrl: row.thumbnailUrl,
                 durationText: row.matchedDurationText ?? Self.durationText(row.durationMs),
             )
-            switch DownloadStore.shared.download(entry) {
-            case .started: started += 1
-            case .alreadyExists: skipped += 1
-            case .blockedByWifiOnly:
-                toast.show("Downloads are limited to Wi-Fi. Turn that off in Settings to use mobile data.", kind: .failure)
-                return
-            case .ignoredLocalTrack: skipped += 1
-            }
         }
-        if started > 0 {
-            toast.show("Downloading \(started) of \(matchedRows.count) tracks")
+        // Saved as its own offline playlist, in the list's order.
+        DownloadStore.shared.downloadPlaylist(id: "spotify:" + playlist.id, title: playlist.name, entries: entries)
+        if NetworkQuality.shared.metered && PlatformSettings.shared.getBoolean(key: "wifi_only_downloads", default: true) {
+            toast.show("Downloads are limited to Wi-Fi. Turn that off in Settings to use mobile data.", kind: .failure)
         } else {
-            toast.show("All \(matchedRows.count) tracks are already downloading or downloaded", kind: .info)
+            toast.show("Downloading \(playlist.name)")
         }
     }
 

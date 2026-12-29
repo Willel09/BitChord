@@ -9,11 +9,11 @@ import AppKit
 
 /// Custom playlist covers chosen on this device.
 ///
-/// YouTube Music has a server-side cover upload (innertubex's
-/// `setPlaylistThumbnail`), but the shared Kotlin module does not expose it to
-/// Swift yet, so covers live here: one square JPEG per playlist in
+/// One square JPEG per playlist in
 /// Application Support/BitChord/PlaylistCovers/<id>.jpg plus a small JSON index.
-/// They are not synced between devices.
+/// A change made here is also uploaded to the YouTube Music playlist (which
+/// only accepts it for the account's own playlists), and every change carries a
+/// timestamp that BitChord Connect uses to sync paired devices, newest winning.
 ///
 /// Every surface that draws a playlist asks this one store — through
 /// `.playlistCover(_:)` or `PlaylistCovers.shared.data(for:)` — so the lookup is
@@ -36,7 +36,14 @@ final class PlaylistCovers {
     @ObservationIgnored private var bytes: [String: Data] = [:]
     @ObservationIgnored private let decoded = NSCache<NSString, PlatformImage>()
 
-    private struct Index: Codable { var revisions: [String: Int] }
+    /// Playlist id → when its cover last changed (ms since the epoch),
+    /// including removals, which are the ids missing from `revisions`.
+    @ObservationIgnored private var changed: [String: Int64] = [:]
+
+    private struct Index: Codable {
+        var revisions: [String: Int]
+        var changed: [String: Int64]?
+    }
 
     private init() {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -49,6 +56,16 @@ final class PlaylistCovers {
             // Only ids whose file still exists: a cleared folder clears covers.
             revisions = index.revisions.filter {
                 FileManager.default.fileExists(atPath: fileURL(for: $0.key).path)
+            }
+            changed = index.changed ?? [:]
+            // Covers from before timestamps: the file's own date.
+            for key in revisions.keys where changed[key] == nil {
+                let date = (try? FileManager.default.attributesOfItem(atPath: fileURL(for: key).path))?[.modificationDate] as? Date
+                changed[key] = Int64((date ?? .distantPast).timeIntervalSince1970 * 1000)
+            }
+            // A file that vanished is not a removal the user made.
+            for key in changed.keys where index.revisions[key] != nil && revisions[key] == nil {
+                changed[key] = nil
             }
         }
     }
@@ -130,23 +147,74 @@ final class PlaylistCovers {
     func setCover(_ image: CGImage, for id: String) throws {
         guard let jpeg = Self.jpeg(image) else { throw CoverError.encode }
         let key = Self.key(id)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try jpeg.write(to: fileURL(for: key), options: .atomic)
-        bytes[key] = jpeg
-        revisions[key] = (revisions[key] ?? 0) + 1
-        persist()
-        mirrorToAppGroup(key: key, jpeg: jpeg)
-        NotificationCenter.default.post(name: .playlistCoverChanged, object: nil, userInfo: ["playlistId": key])
+        try store(jpeg, key: key, at: nextStamp(key), remote: false)
+        PlaylistCoverCloud.push(key, jpeg: jpeg)
     }
 
     func removeCover(for id: String) {
         let key = Self.key(id)
-        try? FileManager.default.removeItem(at: fileURL(for: key))
-        bytes[key] = nil
-        revisions[key] = nil
+        guard revisions[key] != nil else { return }
+        try? store(nil, key: key, at: nextStamp(key), remote: false)
+        PlaylistCoverCloud.push(key, jpeg: nil)
+    }
+
+    // MARK: Sync
+
+    func stamp(for id: String) -> ConnectCoverStamp? {
+        let key = Self.key(id)
+        guard let at = changed[key] else { return nil }
+        return ConnectCoverStamp(id: key, at: at, removed: revisions[key] == nil)
+    }
+
+    func stamps() -> [ConnectCoverStamp] {
+        changed.keys.compactMap(stamp(for:))
+    }
+
+    /// A paired device's change. Ignored unless newer than ours and, for an
+    /// image, something that decodes.
+    func applyRemote(_ data: Data?, for id: String, at: Int64) {
+        let key = Self.key(id)
+        guard ConnectCoverPlan.accepts(id: key, at: at, over: changed[key]) else { return }
+        var jpeg: Data?
+        if let data {
+            guard data.count <= ConnectCoverPlan.maxBytes,
+                  let image = Self.cgImage(from: data, maxPixels: Self.maxPixels) else { return }
+            let side = CGFloat(min(image.width, image.height))
+            let square = CGRect(x: (CGFloat(image.width) - side) / 2, y: (CGFloat(image.height) - side) / 2,
+                                width: side, height: side)
+            // Already a small square JPEG: keep the bytes, so it does not
+            // lose quality on every hop.
+            if image.width == image.height, data.starts(with: [0xFF, 0xD8]) {
+                jpeg = data
+            } else {
+                jpeg = Self.squareCrop(image, crop: square).flatMap(Self.jpeg)
+            }
+            guard jpeg != nil else { return }
+        }
+        try? store(jpeg, key: key, at: at, remote: true)
+    }
+
+    /// Now, but always after what is already recorded, so a change made here
+    /// wins even if a paired device's clock runs ahead.
+    private func nextStamp(_ key: String) -> Int64 {
+        max(connectNowMs(), (changed[key] ?? 0) + 1)
+    }
+
+    private func store(_ jpeg: Data?, key: String, at: Int64, remote: Bool) throws {
+        if let jpeg {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try jpeg.write(to: fileURL(for: key), options: .atomic)
+        } else {
+            try? FileManager.default.removeItem(at: fileURL(for: key))
+        }
+        bytes[key] = jpeg
+        // The stamp as the revision: never repeats after a remove and re-add.
+        revisions[key] = jpeg == nil ? nil : Int(at)
+        changed[key] = at
         persist()
-        mirrorToAppGroup(key: key, jpeg: nil)
-        NotificationCenter.default.post(name: .playlistCoverChanged, object: nil, userInfo: ["playlistId": key])
+        mirrorToAppGroup(key: key, jpeg: jpeg)
+        NotificationCenter.default.post(name: .playlistCoverChanged, object: nil,
+                                        userInfo: ["playlistId": key, "remote": remote])
     }
 
     enum CoverError: LocalizedError {
@@ -166,7 +234,7 @@ final class PlaylistCovers {
     }
 
     private func persist() {
-        guard let data = try? JSONEncoder().encode(Index(revisions: revisions)) else { return }
+        guard let data = try? JSONEncoder().encode(Index(revisions: revisions, changed: changed)) else { return }
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try? data.write(to: indexURL, options: .atomic)
     }
@@ -174,9 +242,7 @@ final class PlaylistCovers {
     /// A copy in the App Group, so a widget that shows a playlist can draw the
     /// same cover: `<group>/PlaylistCovers/<id>.jpg`, absent when there is none.
     private func mirrorToAppGroup(key: String, jpeg: Data?) {
-        guard BitChordAppGroup.isProvisioned,
-              let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: BitChordAppGroup.id)
-        else { return }
+        guard let container = BitChordAppGroup.container else { return }
         let dir = container.appendingPathComponent("PlaylistCovers", isDirectory: true)
         let file = dir.appendingPathComponent(fileURL(for: key).lastPathComponent)
         if let jpeg {
@@ -189,8 +255,7 @@ final class PlaylistCovers {
 
     /// The App Group path of a playlist's cover, for widget code.
     nonisolated static func appGroupURL(forPlaylist id: String) -> URL? {
-        guard let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: BitChordAppGroup.id)
-        else { return nil }
+        guard let container = BitChordAppGroup.container else { return nil }
         let safe = key(id).filter { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }
         let file = container.appendingPathComponent("PlaylistCovers/\(safe).jpg")
         return FileManager.default.fileExists(atPath: file.path) ? file : nil

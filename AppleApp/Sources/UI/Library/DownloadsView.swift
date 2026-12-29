@@ -24,7 +24,7 @@ struct DownloadsView: View {
     #endif
     @State private var store = DownloadStore.shared
     @State private var local = LocalLibrary.shared
-    @State private var selectedTab: Tab = .songs
+    @State private var selectedTab: Tab = .playlists
     @State private var searchQuery: String = ""
     @State private var searchActive = false
     @State private var sort: SortOption = .titleAsc
@@ -42,6 +42,7 @@ struct DownloadsView: View {
     @State private var pickingFolder = false
 
     enum Tab: String, CaseIterable, Identifiable {
+        case playlists = "Playlists"
         case songs = "Songs"
         case albums = "Albums"
         case artists = "Artists"
@@ -59,8 +60,12 @@ struct DownloadsView: View {
 
     private var compact: Bool { sizeClass == .compact }
 
-    private var localTracks: [LocalTrack] {
-        store.items.map { t in
+    private var localTracks: [LocalTrack] { Self.tracks(store.items) }
+    /// The Songs tab: what was not saved as part of a playlist.
+    private var singleTracks: [LocalTrack] { Self.tracks(store.singleItems) }
+
+    private static func tracks(_ items: [DownloadedTrack]) -> [LocalTrack] {
+        items.map { t in
             LocalTrack(
                 path: t.path,
                 title: t.title,
@@ -76,8 +81,11 @@ struct DownloadsView: View {
         }
     }
 
-    private var filteredAndSortedTracks: [LocalTrack] {
-        var result = localTracks
+    private var filteredAndSortedTracks: [LocalTrack] { filtered(localTracks) }
+    private var filteredSingles: [LocalTrack] { filtered(singleTracks) }
+
+    private func filtered(_ tracks: [LocalTrack]) -> [LocalTrack] {
+        var result = tracks
         if !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             let q = searchQuery.lowercased()
             result = result.filter {
@@ -151,6 +159,8 @@ struct DownloadsView: View {
             store.refresh()
             local.restoreViewPreferences()
         }
+        // Online, saved playlists follow their source (added, removed, moved).
+        .task { await store.syncCollections() }
         .sheet(isPresented: $showDownloadManager) { DownloadManagerView() }
         #if os(iOS)
         .toolbar { ToolbarItem(placement: .primaryAction) { Button("Manage downloads", systemImage: "arrow.down.circle") { showDownloadManager = true } } }
@@ -261,14 +271,15 @@ struct DownloadsView: View {
     }
 
     private var heroActionBar: some View {
-        let empty = filteredAndSortedTracks.isEmpty
+        let tracks = selectedTab == .songs ? filteredSingles : filteredAndSortedTracks
+        let empty = tracks.isEmpty
         let row = HStack(spacing: 8) {
             PlaybackModeCircles()
                 .disabled(empty)
                 .opacity(empty ? 0.4 : 1)
 
             Button {
-                controller.togglePlaybackContext(filteredAndSortedTracks.map(QueueEntry.from), title: "Downloads", contextID: "downloads:songs")
+                controller.togglePlaybackContext(tracks.map(QueueEntry.from), title: "Downloads", contextID: "downloads:songs")
             } label: {
                 Label(controller.isPlaybackContextPlaying("downloads:songs") ? "Pause" : "Play",
                       systemImage: controller.isPlaybackContextPlaying("downloads:songs") ? "pause.fill" : "play.fill")
@@ -376,7 +387,8 @@ struct DownloadsView: View {
 
     private func count(for tab: Tab) -> Int {
         switch tab {
-        case .songs: return store.items.count
+        case .playlists: return store.collections.count
+        case .songs: return store.singleItems.count
         case .albums: return albumCount
         case .artists: return artistCount
         case .local: return local.tracks.count
@@ -412,7 +424,7 @@ struct DownloadsView: View {
         .padding(.horizontal, compact ? 16 : 24)
         .padding(.bottom, 12)
         .onChange(of: local.scanned) { _, scanned in
-            if !scanned, selectedTab == .local { selectedTab = .songs }
+            if !scanned, selectedTab == .local { selectedTab = .playlists }
         }
     }
 
@@ -447,7 +459,7 @@ struct DownloadsView: View {
 
     @ViewBuilder
     private var tabContent: some View {
-        if selectedTab != .local, store.items.isEmpty {
+        if selectedTab != .local, store.items.isEmpty, store.collections.isEmpty {
             ScrollView {
                 VStack(spacing: 20) {
                     downloadQueueSection
@@ -458,6 +470,8 @@ struct DownloadsView: View {
             }
         } else {
             switch selectedTab {
+            case .playlists:
+                playlistsContent
             case .songs:
                 songsContent
             case .albums:
@@ -632,7 +646,7 @@ struct DownloadsView: View {
                         .font(.subheadline.weight(.semibold))
                     Spacer(minLength: 8)
                     Button("Select All") {
-                        selectedPaths = Set(filteredAndSortedTracks.map(\.path))
+                        selectedPaths = Set(filteredSingles.map(\.path))
                     }
                     .buttonStyle(.bordered)
                     Button(action: uploadSelectedDownloads) {
@@ -654,22 +668,29 @@ struct DownloadsView: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
-            } else if !filteredAndSortedTracks.isEmpty {
+            } else if !filteredSingles.isEmpty {
                 selectEntryRow
             }
             downloadQueueSection
-            if filteredAndSortedTracks.isEmpty {
+            if singleTracks.isEmpty {
+                Text("No single songs. Downloaded playlists are under Playlists.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .padding(32)
+            } else if filteredSingles.isEmpty {
                 noResultsNote
             } else {
                 List {
-                    ForEach(Array(filteredAndSortedTracks.enumerated()), id: \.element.id) { index, track in
+                    ForEach(Array(filteredSingles.enumerated()), id: \.element.id) { index, track in
                         SongRow(
                             entry: QueueEntry.from(track),
                             play: {
                                 if selecting {
                                     toggleSelection(track.path)
                                 } else {
-                                    controller.play(filteredAndSortedTracks.map(QueueEntry.from), at: index, context: "Downloads", contextID: "downloads:songs")
+                                    controller.play(filteredSingles.map(QueueEntry.from), at: index, context: "Downloads", contextID: "downloads:songs")
                                 }
                             },
                             playNext: { controller.playNext(QueueEntry.from(track)) },
@@ -746,6 +767,61 @@ struct DownloadsView: View {
         }
     }
 
+    // MARK: - Playlists tab
+
+    private var visiblePlaylists: [DownloadStore.Owner] {
+        let query = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return store.collections }
+        return store.collections.filter { $0.title.localizedCaseInsensitiveContains(query) }
+    }
+
+    private var playlistsContent: some View {
+        VStack(spacing: 0) {
+            downloadQueueSection
+            if store.collections.isEmpty {
+                Text("No downloaded playlists. Use Download All on a playlist or album.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .padding(32)
+            } else if visiblePlaylists.isEmpty {
+                noResultsNote
+            } else {
+                ScrollView {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 160), spacing: 18, alignment: .top)], spacing: 22) {
+                        ForEach(visiblePlaylists) { owner in
+                            PushLink {
+                                DownloadedPlaylistPage(ownerId: owner.id)
+                            } label: {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    ArtworkView(url: store.coverFallback(owner), data: store.coverData(owner), side: 160)
+                                        .clipShape(.rect(cornerRadius: 10, style: .continuous))
+                                        .shadow(color: .black.opacity(0.12), radius: 4, y: 2)
+                                    Text(owner.title)
+                                        .font(.callout.weight(.semibold))
+                                        .lineLimit(1)
+                                    Text(store.progress(owner))
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
+                                .frame(width: 160, alignment: .leading)
+                            }
+                            .buttonStyle(.plain)
+                            .contextMenu {
+                                Button("Delete Download", systemImage: "trash", role: .destructive) {
+                                    store.removeOwner(owner.id)
+                                }
+                            }
+                        }
+                    }
+                    .padding(20)
+                }
+            }
+        }
+    }
+
     // MARK: - Albums and Artists tabs
 
     private var albumsContent: some View {
@@ -803,6 +879,106 @@ struct DownloadsView: View {
                 .scrollContentBackground(.hidden)
                 .dsPageBackground()
             }
+        }
+    }
+}
+
+/// A saved playlist, in its own order; works with no network.
+struct DownloadedPlaylistPage: View {
+    let ownerId: String
+    @Environment(PlaybackController.self) private var controller
+    @Environment(\.dismiss) private var dismiss
+    @State private var store = DownloadStore.shared
+    @State private var confirmDelete = false
+
+    var body: some View {
+        if let owner = store.collections.first(where: { $0.id == ownerId }) {
+            content(owner)
+        } else {
+            Text("This download was removed.")
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private func content(_ owner: DownloadStore.Owner) -> some View {
+        let songs = store.songs(in: owner)
+        let playable = songs.filter(\.saved).map(\.entry)
+        // Position of each saved row in the play queue, so a repeated song
+        // starts from the row that was tapped.
+        var positions: [Int: Int] = [:]
+        for song in songs where song.saved { positions[song.id] = positions.count }
+        let contextID = "downloads:playlist:\(owner.id)"
+        let playing = controller.isPlaybackContextPlaying(contextID)
+        return List {
+            VStack(spacing: 12) {
+                ArtworkView(url: store.coverFallback(owner), data: store.coverData(owner), side: 200)
+                    .clipShape(.rect(cornerRadius: 12, style: .continuous))
+                Text(owner.title)
+                    .font(.title.bold())
+                    .multilineTextAlignment(.center)
+                Text(store.progress(owner))
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                HStack(spacing: 8) {
+                    PlaybackModeCircles()
+                    Button {
+                        controller.togglePlaybackContext(playable, title: owner.title, contextID: contextID)
+                    } label: {
+                        Label(playing ? "Pause" : "Play", systemImage: playing ? "pause.fill" : "play.fill")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(DS.Palette.onAccent)
+                            .frame(width: 116, height: 44)
+                            .background(DS.Palette.accent, in: Capsule())
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    Menu {
+                        Button("Delete Download", systemImage: "trash", role: .destructive) { confirmDelete = true }
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .frame(width: 44, height: 44)
+                            .background(Color.primary.opacity(0.08), in: Circle())
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .accessibilityLabel("More downloads actions")
+                }
+                .disabled(playable.isEmpty)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 12)
+            .listRowSeparator(.hidden)
+
+            ForEach(songs) { song in
+                SongRow(
+                    entry: song.entry,
+                    play: {
+                        guard let position = positions[song.id] else { return }
+                        controller.play(playable, at: position, context: owner.title, contextID: contextID)
+                    },
+                    playNext: { controller.playNext(song.entry) },
+                    addToQueue: { controller.addToQueue(song.entry) }
+                )
+                .opacity(song.saved ? 1 : 0.45)
+                .disabled(!song.saved)
+            }
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .dsPageBackground()
+        .navigationTitle(owner.title)
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+        .task { if let browseId = owner.browseId { await store.syncIfOwned(browseId: browseId) } }
+        .confirmationDialog("Delete the download?", isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button("Delete Download", role: .destructive) {
+                store.removeOwner(owner.id)
+                dismiss()
+            }
+            Button("Cancel", role: .cancel) {}
         }
     }
 }

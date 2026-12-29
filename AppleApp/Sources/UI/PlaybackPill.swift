@@ -352,7 +352,7 @@ struct PlaybackPill: View {
                         }
                         .contentShape(Circle())
                 }
-                .buttonStyle(DSPressScale())
+                .buttonStyle(PlayerPressStyle())
                 .help("Personal DJ")
                 .accessibilityLabel("Open Personal DJ")
                 .popover(isPresented: $djPresented, arrowEdge: .bottom) {
@@ -386,7 +386,6 @@ struct PlaybackPill: View {
         let locked = PartyStore.shared.state.controlsLocked
         return HStack(spacing: 8) {
             barMode(.shuffle)
-            barMode(.smartShuffle)
 
             barButton("Previous", system: "backward.end.fill") {
                 controller.previous()
@@ -596,7 +595,7 @@ struct PlaybackPill: View {
                     .frame(width: 32, height: 32)
                     .contentShape(.rect)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PlayerPressStyle())
             .foregroundStyle(DS.Palette.textSubdued)
             .help(controller.volume == 0 ? "Unmute" : "Mute")
             .accessibilityLabel(controller.volume == 0 ? "Unmute" : "Mute")
@@ -1078,7 +1077,7 @@ struct PlaybackPill: View {
                 .frame(width: 44, height: 44)
                 .contentShape(.rect)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PlayerPressStyle())
             .foregroundStyle(glyph)
             .disabled(controller.current == nil && !controller.isBuffering)
             .accessibilityLabel(controller.isPlaying ? "Pause" : "Play")
@@ -1092,7 +1091,7 @@ struct PlaybackPill: View {
                     .frame(width: 44, height: 44)
                     .contentShape(.rect)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PlayerPressStyle())
             .foregroundStyle(locked ? glyph.opacity(0.3) : glyph)
             .disabled(!controller.canPlayNext || locked)
             .accessibilityLabel("Next")
@@ -1116,7 +1115,7 @@ struct PlaybackPill: View {
                     .frame(width: 44, height: 44)
                     .contentShape(.rect)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PlayerPressStyle())
             .opacity(locked ? 0.3 : 1)
             .disabled(!controller.canPlayPrevious || locked)
             .accessibilityLabel("Previous")
@@ -1135,7 +1134,7 @@ struct PlaybackPill: View {
                         .frame(width: 44, height: 44)
                         .contentShape(.rect)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PlayerPressStyle())
                 .disabled(controller.current == nil && !controller.isBuffering)
                 .accessibilityLabel(controller.isPlaying ? "Pause" : "Play")
             }
@@ -1150,7 +1149,7 @@ struct PlaybackPill: View {
                     .frame(width: 44, height: 44)
                     .contentShape(.rect)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PlayerPressStyle())
             .opacity(locked ? 0.3 : 1)
             .disabled(!controller.canPlayNext || locked)
             .accessibilityLabel("Next")
@@ -1214,7 +1213,6 @@ private struct BarIconStyle: ButtonStyle {
         let showsDot: Bool
         let rest: Color
         @Environment(\.isEnabled) private var isEnabled
-        @Environment(\.accessibilityReduceMotion) private var reduceMotion
         @State private var hovering = false
 
         var body: some View {
@@ -1229,11 +1227,10 @@ private struct BarIconStyle: ButtonStyle {
                             .accessibilityHidden(true)
                     }
                 }
-                .opacity(isEnabled ? (configuration.isPressed ? 0.7 : 1) : 0.35)
-                .scaleEffect(configuration.isPressed && !reduceMotion ? 0.94 : 1)
+                .opacity(isEnabled ? 1 : 0.35)
+                .playerPress(configuration.isPressed)
                 .onHover { hovering = $0 && isEnabled }
                 .animation(.easeOut(duration: 0.12), value: hovering)
-                .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
         }
     }
 }
@@ -1253,11 +1250,11 @@ private struct BarPlayStyle: ButtonStyle {
 
         var body: some View {
             configuration.label
-                .scaleEffect(reduceMotion ? 1 : (configuration.isPressed ? 0.96 : (hovering ? 1.06 : 1)))
+                .scaleEffect(hovering && !reduceMotion ? 1.06 : 1)
                 .opacity(isEnabled ? 1 : 0.4)
+                .playerPress(configuration.isPressed)
                 .onHover { hovering = $0 && isEnabled }
                 .animation(.easeOut(duration: 0.12), value: hovering)
-                .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
         }
     }
 }

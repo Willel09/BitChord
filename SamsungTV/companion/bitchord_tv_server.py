@@ -486,11 +486,46 @@ def inside(root, path):
         return False
 
 
+def _read_text(path, limit=512 * 1024):
+    try:
+        with open(path, "rb") as f:
+            data = f.read(limit)
+    except OSError:
+        return ""
+    try:
+        return data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return data.decode("latin-1")
+
+
+def parse_lrc(text):
+    """{synced, lines:[{t, text}]}. Files without timestamps come back as plain lines."""
+    timed, plain = [], []
+    for line in text.splitlines():
+        stamps = []
+        rest = line.strip()
+        while True:
+            m = re.match(r"\[(\d{1,3}):(\d{1,2}(?:[.:]\d{1,3})?)\]", rest)
+            if not m:
+                break
+            stamps.append(int(m.group(1)) * 60 + float(m.group(2).replace(":", ".")))
+            rest = rest[m.end():]
+        rest = re.sub(r"<\d{1,3}:[\d.:]+>", "", rest).strip()
+        if stamps:
+            timed.extend({"t": round(s, 2), "text": rest} for s in stamps)
+        elif rest and not re.match(r"\[[a-z#]+:.*\]$", rest, re.I):
+            plain.append({"t": 0, "text": rest})
+    if timed:
+        return {"synced": True, "lines": sorted(timed, key=lambda x: x["t"])}
+    return {"synced": False, "lines": plain}
+
+
 class Library:
     def __init__(self, roots):
         self.roots = [os.path.realpath(os.path.expanduser(r)) for r in roots]
         self.lock = threading.Lock()
         self.tracks, self.albums, self.artists = {}, {}, {}
+        self.playlists = {}
         self.track_order, self.album_order, self.artist_order = [], [], []
         self.scanning = False
         self.scanned_at = 0
@@ -521,6 +556,7 @@ class Library:
                         if track:
                             tracks[track["id"]] = track
             self._build(tracks)
+            self.playlists = self._playlists(tracks)
             return True
         finally:
             with self.lock:
@@ -568,6 +604,41 @@ class Library:
             "duration": round(meta["duration"] or 0, 2),
             "art": meta["art"],
         }
+
+    def _playlists(self, tracks):
+        """.m3u / .m3u8 files in the music folders; only songs already indexed."""
+        by_path = {os.path.realpath(t["path"]): i for i, t in tracks.items()}
+        found = {}
+        for root in self.roots:
+            for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+                dirnames[:] = sorted(d for d in dirnames if not d.startswith("."))
+                for name in sorted(filenames):
+                    stem, ext = os.path.splitext(name)
+                    path = os.path.join(dirpath, name)
+                    if name.startswith(".") or ext.lower() not in (".m3u", ".m3u8") or not inside(root, path):
+                        continue
+                    ids = []
+                    for line in _read_text(path).splitlines():
+                        line = line.strip()
+                        if not line or line.startswith("#"):
+                            continue
+                        entry = os.path.realpath(os.path.join(dirpath, line.replace("\\", os.sep)))
+                        if entry in by_path:
+                            ids.append(by_path[entry])
+                    if ids:
+                        pid = _hid("p", path)
+                        found[pid] = {"id": pid, "title": stem, "trackIds": ids}
+        return found
+
+    def lyrics(self, track_id):
+        """The .lrc file next to a song, as timed lines."""
+        track = self.tracks.get(track_id)
+        if not track:
+            return None
+        path = os.path.splitext(track["path"])[0] + ".lrc"
+        if not any(inside(r, path) for r in self.roots) or not os.path.isfile(path):
+            return {"synced": False, "lines": []}
+        return parse_lrc(_read_text(path))
 
     def _build(self, tracks):
         albums, artists = {}, {}
@@ -1041,6 +1112,12 @@ class Handler(BaseHTTPRequestHandler):
             "trackCount": len(r["trackIds"]), "artUrl": self._art_url(first),
         }
 
+    def _playlist_json(self, p):
+        lib = self.server.library
+        tracks = [lib.tracks[i] for i in p["trackIds"] if i in lib.tracks]
+        album = next((lib.albums[t["albumId"]] for t in tracks if lib.albums[t["albumId"]]["art"]), None)
+        return {"id": p["id"], "title": p["title"], "trackCount": len(tracks), "artUrl": self._art_url(album)}
+
     @staticmethod
     def _page(query, total):
         offset = max(0, int(query.get("offset", ["0"])[0]))
@@ -1089,6 +1166,21 @@ class Handler(BaseHTTPRequestHandler):
             a, b = self._page(query, len(lib.track_order))
             return self._json(200, {"total": len(lib.track_order), "offset": a,
                                     "items": [self._track_json(lib.tracks[i]) for i in lib.track_order[a:b]]})
+        if parts == ["playlists"]:
+            items = sorted(lib.playlists.values(), key=lambda p: _sort_key(p["title"]))
+            return self._json(200, {"total": len(items), "offset": 0, "items": [self._playlist_json(p) for p in items]})
+        if len(parts) == 2 and parts[0] == "playlists":
+            playlist = lib.playlists.get(parts[1])
+            if not playlist:
+                return self._error(404, "not_found", "Playlist not found.")
+            data = self._playlist_json(playlist)
+            data["tracks"] = [self._track_json(lib.tracks[i]) for i in playlist["trackIds"] if i in lib.tracks]
+            return self._json(200, data)
+        if len(parts) == 3 and parts[0] == "tracks" and parts[2] == "lyrics":
+            lyrics = lib.lyrics(parts[1])
+            if lyrics is None:
+                return self._error(404, "not_found", "Track not found.")
+            return self._json(200, lyrics)
         if len(parts) == 3 and parts[0] == "tracks" and parts[2] == "source":
             track = lib.tracks.get(parts[1])
             if not track:

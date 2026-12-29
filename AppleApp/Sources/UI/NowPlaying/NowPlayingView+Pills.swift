@@ -40,44 +40,50 @@ extension NowPlayingView {
         let artistColor = DS.Palette.textSubdued
         #endif
         return HStack(alignment: .center, spacing: 0) {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Marquee(enabled: scrolls, onOverflowChange: { titleCrawls = $0 }) {
-                        Text(current?.title ?? "Nothing playing")
-                            .scaledFont(size: Self.creditsTitleSize, weight: .bold)
-                            .tracking(-0.3)
-                            .foregroundStyle(DS.Palette.textPrimary)
-                            // Legibility shadow: white text over a bright sleeve.
-                            .shadow(color: .black.opacity(0.35), radius: 4, y: 1)
+            // Old and new credits share one slot while they roll past.
+            ZStack(alignment: .leading) {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Marquee(enabled: scrolls, onOverflowChange: { titleCrawls = $0 }) {
+                            Text(current?.title ?? "Nothing playing")
+                                .scaledFont(size: Self.creditsTitleSize, weight: .bold)
+                                .tracking(-0.3)
+                                .foregroundStyle(DS.Palette.textPrimary)
+                                // Legibility shadow: white text over a bright sleeve.
+                                .shadow(color: .black.opacity(0.35), radius: 4, y: 1)
+                        }
+                        // Only a track YouTube gave an album id for leads anywhere.
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            guard let albumId = current?.albumId else { return }
+                            appModel.openPage(browseId: albumId, title: current?.albumName ?? "Album")
+                        }
+                        .accessibilityAddTraits(current?.albumId != nil ? .isButton : [])
+                        // Explicit badge trails the title, matching Apple Music and
+                        // Spotify. It stays outside the Marquee so a crawling title
+                        // does not drag the badge with it.
+                        if current?.isExplicit == true {
+                            ExplicitMark(color: artistColor)
+                                .layoutPriority(1)
+                        }
                     }
-                    // Only a track YouTube gave an album id for leads anywhere.
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-                        guard let albumId = current?.albumId else { return }
-                        appModel.openPage(browseId: albumId, title: current?.albumName ?? "Album")
-                    }
-                    .accessibilityAddTraits(current?.albumId != nil ? .isButton : [])
-                    // Explicit badge trails the title, matching Apple Music and
-                    // Spotify. It stays outside the Marquee so a crawling title
-                    // does not drag the badge with it.
-                    if current?.isExplicit == true {
-                        ExplicitMark(color: artistColor)
-                            .layoutPriority(1)
-                    }
+                    ArtistCreditText(
+                        credit: current?.artist ?? "",
+                        artistId: current?.artistId,
+                        font: .callout,
+                        color: artistColor,
+                        marquee: (scrolls, titleCrawls ? 0.6 : 0)
+                    )
+                    .shadow(color: .black.opacity(0.3), radius: 3, y: 1)
                 }
-                ArtistCreditText(
-                    credit: current?.artist ?? "",
-                    artistId: current?.artistId,
-                    font: .callout,
-                    color: artistColor,
-                    marquee: (scrolls, titleCrawls ? 0.6 : 0)
-                )
-                .shadow(color: .black.opacity(0.3), radius: 3, y: 1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .id(current?.id)
+                .transition(motionReduced ? .opacity : .asymmetric(
+                    insertion: .offset(y: 18).combined(with: .opacity),
+                    removal: .offset(y: -18).combined(with: .opacity)
+                ))
+                .animation(motionReduced ? .easeInOut(duration: 0.3) : .spring(response: 0.45, dampingFraction: 0.78), value: current?.id)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .id(current?.id)
-            .transition(.opacity)
-            .animation(.easeInOut(duration: 0.3), value: current?.id)
             Spacer(minLength: 10)
             if auth.signedIn, current?.videoId != nil {
                 GlassCircleButton(
@@ -183,7 +189,7 @@ extension NowPlayingView {
                         Button { controller.togglePlayPause() } label: {
                             PlayerCapsuleLabel(title: "Retry", size: 13)
                         }
-                        .buttonStyle(DSPressScale())
+                        .buttonStyle(PlayerPressStyle(halo: false))
                     }
                 }
                 .frame(maxWidth: .infinity)
@@ -241,7 +247,7 @@ extension NowPlayingView {
                 .overlay(alignment: .bottom) { PlayerActiveDot(visible: selected) }
                 .contentShape(Rectangle())
         }
-        .buttonStyle(DSPressScale())
+        .buttonStyle(PlayerPressStyle())
         .accessibilityLabel(label)
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
     }
@@ -343,7 +349,7 @@ extension NowPlayingView {
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(DSPressScale())
+        .buttonStyle(PlayerPressStyle())
         .accessibilityLabel("Audio output")
         .help("Audio output")
         .contextMenu {
@@ -371,7 +377,7 @@ extension NowPlayingView {
                 Image(systemName: "waveform").scaledFont(size: 20, weight: .regular)
             }
         }
-        .buttonStyle(DSPressScale())
+        .buttonStyle(PlayerPressStyle())
         .accessibilityIdentifier("player.audioMixing")
         .accessibilityLabel("Mix with Other Apps")
         .accessibilityValue(controller.mixWithOtherAudio ? "On" : "Off")
@@ -398,7 +404,7 @@ extension NowPlayingView {
                     .scaledFont(size: 20, weight: .regular)
             }
         }
-        .buttonStyle(DSPressScale())
+        .buttonStyle(PlayerPressStyle())
         .accessibilityIdentifier("player.musicVideos")
         .accessibilityLabel("Music Videos")
         .accessibilityValue(videoRequested ? "On" : "Off")
@@ -418,7 +424,7 @@ extension NowPlayingView {
                 Image(systemName: "person.2.fill").scaledFont(size: 18, weight: .regular)
             }
         }
-        .buttonStyle(DSPressScale())
+        .buttonStyle(PlayerPressStyle())
         .accessibilityLabel(party.inParty ? "People listening" : "Listen Together")
         .help(party.inParty ? "People listening" : "Listen Together")
     }
@@ -427,29 +433,12 @@ extension NowPlayingView {
     /// streaming-app way, in the same order as before.
     var queueModesPill: some View {
         HStack(spacing: 4) {
-            Button {
-                Haptics.play(controller.shuffleEnabled ? .toggleOff : .toggleOn)
-                controller.toggleShuffle()
-            } label: {
-                PlayerToggleGlyph(active: controller.shuffleEnabled) {
-                    Image(systemName: controller.shuffleSymbol).scaledFont(size: 19, weight: .regular)
+            PlaybackModeButton(kind: .shuffle) { active, symbol in
+                PlayerToggleGlyph(active: active) {
+                    Image(systemName: symbol).scaledFont(size: 19, weight: .regular)
                 }
             }
-            .buttonStyle(DSPressScale())
-            .accessibilityLabel(controller.shuffleLabel)
-            .accessibilityAddTraits(controller.shuffleEnabled ? .isSelected : [])
-
-            Button {
-                Haptics.play(controller.smartShuffleEnabled ? .toggleOff : .toggleOn)
-                controller.toggleSmartShuffle()
-            } label: {
-                PlayerToggleGlyph(active: controller.smartShuffleEnabled) {
-                    Image(systemName: "sparkles").scaledFont(size: 19, weight: .regular)
-                }
-            }
-            .buttonStyle(DSPressScale())
-            .accessibilityLabel(controller.smartShuffleLabel)
-            .accessibilityAddTraits(controller.smartShuffleEnabled ? .isSelected : [])
+            .buttonStyle(PlayerPressStyle())
 
             Button {
                 Haptics.play(.select)
@@ -463,7 +452,7 @@ extension NowPlayingView {
                         .contentTransition(motionReduced ? .identity : .symbolEffect(.replace))
                 }
             }
-            .buttonStyle(DSPressScale())
+            .buttonStyle(PlayerPressStyle())
             .accessibilityLabel(repeatLabel)
             .accessibilityAddTraits(controller.repeatMode != .off ? .isSelected : [])
 
@@ -475,7 +464,7 @@ extension NowPlayingView {
                     Image(systemName: "infinity").scaledFont(size: 19, weight: .regular)
                 }
             }
-            .buttonStyle(DSPressScale())
+            .buttonStyle(PlayerPressStyle())
             .accessibilityLabel(controller.autoplayEnabled ? "AutoPlay on" : "AutoPlay off")
             .accessibilityAddTraits(controller.autoplayEnabled ? .isSelected : [])
 
@@ -488,7 +477,7 @@ extension NowPlayingView {
                     AutomixGlyph(size: 19)
                 }
             }
-            .buttonStyle(DSPressScale())
+            .buttonStyle(PlayerPressStyle())
             .accessibilityLabel(controller.automixEnabled ? "AutoMix on" : "AutoMix off")
             .accessibilityAddTraits(controller.automixEnabled ? .isSelected : [])
             .help(controller.automixEnabled

@@ -34,7 +34,7 @@ extension NowPlayingView {
                 // The big card morphs into this header (and back).
                 .playerArtMatch(playerArtNamespace)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PlayerPressStyle(halo: false))
             .accessibilityLabel("Back to player")
 
             VStack(alignment: .leading, spacing: 3) {
@@ -169,7 +169,7 @@ private struct LyricStripButton: View {
             .padding(.horizontal, 24)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PlayerPressStyle(scale: 0.96, halo: false))
         .disabled(currentLyric == nil)
         .accessibilityLabel(
             currentLyric.map { "Now singing: \($0)" }

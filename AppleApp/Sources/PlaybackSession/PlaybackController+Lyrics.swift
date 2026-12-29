@@ -14,6 +14,34 @@ extension PlaybackController {
         attemptedLyrics = false
         lyricsTranslator.reset()
 
+        // A downloaded song answers from the lyrics saved with its file. Only
+        // one with none saved asks the network, and never on a metered one.
+        let store = DownloadStore.shared
+        if store.restoring {
+            lyricsLoading = true
+            Task { [weak self] in
+                await store.waitUntilReady()
+                guard let self, self.current?.id == entry.id,
+                      self.lyricsRequestGeneration == requestGeneration else { return }
+                self.fetchLyrics(for: entry)
+            }
+            return
+        }
+        if let asset = store.asset(for: entry, verifyContents: false) {
+            lyricsLoading = true
+            Task { [weak self] in
+                var lines = await Self.savedLyrics(path: asset.path)
+                if lines.isEmpty, await store.saveMissingLyrics(for: entry, asset: asset,
+                    enabled: PlatformSettings.shared.getBoolean(key: "synced_lyrics", default: true)) {
+                    lines = await Self.savedLyrics(path: asset.path)
+                }
+                guard let self, self.current?.id == entry.id,
+                      self.lyricsRequestGeneration == requestGeneration else { return }
+                self.applyLyrics(lines, label: "")
+            }
+            return
+        }
+
         // Local files may already contain lyrics and timings in their tags.
         let localPath = entry.isLocal && !entry.source.isEmpty && !entry.source.hasPrefix("http")
             ? entry.source : nil
@@ -82,6 +110,14 @@ extension PlaybackController {
         )
     }
 
+    private static func savedLyrics(path: String) async -> [LyricLineDto] {
+        await withCheckedContinuation { continuation in
+            LyricsBridge.shared.fetchEmbedded(path: path, callback: SavedLyricsAdapter {
+                continuation.resume(returning: $0)
+            })
+        }
+    }
+
     private func applyLyrics(_ lines: [LyricLineDto], label: String) {
         lyrics = lines
         lyricsSourceLabel = label.isEmpty ? nil : label
@@ -144,4 +180,10 @@ enum LyricsMemo {
         entries.removeAll()
         order.removeAll()
     }
+}
+
+private final class SavedLyricsAdapter: LyricsBridgeLyricsCallback, @unchecked Sendable {
+    let handler: ([LyricLineDto]) -> Void
+    init(_ handler: @escaping ([LyricLineDto]) -> Void) { self.handler = handler }
+    func onResult(lines: [LyricLineDto]) { handler(lines) }
 }

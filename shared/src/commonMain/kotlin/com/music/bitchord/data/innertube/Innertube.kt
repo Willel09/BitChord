@@ -4,6 +4,12 @@ import com.music.bitchord.data.DebugLog
 import com.music.bitchord.data.http.Http
 import com.music.bitchord.data.http.ProbeResult
 import io.ktor.client.plugins.HttpRequestTimeoutException
+import io.ktor.client.request.header
+import io.ktor.client.request.parameter
+import io.ktor.client.request.post
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.isSuccess
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.Json
@@ -1013,6 +1019,65 @@ object Innertube {
                 put("action", "ACTION_SET_PLAYLIST_NAME")
                 put("playlistName", title)
             }
+        }
+    }
+
+    /**
+     * Uploads [image] (a JPEG) as the playlist's custom cover: a resumable
+     * upload session, the bytes, then the edit that applies the returned blob.
+     * Same steps as innertubex's `setPlaylistThumbnail`.
+     */
+    suspend fun setPlaylistCover(playlistId: String, image: ByteArray) {
+        requireSession()
+        ensureSessionScope()
+        val generation = sessionGeneration
+        val session = requestSession()
+        val headers = buildMap {
+            put("User-Agent", WEB_USER_AGENT)
+            put("X-Origin", MUSIC_ORIGIN)
+            put("Origin", MUSIC_ORIGIN)
+            put("Referer", "$MUSIC_ORIGIN/")
+            put("X-Goog-Api-Format-Version", "1")
+            put("X-YouTube-Client-Name", WEB_REMIX_CLIENT_ID)
+            put("X-YouTube-Client-Version", session.clientVersion)
+            session.visitor?.let { put("X-Goog-Visitor-Id", it) }
+            putAll(authHeaders(session, MUSIC_ORIGIN))
+        }
+        val url = "$MUSIC_ORIGIN/playlist_image_upload/playlist_custom_thumbnail"
+        val start = Http.client.post(url) {
+            headers.forEach { (name, value) -> header(name, value) }
+            header("X-Goog-Upload-Command", "start")
+            header("X-Goog-Upload-Protocol", "resumable")
+            header("X-Goog-Upload-Header-Content-Length", image.size.toString())
+        }
+        val uploadId = start.headers["X-Goog-Upload-Id"] ?: start.headers["X-Guploader-Uploadid"]
+        check(start.status.isSuccess() && !uploadId.isNullOrBlank()) {
+            "Playlist cover upload refused (HTTP ${start.status.value})"
+        }
+        checkSession(generation)
+        val upload = Http.client.post(url) {
+            headers.forEach { (name, value) -> header(name, value) }
+            parameter("upload_id", uploadId)
+            parameter("upload_protocol", "resumable")
+            header("X-Goog-Upload-Command", "upload, finalize")
+            header("X-Goog-Upload-Offset", "0")
+            setBody(image)
+        }
+        check(upload.status.isSuccess()) { "Playlist cover upload failed (HTTP ${upload.status.value})" }
+        val blob = (json.parseToJsonElement(upload.bodyAsText()).jsonObject["encryptedBlobId"] as? JsonPrimitive)
+            ?.contentOrNull ?: error("Playlist cover upload returned no image id")
+        checkSession(generation)
+        editPlaylist(playlistId) {
+            addJsonObject {
+                put("action", "ACTION_SET_CUSTOM_THUMBNAIL")
+                putJsonObject("addedCustomThumbnail") { put("playlistScottyEncryptedBlobId", blob) }
+            }
+        }
+    }
+
+    suspend fun removePlaylistCover(playlistId: String) {
+        editPlaylist(playlistId) {
+            addJsonObject { put("action", "ACTION_REMOVE_CUSTOM_THUMBNAIL") }
         }
     }
 

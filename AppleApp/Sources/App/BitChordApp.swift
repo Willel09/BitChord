@@ -67,6 +67,7 @@ struct BitChordApp: App {
                 .allowsWindowActivationEvents(true)
                 #endif
                 .modifier(PlaylistCoverEditorHost())
+                .modifier(ConnectNowPlayingHost())
                 .modifier(WindowMotionPolicy())
                 .environment(controller)
                 .environment(appModel)
@@ -165,6 +166,7 @@ struct BitChordApp: App {
                     // so a press is not undone by the next frame still describing the
                     // old transport. Wired here, once, because the controller outlives
                     // every view and the party binding is replaced on each launch.
+                    binding.onRefused = { [toast] message in toast.show(message, kind: .failure) }
                     controller.onLocalIntent = { [weak binding] in
                         binding?.onLocalIntent()
                     }
@@ -373,7 +375,7 @@ struct BitChordApp: App {
         .windowResizability(.contentMinSize)
         .windowStyle(.automatic)
         .commands {
-            SidebarCommands()
+            MacSidebarCommands()
             PlaybackCommands(controller: controller, appModel: appModel, auth: auth, toast: toast)
             MiniPlayerCommands()
             UpdateCommands()

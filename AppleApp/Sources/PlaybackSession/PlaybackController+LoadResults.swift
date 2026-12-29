@@ -306,7 +306,7 @@ extension PlaybackController {
         // Upstream still measures the following track while a non-Automix
         // repeat-one loop runs, so leaving the loop is not a cold start.
         warmUpcoming(around: playingIndex, generation: generation)
-        if repeatMode == .one && !automixEnabled {
+        if repeatMode == .one && !automixEnabled && partyPress == nil {
             // Queue the same local recording before EOS so background audio
             // continues across the boundary without a new source lookup.
             if let repeated = repeatableCurrentSource(), let entry = current {

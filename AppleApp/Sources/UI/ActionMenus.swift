@@ -6,6 +6,25 @@ import BitChordShared
 /// question and report the same way.
 @MainActor
 enum PlaylistRemoval {
+    /// Rows already taken out this session, so the playing track does not
+    /// offer to remove itself a second time.
+    private static var removed = Set<String>()
+
+    /// Where the *playing* track can be removed from: it was started from one
+    /// of the user's own playlists and is still that playlist's row.
+    static func playing(_ entry: QueueEntry, controller: PlaybackController) -> (browseId: String, setVideoId: String)? {
+        guard entry.id == controller.current?.id,
+              let browseId = controller.playbackContextID,
+              OwnedPlaylistContexts.contains(browseId),
+              let setVideoId = entry.setVideoId,
+              !removed.contains(setVideoId),
+              // A song queued by hand from another list carries that list's row id.
+              controller.playbackContextEntries.isEmpty
+                || controller.playbackContextEntries.contains(where: { $0.setVideoId == setVideoId })
+        else { return nil }
+        return (browseId, setVideoId)
+    }
+
     static func confirm(entry: QueueEntry, playlistBrowseId: String, setVideoId: String, toast: ToastCenter) {
         guard let vid = entry.videoId else { return }
         let title = entry.title
@@ -23,6 +42,7 @@ enum PlaylistRemoval {
                 ) {
                     toast.show("Couldn't remove it — \(failure)", kind: .failure)
                 } else {
+                    removed.insert(setVideoId)
                     toast.show("Removed from playlist")
                 }
             }
@@ -72,6 +92,11 @@ struct SongActionButtons: View {
                 Button("Remove from Playlist", systemImage: "trash", role: .destructive) {
                     PlaylistRemoval.confirm(entry: entry, playlistBrowseId: playlistBrowseId,
                                             setVideoId: setVideoId, toast: toast)
+                }
+            } else if playlistBrowseId == nil, let target = PlaylistRemoval.playing(entry, controller: controller) {
+                Button("Remove from Playlist", systemImage: "trash", role: .destructive) {
+                    PlaylistRemoval.confirm(entry: entry, playlistBrowseId: target.browseId,
+                                            setVideoId: target.setVideoId, toast: toast)
                 }
             }
         }
@@ -262,7 +287,7 @@ struct NowPlayingMorePopover: View {
                                 .background(DS.Palette.highlight, in: RoundedRectangle(cornerRadius: DS.Metrics.artRadius, style: .continuous))
                                 .contentShape(.rect)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(PlayerPressStyle(halo: false))
                         .help("Share")
                         .accessibilityLabel("Share")
                     }
@@ -324,6 +349,12 @@ struct NowPlayingMorePopover: View {
                 if auth.signedIn, let vid {
                     popoverRow("Add to Playlist…", systemImage: "music.note.list") {
                         appModel.playlistPicker = PlaylistPickerRequest(videoId: vid, title: entry.title)
+                    }
+                    if let target = PlaylistRemoval.playing(entry, controller: controller) {
+                        popoverRow("Remove from Playlist", systemImage: "minus.circle", destructive: true) {
+                            PlaylistRemoval.confirm(entry: entry, playlistBrowseId: target.browseId,
+                                                    setVideoId: target.setVideoId, toast: toast)
+                        }
                     }
                 }
                 if !entry.isLocal {
@@ -446,7 +477,7 @@ struct NowPlayingMorePopover: View {
                 .background(active ? DS.Palette.press : DS.Palette.highlight, in: RoundedRectangle(cornerRadius: DS.Metrics.artRadius, style: .continuous))
                 .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PlayerPressStyle(halo: false))
         .help(label)
         .accessibilityLabel(label)
         .accessibilityAddTraits(active ? .isSelected : [])
@@ -660,6 +691,12 @@ struct NowPlayingMoreMenuContent: View {
         if auth.signedIn, let vid {
             Button("Add to Playlist…", systemImage: "music.note.list") {
                 appModel.playlistPicker = PlaylistPickerRequest(videoId: vid, title: entry.title)
+            }
+            if let target = PlaylistRemoval.playing(entry, controller: controller) {
+                Button("Remove from Playlist", systemImage: "minus.circle", role: .destructive) {
+                    PlaylistRemoval.confirm(entry: entry, playlistBrowseId: target.browseId,
+                                            setVideoId: target.setVideoId, toast: toast)
+                }
             }
         }
         if !entry.isLocal {
@@ -1023,10 +1060,7 @@ struct BrowseActionButtons: View {
         Button("Play", systemImage: "play.fill") {
             Task { await playCollection(browseId) }
         }
-        Toggle("Shuffle", systemImage: "shuffle", isOn: Binding(
-            get: { controller.shuffleEnabled }, set: { controller.setShuffle(enabled: $0, smart: controller.smartShuffleEnabled) }
-        ))
-        SmartShuffleToggle(controller: controller)
+        ShuffleMenuButton(controller: controller)
         // Pinning is a local list of ids, not an account write — upstream
         // offers it signed out too, and only for playlists
         // (MainActivity.kt:4672).

@@ -1131,12 +1131,9 @@ final class WidgetStatePublisher {
 
     func publish(entry: QueueEntry?, isPlaying: Bool, canNext: Bool, canPrevious: Bool) {
         guard let entry else { return }
-        let group = BitChordAppGroup.id
-        // Unprovisioned App Groups hang cfprefsd on write — skip when the
-        // container is missing rather than compiling DEBUG out entirely.
-        guard FileManager.default.containerURL(
-            forSecurityApplicationGroupIdentifier: group
-        ) != nil else { return }
+        // Nil without somewhere to share through: unprovisioned App Groups hang
+        // cfprefsd on write.
+        guard let defaults = BitChordAppGroup.defaults else { return }
         let title = entry.title
         let artist = entry.artist
         lastArgs = (entry, isPlaying, canNext, canPrevious)
@@ -1174,7 +1171,6 @@ final class WidgetStatePublisher {
         }
         let entryId = entry.id
         writeQueue.async { [weak self] in
-            guard let defaults = UserDefaults(suiteName: group) else { return }
             defaults.set(title, forKey: WidgetKeys.title)
             defaults.set(artist, forKey: WidgetKeys.artist)
             defaults.set(isPlaying, forKey: WidgetKeys.playing)
@@ -1222,6 +1218,7 @@ final class WidgetStatePublisher {
                 defaults.removeObject(forKey: WidgetKeys.artworkPath)
             }
             defaults.set(tint, forKey: WidgetKeys.tintRGB)
+            defaults.synchronize()
             if cachedTint == nil {
                 DispatchQueue.main.async { MainActor.assumeIsolated { self?.lastTintKey = artworkDigest; self?.lastTint = tint } }
             }

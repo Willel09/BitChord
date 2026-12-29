@@ -29,7 +29,7 @@ checks = {
     "page cancels its request and mirrors the controller snapshot": "loadMoreTask?.cancel()" in detail and "mirrorPlaybackContext()" in detail and "controller.playbackContextRevision" in detail,
     "page stops requesting more after playback takes ownership": (
         "guard !mirrorsPlayback, loadMoreTask == nil" in detail
-        and "page?.playlistOwned != true && controller.ownsPlaybackContextWindow(browseId)" in detail
+        and "page?.playlistOwned != true && !needsAllSongs && controller.ownsPlaybackContextWindow(browseId)" in detail
     ),
     "window state is separate from transition switch functions": "contextWindowEntries" in controller and "func maintainContextWindow()" in queue,
     "cold restore keeps canonical and ordered context plus continuation cursors": all(key in snapshot for key in ["contextEntries", "orderedContextEntries", "contextContinuation", "contextCursor", "contextBaseIndex"]),

@@ -86,6 +86,12 @@
       '<div class="card-title">' + esc(a.title) + '</div><div class="card-sub">' + esc(a.artist) + (a.year ? ' · ' + a.year : '') + '</div></div>';
   }
 
+  function playlistCard(p, i, zone) {
+    return '<div class="card focusable" data-action="playlist" data-id="' + esc(p.id) + '" data-index="' + i + '" data-key="' + zone + '-p-' + esc(p.id) + '">' +
+      artHtml(p.artUrl, p.title, 'square') +
+      '<div class="card-title">' + esc(p.title) + '</div><div class="card-sub">' + BC.plural(p.trackCount, 'song') + '</div></div>';
+  }
+
   function artistCard(r, i, zone) {
     return '<div class="card artist focusable" data-action="artist" data-id="' + esc(r.id) + '" data-index="' + i + '" data-key="' + zone + '-r-' + esc(r.id) + '">' +
       artHtml(r.artUrl, r.name, 'round') +
@@ -126,7 +132,8 @@
       api.library(),
       api.albums({ sort: 'recent', limit: 20 }),
       api.albums({ limit: 20 }),
-      api.artists({ limit: 20 })
+      api.artists({ limit: 20 }),
+      api.playlists().then(null, function () { return { items: [] }; }) // older companion
     ]).then(function (r) {
       var lib = r[0];
       if (!lib.tracks) {
@@ -142,6 +149,7 @@
         '<div class="hero-actions"><div class="btn primary focusable" data-action="shuffle-library" data-key="hero-shuffle"><i class="ic ic-shuffle"></i>Shuffle all</div>' +
         (cur ? '<div class="btn focusable" data-action="now-playing" data-key="hero-np"><i class="ic ic-play"></i>Resume ' + esc(cur.title) + '</div>' : '') +
         '<div class="btn focusable" data-action="nav" data-view="search" data-key="hero-search"><i class="ic ic-search"></i>Search</div></div></header>' +
+        shelf('Playlists', r[4].items, playlistCard, 'playlists', 'playlists') +
         shelf('Recently added', r[1].items, albumCard, 'recent', 'albums') +
         shelf('Albums', r[2].items, albumCard, 'albums', 'albums') +
         shelf('Artists', r[3].items, artistCard, 'artists', 'artists') +
@@ -203,6 +211,32 @@
   views.albums = pagedGrid('albums', 'Albums');
   views.artists = pagedGrid('artists', 'Artists');
   views.songs = pagedGrid('songs', 'Songs');
+
+  views.playlists = function () {
+    return api.playlists().then(function (res) {
+      var html = '<div class="page"><header class="page-head" data-zone="head"><h1>Playlists</h1><span class="count">' + res.items.length + '</span></header>';
+      if (!res.items.length) {
+        return { html: html + message('No playlists yet', 'Put .m3u playlist files in your music folder, then choose Rescan in Settings.') + '</div>' };
+      }
+      html += '<div class="grid" data-zone="grid">';
+      for (var i = 0; i < res.items.length; i++) { html += playlistCard(res.items[i], i, 'grid'); }
+      return { html: html + '</div></div>' };
+    });
+  };
+
+  views.playlist = function (p) {
+    return api.playlist(p.id).then(function (pl) {
+      var html = '<div class="page detail"><header class="detail-head" data-zone="head">' + artHtml(pl.artUrl, pl.title, 'square large') +
+        '<div class="detail-text"><div class="kicker">Playlist</div><h1>' + esc(pl.title) + '</h1>' +
+        '<div class="detail-sub">' + esc(BC.plural(pl.trackCount, 'song')) + '</div>' +
+        '<div class="detail-actions"><div class="btn primary focusable" data-action="play-all" data-list="tracks" data-key="pl-play"><i class="ic ic-play"></i>Play</div>' +
+        '<div class="btn focusable" data-action="shuffle-all" data-list="tracks" data-key="pl-shuffle"><i class="ic ic-shuffle"></i>Shuffle</div>' +
+        '<div class="btn focusable" data-action="queue-all" data-list="tracks" data-key="pl-queue"><i class="ic ic-queue"></i>Add to queue</div></div></div></header>' +
+        '<div class="list" data-zone="list">';
+      for (var i = 0; i < pl.tracks.length; i++) { html += trackRow(pl.tracks[i], i, 'tracks', { art: true }); }
+      return { html: html + '</div></div>', state: { lists: { tracks: pl.tracks }, title: pl.title }, focusKey: 'pl-play' };
+    });
+  };
 
   views.album = function (p) {
     return api.album(p.id).then(function (a) {
@@ -377,7 +411,7 @@
 
   function markNav(name) {
     var navs = doc.querySelectorAll('#rail .nav');
-    var group = name === 'album' ? 'albums' : name === 'artist' ? 'artists' : name;
+    var group = name === 'playlist' ? 'playlists' : name === 'album' ? 'albums' : name === 'artist' ? 'artists' : name;
     for (var i = 0; i < navs.length; i++) {
       navs[i].classList.toggle('active', navs[i].getAttribute('data-view') === group);
     }
@@ -631,6 +665,7 @@
       $('np-sub').textContent = t.artist + ' — ' + t.album + (t.year ? ' (' + t.year + ')' : '');
       markPlayingRows(t.id);
       renderUpNext();
+      renderLyrics();
     }
     $('np-kicker').textContent = player.state === 'error' ? (player.error || 'Playback problem') :
       player.state === 'loading' ? 'Loading…' : (t.format ? 'Now playing · ' + t.format : 'Now playing');
@@ -646,6 +681,7 @@
     var p = BC.formatTime(pos), d = BC.formatTime(dur);
     $('bar-pos').textContent = p; $('bar-dur').textContent = d;
     $('np-pos').textContent = p; $('np-dur').textContent = d;
+    if (lyricsOn && lyrics && app.layer === 'player') { paintLyrics(); }
   }
 
   function renderUpNext() {
@@ -661,6 +697,51 @@
     var hadFocus = focus.current && box.contains(focus.current);
     box.innerHTML = html;
     if (hadFocus && app.layer === 'player') { focus.clear(); focus.focusFirst('[data-key="np-next"]'); }
+  }
+
+  // Lyrics take the place of "Up next" while switched on.
+  var lyricsOn = false;
+  var lyrics = null;   // {id, synced, lines}
+  var lyricsAt = -2;
+
+  function renderLyrics() {
+    var t = player.current();
+    var box = $('np-lyrics');
+    box.hidden = !lyricsOn;
+    $('np-up').hidden = lyricsOn;
+    doc.querySelector('[data-action="lyrics"]').classList.toggle('on', lyricsOn);
+    if (!lyricsOn || !t) { return; }
+    if (lyrics && lyrics.id === t.id) { paintLyrics(); return; }
+    var id = t.id;
+    lyrics = null;
+    box.innerHTML = '<div class="up-empty">Loading lyrics…</div>';
+    api.lyrics(id).then(function (res) {
+      if (!player.current() || player.current().id !== id) { return; }
+      lyrics = { id: id, synced: res.synced, lines: res.lines || [] };
+      lyricsAt = -2;
+      paintLyrics();
+    }, function () {
+      if (player.current() && player.current().id === id) { box.innerHTML = '<div class="up-empty">Lyrics could not be loaded.</div>'; }
+    });
+  }
+
+  function paintLyrics() {
+    var box = $('np-lyrics');
+    var lines = lyrics.lines;
+    if (!lines.length) { box.innerHTML = '<div class="up-empty">No lyrics. Put a .lrc file with the same name next to the song.</div>'; return; }
+    var at = -1;
+    if (lyrics.synced) {
+      var pos = player.position() + 0.2;
+      while (at + 1 < lines.length && lines[at + 1].t <= pos) { at++; }
+    }
+    if (at === lyricsAt && box.querySelector('.lyric')) { return; }
+    lyricsAt = at;
+    var from = lyrics.synced ? Math.max(0, at - 1) : 0;
+    var html = '';
+    for (var i = from; i < Math.min(lines.length, from + 6); i++) {
+      html += '<div class="lyric' + (i === at ? ' now' : '') + '">' + esc(lines[i].text || '♪') + '</div>';
+    }
+    box.innerHTML = html;
   }
 
   function markPlayingRows(id) {
@@ -709,6 +790,8 @@
         break;
       case 'album': show('album', { id: id }); break;
       case 'artist': show('artist', { id: id }); break;
+      case 'playlist': show('playlist', { id: id }); break;
+      case 'lyrics': lyricsOn = !lyricsOn; renderLyrics(); break;
       case 'play': playFrom(list, index); break;
       case 'play-all': playFrom(list, 0); break;
       case 'shuffle-all': (function () { var l = listFor(list); if (l.length) { player.playList(l, undefined, true); } })(); break;

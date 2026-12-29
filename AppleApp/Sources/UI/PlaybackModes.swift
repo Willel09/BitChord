@@ -1,12 +1,12 @@
 import SwiftUI
 
-/// The three playback modes every surface offers: Shuffle, Smart Shuffle and
-/// Repeat. One definition of what each does, how it is named and drawn, so
+/// The playback modes every surface offers: Shuffle (off, on, Smart Shuffle)
+/// and Repeat. One definition of what each does, how it is named and drawn, so
 /// the player, the Mac bar, the mini player, the Touch Bar, collection pages
 /// and library headers cannot drift apart again (Smart Shuffle used to hide in
 /// long-press menus on some of them and be missing on others).
 enum PlaybackModeKind: String, CaseIterable, Identifiable {
-    case shuffle, smartShuffle, repeatMode
+    case shuffle, repeatMode
     var id: String { rawValue }
 }
 
@@ -14,7 +14,6 @@ extension PlaybackController {
     func isModeActive(_ kind: PlaybackModeKind) -> Bool {
         switch kind {
         case .shuffle: shuffleEnabled
-        case .smartShuffle: smartShuffleEnabled
         case .repeatMode: repeatMode != .off
         }
     }
@@ -22,7 +21,6 @@ extension PlaybackController {
     func modeSymbol(_ kind: PlaybackModeKind) -> String {
         switch kind {
         case .shuffle: shuffleSymbol
-        case .smartShuffle: "sparkles"
         case .repeatMode: repeatMode == .one ? "repeat.1" : "repeat"
         }
     }
@@ -31,7 +29,6 @@ extension PlaybackController {
     func modeLabel(_ kind: PlaybackModeKind) -> String {
         switch kind {
         case .shuffle: shuffleLabel
-        case .smartShuffle: smartShuffleLabel
         case .repeatMode:
             switch repeatMode {
             case .off: String(localized: "Repeat off")
@@ -43,8 +40,7 @@ extension PlaybackController {
 
     func toggleMode(_ kind: PlaybackModeKind) {
         switch kind {
-        case .shuffle: toggleShuffle()
-        case .smartShuffle: toggleSmartShuffle()
+        case .shuffle: cycleShuffle()
         case .repeatMode: cycleRepeat()
         }
     }
@@ -63,7 +59,8 @@ struct PlaybackModeButton<Label: View>: View {
         let active = controller.isModeActive(kind)
         Button {
             #if os(iOS)
-            Haptics.play(kind == .repeatMode ? .select : (active ? .toggleOff : .toggleOn))
+            Haptics.play(kind == .repeatMode ? .select
+                         : controller.shuffleState == .smart ? .toggleOff : .toggleOn)
             #endif
             if kind == .repeatMode, !reduceMotion {
                 withAnimation(.spring(response: 0.28, dampingFraction: 0.8)) { controller.toggleMode(kind) }
@@ -73,10 +70,28 @@ struct PlaybackModeButton<Label: View>: View {
         } label: {
             label(active, controller.modeSymbol(kind))
                 .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+                .modifier(SmartShuffleBadge(shown: kind == .shuffle && controller.shuffleState == .smart))
         }
         .help(controller.modeLabel(kind))
         .accessibilityLabel(controller.modeLabel(kind))
         .accessibilityAddTraits(active ? .isSelected : [])
+    }
+}
+
+/// Tells Smart Shuffle apart from Shuffle: a small sparkle on the glyph.
+struct SmartShuffleBadge: ViewModifier {
+    let shown: Bool
+
+    func body(content: Content) -> some View {
+        content.overlay(alignment: .topTrailing) {
+            if shown {
+                Image(systemName: "sparkles")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(DS.Palette.accent)
+                    .padding(.top, 2)
+                    .accessibilityHidden(true)
+            }
+        }
     }
 }
 
@@ -98,7 +113,7 @@ struct PlaybackModeButtons<Label: View>: View {
 /// The round page-header look (collection pages, library headers): a 44 pt
 /// tinted circle, green glyph when on.
 struct PlaybackModeCircles: View {
-    var kinds: [PlaybackModeKind] = [.shuffle, .smartShuffle]
+    var kinds: [PlaybackModeKind] = [.shuffle]
     var size: CGFloat = 44
     var spacing: CGFloat = 8
     var filled = true

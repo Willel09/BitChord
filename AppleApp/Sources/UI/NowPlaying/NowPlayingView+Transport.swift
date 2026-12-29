@@ -51,7 +51,7 @@ extension NowPlayingView {
                             .frame(minHeight: PlayerHit.minimum)
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PlayerPressStyle(scale: 0.92, halo: false))
                     .accessibilityLabel(badge.title)
                     .accessibilityHint("Shows the audio pipeline")
                     Spacer(minLength: 0)
@@ -163,17 +163,13 @@ extension NowPlayingView {
         let discFrame: CGFloat = compact ? 52 : 72
         let gap: CGFloat = compact ? 0 : 4
         return HStack(spacing: 0) {
-            Button {
-                Haptics.play(controller.shuffleEnabled ? .toggleOff : .toggleOn)
-                controller.toggleShuffle()
-            } label: {
-                PlayerToggleGlyph(active: controller.shuffleEnabled, rest: DS.Palette.textPrimary) {
-                    Image(systemName: controller.shuffleSymbol).scaledFont(size: compact ? 19 : 21, weight: .semibold)
+            PlaybackModeButton(kind: .shuffle) { active, symbol in
+                PlayerToggleGlyph(active: active, rest: DS.Palette.textPrimary) {
+                    Image(systemName: symbol).scaledFont(size: compact ? 19 : 21, weight: .semibold)
                 }
             }
-            .buttonStyle(DSPressScale())
+            .buttonStyle(PlayerPressStyle())
             .contextMenu {
-                SmartShuffleToggle(controller: controller)
                 Picker("Shuffle Mode", selection: Binding(
                     get: { ShuffleMode.current },
                     set: { ShuffleMode.current = $0 }
@@ -181,9 +177,6 @@ extension NowPlayingView {
                     ForEach(ShuffleMode.allCases) { Text($0.title).tag($0) }
                 }
             }
-            .help(controller.shuffleLabel)
-            .accessibilityLabel(controller.shuffleLabel)
-            .accessibilityAddTraits(controller.shuffleEnabled ? .isSelected : [])
 
             Spacer(minLength: gap)
 
@@ -198,7 +191,7 @@ extension NowPlayingView {
                     .playerGlyph()
                     .macHoverHighlight()
             }
-            .buttonStyle(DSPressScale(scale: 0.9))
+            .buttonStyle(PlayerPressStyle(scale: 0.8))
             .disabled(!controller.canPlayPrevious)
             .help("Previous")
             .accessibilityLabel("Previous track")
@@ -237,7 +230,7 @@ extension NowPlayingView {
                 .frame(width: discFrame, height: discFrame)
                 .contentShape(Circle())
             }
-            .buttonStyle(DSPressScale(scale: 0.94))
+            .buttonStyle(PlayerPressStyle(scale: 0.88))
             .disabled(controller.current == nil && !controller.isBuffering)
             .help(controller.isPlaying ? "Pause" : "Play")
             .accessibilityLabel(controller.isBuffering ? "Buffering" : (controller.isPlaying ? "Pause" : "Play"))
@@ -255,7 +248,7 @@ extension NowPlayingView {
                     .playerGlyph()
                     .macHoverHighlight()
             }
-            .buttonStyle(DSPressScale(scale: 0.9))
+            .buttonStyle(PlayerPressStyle(scale: 0.8))
             .disabled(!controller.canPlayNext)
             .help("Next")
             .accessibilityLabel("Next track")
@@ -272,7 +265,7 @@ extension NowPlayingView {
                         .contentTransition(motionReduced ? .identity : .symbolEffect(.replace))
                 }
             }
-            .buttonStyle(DSPressScale())
+            .buttonStyle(PlayerPressStyle())
             .help("Repeat")
             .accessibilityLabel(repeatLabel)
             .accessibilityAddTraits(controller.repeatMode != .off ? .isSelected : [])
@@ -298,7 +291,7 @@ extension NowPlayingView {
         } label: {
             moreGlyph
         }
-        .buttonStyle(DSPressScale())
+        .buttonStyle(PlayerPressStyle())
         .popover(isPresented: $showMorePopover, arrowEdge: .bottom) {
             if let current = controller.current {
                 NowPlayingMorePopover(
@@ -327,6 +320,7 @@ extension NowPlayingView {
         } label: {
             moreGlyph
         }
+        .buttonStyle(PlayerPressStyle())
         .accessibilityLabel("More")
         // .fixed keeps the menu's top-to-bottom order even when it opens
         // upward from the lower half of the screen; the default .priority
@@ -422,8 +416,9 @@ private struct QualityCaption: View {
         .task(id: [badge.searching, badge.premium, reducedMotion, motion]) {
             active = false
             guard motion, !reducedMotion, badge.searching || badge.premium else { return }
-            withAnimation(.easeInOut(duration: badge.searching ? 0.9 : 2.8)
-                .repeatForever(autoreverses: badge.searching)) { active = true }
+            // The premium sheen sweeps once; only the short search pulses on.
+            let sweep = Animation.easeInOut(duration: badge.searching ? 0.9 : 2.8)
+            withAnimation(badge.searching ? sweep.repeatForever(autoreverses: true) : sweep) { active = true }
         }
     }
 }

@@ -109,11 +109,13 @@ final class WebDavStore {
     /// have it.
     func save(url: String, username: String, password: String?) {
         WebDavBridge.shared.save(url: url, username: username, password: password)
+        NotificationCenter.default.post(name: Notification.Name("bitchord.webDavChanged"), object: nil)
     }
 
     /// Forget the share and its credential together.
     func forget() {
         WebDavBridge.shared.forget()
+        NotificationCenter.default.post(name: Notification.Name("bitchord.webDavChanged"), object: nil)
         state = .notConfigured
         albums = []
         trackCount = 0

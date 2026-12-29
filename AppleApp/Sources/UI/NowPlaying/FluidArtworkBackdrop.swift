@@ -1,5 +1,5 @@
 import SwiftUI
-import Combine
+import CoreImage
 import ImageIO
 import BitChordShared
 #if os(iOS)
@@ -41,51 +41,41 @@ struct PlayerBackdrop: View {
     }
 }
 
-/// Apple Music-style backdrop: five vivid blobs sampled from the cover,
-/// drifting on their own slow periods under a heavy blur, with a soft
-/// vignette and a readability foot.
+/// The player's backdrop: the cover itself, mirrored over itself, pushed in
+/// saturation and blurred into soft colour fields, under a vignette and a
+/// darker foot for the controls.
 ///
-/// Cost: the blobs are drawn at 1/8 of the screen and blurred there, then
-/// scaled up — 64× fewer pixels through the blur than a full-size pass — and
-/// the timeline ticks at 12 fps on battery and 15 fps while charging. It ticks only while playing (or paused for
-/// under 2 s), the scene is active, the Mac window is visible, Low Power
-/// Mode is off and motion is allowed; otherwise the blobs freeze where they
-/// are into a static gradient and nothing is evaluated at all.
+/// Cost: rendered **once per track**, off the main actor, into a tiny bitmap
+/// that is then only scaled up. No timer, no live blur and no shader, so a
+/// player left open costs nothing per frame. A new track cross-fades once.
 struct FluidArtworkBackdrop: View {
     let entry: QueueEntry?
     let isPlaying: Bool
 
-    @Environment(\.backdropMotionAllowed) private var motion
-    @State private var charging = AnalysisResourceGovernor.shared.snapshot.isCharging
-    @State private var palette: [Color] = FluidPalette.fallback
-    /// Paused for longer than the grace period.
-    @State private var settled = true
-    /// The drift clock: effective time = now − offset, or the frozen value.
-    @State private var clockOffset: Double = 0
-    @State private var frozenAt: Double? = 0
+    @State private var render: CGImage?
+    @State private var renderID = 0
+    @State private var loadedKey: String?
+    @Environment(\.windowOnScreen) private var onScreen
 
     private typealias Tuning = PlayerArtMotion.Backdrop
-
-    private var running: Bool { !settled && motion }
 
     var body: some View {
         GeometryReader { geo in
             let size = geo.size
-            let small = CGSize(width: max(1, size.width / Tuning.downscale),
-                               height: max(1, size.height / Tuning.downscale))
             ZStack {
                 Color(hex: 0x0A0A0A)
-                TimelineView(.animation(minimumInterval: 1 / (charging ? Tuning.fps : 12), paused: !running)) { context in
-                    let _ = running ? PowerDiagnostics.shared.note(.backdropFrame) : ()
-                    let now = context.date.timeIntervalSinceReferenceDate
-                    FluidBlobs(palette: palette, time: frozenAt ?? (now - clockOffset), size: small)
+                if let render {
+                    Image(decorative: render, scale: 1)
+                        .resizable()
+                        .interpolation(.high)
+                        .scaledToFill()
+                        .frame(width: size.width, height: size.height)
+                        .clipped()
+                        .id(renderID)
+                        .transition(.opacity)
                 }
-                .frame(width: small.width, height: small.height)
-                .blur(radius: Tuning.blur / Tuning.downscale)
-                .scaleEffect(Tuning.downscale, anchor: .topLeading)
-                .frame(width: size.width, height: size.height, alignment: .topLeading)
-                .clipped()
-                // Readability: a soft vignette and a darker foot under the deck.
+                // Readability: an even shade, a vignette and a darker foot.
+                Color.black.opacity(Tuning.shade)
                 RadialGradient(
                     colors: [.clear, .black.opacity(Tuning.vignette)],
                     center: .center,
@@ -108,27 +98,8 @@ struct FluidArtworkBackdrop: View {
         .ignoresSafeArea()
         .allowsHitTesting(false)
         .accessibilityHidden(true)
-        #if os(iOS)
-        .onReceive(NotificationCenter.default.publisher(for: UIDevice.batteryStateDidChangeNotification)) { _ in
-            charging = UIDevice.current.batteryState != .unplugged
-        }
-        #endif
-        .onAppear { setClock(running: running) }
-        .onChange(of: running) { _, now in setClock(running: now) }
-        .task(id: isPlaying) {
-            if isPlaying {
-                settled = false
-            } else {
-                try? await Task.sleep(for: .seconds(Tuning.pauseGrace))
-                guard !Task.isCancelled else { return }
-                settled = true
-            }
-        }
-        .task(id: paletteKey) { if onScreen { await loadPalette() } }
+        .task(id: paletteKey) { if onScreen { await load() } }
     }
-
-    @Environment(\.windowOnScreen) private var onScreen
-    @State private var loadedKey: String?
 
     private var paletteKey: String {
         guard onScreen else { return "hidden" }
@@ -136,17 +107,7 @@ struct FluidArtworkBackdrop: View {
         return "\(entry.id)|\(entry.thumbnailUrl ?? "")|\(entry.artworkData?.count ?? 0)"
     }
 
-    private func setClock(running: Bool) {
-        let now = Date().timeIntervalSinceReferenceDate
-        if running {
-            if let frozenAt { clockOffset = now - frozenAt }
-            frozenAt = nil
-        } else if frozenAt == nil {
-            frozenAt = now - clockOffset
-        }
-    }
-
-    private func loadPalette() async {
+    private func load() async {
         guard let entry, loadedKey != paletteKey else { return }
         let key = paletteKey
         var data = entry.artworkData
@@ -156,48 +117,93 @@ struct FluidArtworkBackdrop: View {
         }
         let seed = entry.id.hashValue
         let source = data
-        let colors = await Task.detached(priority: .utility) {
-            FluidPalette.vivid(from: source, seed: seed)
+        let (colors, image) = await Task.detached(priority: .utility) {
+            (FluidPalette.vivid(from: source, seed: seed), BackdropRender.image(from: source))
         }.value
         guard !Task.isCancelled else { return }
         if source != nil { loadedKey = key }
         // A colour cross-fade, not motion: it runs under Reduce Motion too.
-        withAnimation(.easeInOut(duration: Tuning.colorFade)) { palette = colors }
+        withAnimation(.easeInOut(duration: Tuning.colorFade)) {
+            // A sleeve that could not be read falls back to its palette.
+            render = image ?? BackdropRender.image(colors: colors)
+            renderID &+= 1
+        }
         PlayerAccent.shared.update(from: colors, animated: true)
     }
 }
 
-/// The blobs at one instant. Plain circles, no Canvas: five fills, five
-/// positions, evaluated only on the 15 fps ticks.
-private struct FluidBlobs: View {
-    let palette: [Color]
-    let time: Double
-    let size: CGSize
+/// Draws the backdrop bitmap: once per cover, at `Tuning.renderSide` pixels.
+private enum BackdropRender {
+    private static let context = CIContext(options: [.cacheIntermediates: false])
 
-    // Anchor, drift amplitude (fractions of the size), periods (s), phase.
-    private static let blobs: [(ax: CGFloat, ay: CGFloat, dx: CGFloat, dy: CGFloat, px: Double, py: Double, phase: Double, r: CGFloat)] = [
-        (0.22, 0.18, 0.18, 0.12, 23, 29, 0.0, 0.95),
-        (0.80, 0.22, 0.16, 0.14, 27, 21, 1.3, 0.85),
-        (0.70, 0.70, 0.20, 0.16, 25, 30, 2.6, 1.0),
-        (0.25, 0.78, 0.17, 0.13, 29, 24, 3.9, 0.9),
-        (0.50, 0.45, 0.22, 0.18, 21, 26, 5.2, 0.75),
-    ]
-
-    var body: some View {
-        let unit = max(size.width, size.height)
-        ZStack(alignment: .topLeading) {
-            ForEach(0..<Self.blobs.count, id: \.self) { i in
-                let b = Self.blobs[i]
-                let x = (b.ax + b.dx * CGFloat(sin(2 * .pi * time / b.px + b.phase))) * size.width
-                let y = (b.ay + b.dy * CGFloat(cos(2 * .pi * time / b.py + b.phase * 0.7))) * size.height
-                let d = unit * b.r
-                Circle()
-                    .fill(palette[i % palette.count])
-                    .frame(width: d, height: d)
-                    .position(x: x, y: y)
+    nonisolated static func image(from data: Data?) -> CGImage? {
+        guard let data,
+              let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let thumb = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                  kCGImageSourceCreateThumbnailFromImageAlways: true,
+                  kCGImageSourceThumbnailMaxPixelSize: Int(PlayerArtMotion.Backdrop.renderSide),
+              ] as CFDictionary)
+        else { return nil }
+        return draw { context, side in
+            let full = CGRect(x: 0, y: 0, width: side, height: side)
+            context.draw(thumb, in: full)
+            // Two turned copies spread the sleeve's colours across the page,
+            // so no single corner of the cover owns a whole side of it.
+            for (rect, turns, alpha) in [
+                (CGRect(x: -side * 0.15, y: side * 0.35, width: side * 0.9, height: side * 0.9), 2.0, 0.6),
+                (CGRect(x: side * 0.4, y: -side * 0.2, width: side * 0.8, height: side * 0.8), 1.0, 0.55),
+            ] {
+                context.saveGState()
+                context.translateBy(x: rect.midX, y: rect.midY)
+                context.rotate(by: .pi / 2 * turns)
+                context.setAlpha(alpha)
+                context.addEllipse(in: CGRect(x: -rect.width / 2, y: -rect.height / 2, width: rect.width, height: rect.height))
+                context.clip()
+                context.draw(thumb, in: CGRect(x: -rect.width / 2, y: -rect.height / 2, width: rect.width, height: rect.height))
+                context.restoreGState()
             }
         }
-        .frame(width: size.width, height: size.height)
+    }
+
+    static func image(colors: [Color]) -> CGImage? {
+        draw { context, side in
+            let spots: [(CGFloat, CGFloat)] = [(0.2, 0.8), (0.85, 0.75), (0.7, 0.2), (0.2, 0.2), (0.5, 0.55)]
+            for (i, spot) in spots.enumerated() where !colors.isEmpty {
+                #if os(macOS)
+                let color = NSColor(colors[i % colors.count]).cgColor
+                #else
+                let color = UIColor(colors[i % colors.count]).cgColor
+                #endif
+                context.setFillColor(color)
+                context.fillEllipse(in: CGRect(x: side * (spot.0 - 0.45), y: side * (spot.1 - 0.45), width: side * 0.9, height: side * 0.9))
+            }
+        }
+    }
+
+    private nonisolated static func draw(_ body: (CGContext, CGFloat) -> Void) -> CGImage? {
+        let side = PlayerArtMotion.Backdrop.renderSide
+        guard let bitmap = CGContext(
+            data: nil, width: Int(side), height: Int(side), bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return nil }
+        bitmap.setFillColor(CGColor(gray: 0.05, alpha: 1))
+        bitmap.fill(CGRect(x: 0, y: 0, width: side, height: side))
+        body(bitmap, side)
+        guard let flat = bitmap.makeImage() else { return nil }
+        let input = CIImage(cgImage: flat)
+        let graded = input.clampedToExtent()
+            .applyingFilter("CIColorControls", parameters: [
+                kCIInputSaturationKey: PlayerArtMotion.Backdrop.saturationBoost,
+            ])
+            // Pulls white and yellow sleeves down so white text stays readable.
+            .applyingFilter("CIToneCurve", parameters: [
+                "inputPoint0": CIVector(x: 0, y: 0.03), "inputPoint1": CIVector(x: 0.25, y: 0.21),
+                "inputPoint2": CIVector(x: 0.5, y: 0.35), "inputPoint3": CIVector(x: 0.75, y: 0.44),
+                "inputPoint4": CIVector(x: 1, y: 0.5),
+            ])
+            .applyingGaussianBlur(sigma: PlayerArtMotion.Backdrop.blur)
+            .cropped(to: input.extent)
+        return context.createCGImage(graded, from: input.extent)
     }
 }
 

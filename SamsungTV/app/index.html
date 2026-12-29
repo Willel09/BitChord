@@ -14,6 +14,7 @@
       <div class="nav-items">
         <div class="nav focusable" data-action="nav" data-view="home" data-key="nav-home"><i class="ic ic-home"></i><span>Home</span></div>
         <div class="nav focusable" data-action="nav" data-view="search" data-key="nav-search"><i class="ic ic-search"></i><span>Search</span></div>
+        <div class="nav focusable" data-action="nav" data-view="playlists" data-key="nav-playlists"><i class="ic ic-queue"></i><span>Playlists</span></div>
         <div class="nav focusable" data-action="nav" data-view="albums" data-key="nav-albums"><i class="ic ic-album"></i><span>Albums</span></div>
         <div class="nav focusable" data-action="nav" data-view="artists" data-key="nav-artists"><i class="ic ic-artist"></i><span>Artists</span></div>
         <div class="nav focusable" data-action="nav" data-view="songs" data-key="nav-songs"><i class="ic ic-note"></i><span>Songs</span></div>
@@ -78,8 +79,10 @@
           <div class="ctl ctl-main big focusable" data-action="toggle" data-key="np-toggle"><i class="ic ic-play" id="np-toggle-icon"></i></div>
           <div class="ctl focusable" data-action="next" data-key="np-next"><i class="ic ic-next"></i></div>
           <div class="ctl focusable" data-action="repeat" data-key="np-repeat"><i class="ic ic-repeat"></i></div>
+          <div class="ctl text focusable" data-action="lyrics" data-key="np-lyrics-btn">Lyrics</div>
         </div>
-        <div class="np-up">
+        <div id="np-lyrics" hidden></div>
+        <div class="np-up" id="np-up">
           <div class="np-up-head">Up next</div>
           <div id="np-upnext" data-zone="np-up"></div>
         </div>

@@ -153,6 +153,10 @@ cp "$source_entitlements" "$safe_entitlements"
 /usr/libexec/PlistBuddy -c 'Delete :com.apple.security.application-groups' "$safe_entitlements"
 cp "$source_widget_entitlements" "$widget_entitlements"
 /usr/libexec/PlistBuddy -c 'Delete :com.apple.security.application-groups' "$widget_entitlements"
+# No App Group without a team: the widget reads the folder the app writes
+# instead (BitChordAppGroup.fileStoreFolder).
+ro=com.apple.security.temporary-exception.files.home-relative-path.read-only
+/usr/libexec/PlistBuddy -c "Add :$ro array" -c "Add :$ro:0 string '/Library/Application Support/BitChord/Widget/'" "$widget_entitlements"
 
 printf 'Ad-hoc app entitlements retained from source, except restricted iCloud KVS and App Groups.\n'
 has_input_entitlement() {

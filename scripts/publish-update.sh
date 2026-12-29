@@ -61,6 +61,10 @@ for k in com.apple.developer.ubiquity-kvstore-identifier com.apple.security.appl
   /usr/libexec/PlistBuddy -c "Delete :$k" "$ents" 2>/dev/null || true
 done
 /usr/libexec/PlistBuddy -c "Delete :com.apple.security.application-groups" "$wents" 2>/dev/null || true
+# No App Group without a team: the widget reads the folder the app writes
+# instead (BitChordAppGroup.fileStoreFolder).
+ro=com.apple.security.temporary-exception.files.home-relative-path.read-only
+/usr/libexec/PlistBuddy -c "Add :$ro array" -c "Add :$ro:0 string '/Library/Application Support/BitChord/Widget/'" "$wents"
 find "$app/Contents/Frameworks" -maxdepth 1 \( -name '*.framework' -o -name '*.dylib' \) -exec codesign --force --sign - --timestamp=none {} \;
 for helper in "$app"/Contents/Frameworks/Sparkle.framework/Versions/B/{XPCServices/*.xpc,Autoupdate,Updater.app}; do
   [[ -e "$helper" ]] && codesign --force --sign - --timestamp=none "$helper"

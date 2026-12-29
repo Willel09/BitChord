@@ -42,6 +42,12 @@ def main():
     with open(os.path.join(album, "cover.png"), "wb") as f:
         f.write(open(os.path.join(ROOT, "app", "icon.png"), "rb").read())
     fx.build_library(os.path.join(music, "more"))
+    names = sorted(n for n in os.listdir(album) if n.endswith((".wav", ".m4a")))
+    with open(os.path.join(music, "Road Trip.m3u"), "w") as f:
+        f.write("".join("Northern Static/Signal Fires/%s\n" % n for n in names))
+    for n in names:
+        with open(os.path.join(album, os.path.splitext(n)[0] + ".lrc"), "w") as f:
+            f.write("[00:00.00]First line of the song\n[00:02.00]Second line\n[00:04.00]Third line\n")
 
     auth = srv.Auth(os.path.join(tmp, "state"), announce=lambda *_: None)
     lib = srv.Library([music])

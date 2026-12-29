@@ -462,16 +462,6 @@ struct OnDeviceView: View {
             }
             .buttonStyle(.bordered)
             .clipShape(Capsule())
-
-            PlaybackModeButton(kind: .smartShuffle) { active, symbol in
-                Image(systemName: symbol)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(active ? DS.Palette.accent : Color.primary)
-                    .padding(.vertical, 8)
-                    .padding(.horizontal, 4)
-            }
-            .buttonStyle(.bordered)
-            .clipShape(Capsule())
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 6)
@@ -626,16 +616,6 @@ struct LocalArtistDetailView: View {
                             .font(.subheadline.weight(.semibold))
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 8)
-                    }
-                    .buttonStyle(.bordered)
-                    .clipShape(Capsule())
-
-                    PlaybackModeButton(kind: .smartShuffle) { active, symbol in
-                        Image(systemName: symbol)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(active ? DS.Palette.accent : Color.primary)
-                            .padding(.vertical, 8)
-                            .padding(.horizontal, 4)
                     }
                     .buttonStyle(.bordered)
                     .clipShape(Capsule())
