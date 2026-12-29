@@ -28,7 +28,7 @@ struct RootView: View {
     @State private var windowSearch = MacWindowSearch()
     /// The library panel as a rail of icons and covers.
     @AppStorage(MacSidebar.collapsedKey) private var sidebarCollapsed = false
-    @AppStorage("mac.sidebar.width") private var sidebarWidth = 280.0
+    @AppStorage(MacSidebar.widthKey) private var sidebarWidth = 280.0
     @State private var widthAtDragStart: Double?
     private var macSide: MacSide {
         get { navigator.side }

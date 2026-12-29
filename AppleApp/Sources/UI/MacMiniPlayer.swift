@@ -13,7 +13,7 @@ struct MiniPlayerView: View {
     @State private var scrubPosition: Double?
     /// The menu bar version is narrower and has no window chrome to sit in.
     var compact = false
-    @AppStorage("mac.closeToTray") private var closeToTray = true
+    @AppStorage(MacAppDelegate.closeToTrayKey) private var closeToTray = true
     @Environment(PlaybackController.self) private var controller
     @Environment(AppModel.self) private var appModel
     @Environment(\.openWindow) private var openWindow
@@ -272,6 +272,9 @@ struct MiniPlayerCommands: Commands {
 final class MacAppDelegate: NSObject, NSApplicationDelegate {
     @MainActor static weak var controller: PlaybackController?
 
+    /// No dot in the key: `@AppStorage` would report a change on every pass.
+    static let closeToTrayKey = "mac_close_to_tray"
+
     /// Closing the last document-style window leaves the app resident when
     /// close-to-tray is enabled, and honors the separate stop-music preference.
     @MainActor
@@ -283,10 +286,15 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        return !(UserDefaults.standard.object(forKey: "mac.closeToTray") as? Bool ?? true)
+        return !(UserDefaults.standard.object(forKey: Self.closeToTrayKey) as? Bool ?? true)
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Carry over the choice saved under the old, dotted key.
+        if let old = UserDefaults.standard.object(forKey: "mac.closeToTray") {
+            UserDefaults.standard.set(old, forKey: Self.closeToTrayKey)
+            UserDefaults.standard.removeObject(forKey: "mac.closeToTray")
+        }
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(mainWindowWillClose(_:)),

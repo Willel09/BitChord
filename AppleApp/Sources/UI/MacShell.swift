@@ -95,7 +95,10 @@ struct MacPillInset: ViewModifier {
 
 /// The sidebar's sizes, and where its folded state is kept.
 enum MacSidebar {
-    static let collapsedKey = "mac.sidebar.collapsed"
+    // No dots in these: `@AppStorage` observes its key as a KVO key path, so a
+    // dotted one reports a change on every pass and the window never settles.
+    static let collapsedKey = "mac_sidebar_collapsed"
+    static let widthKey = "mac_sidebar_width"
     static let railWidth: CGFloat = 72
     static let minWidth = 220.0
     static let maxWidth = 420.0
