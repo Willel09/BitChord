@@ -1,0 +1,17 @@
+/* BitChord TV: the parts library.js draws. */
+.chips { display: flex; flex-wrap: nowrap; overflow: hidden; padding: 6px; margin-bottom: 24px; }
+.chip { flex: none; height: 64px; line-height: 64px; padding: 0 30px; margin-right: 14px; border-radius: 32px; background: var(--panel-2); font-size: 26px; font-weight: 700; white-space: nowrap; }
+.chip.on { background: var(--accent); color: #000; }
+.chip.focused { background: var(--text); color: #111; }
+.queue-head { margin: 26px 24px 8px; font-size: 24px; color: var(--muted); text-transform: uppercase; }
+.spark { color: var(--accent); }
+.btn.on { box-shadow: inset 0 0 0 3px var(--accent); }
+.ctl[hidden] { display: none; }
+.ctl.smart::before { content: "\2726"; position: absolute; top: 0; right: 4px; color: var(--accent); font-size: 24px; }
+#sheet-card { max-height: 920px; overflow-y: auto; }
+/* Like and Add to playlist share the row: all seven controls stay round. */
+.np-controls .ctl { flex: none; width: 72px; height: 72px; margin: 0 3px; }
+.np-controls .ctl .ic { width: 36px; height: 36px; }
+.np-controls .ctl.big { width: 96px; height: 96px; }
+.np-controls .ctl.big .ic { width: 44px; height: 44px; }
+.detail .detail-actions { margin-bottom: 20px; }
