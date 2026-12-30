@@ -15,6 +15,7 @@ fi
 echo "== TV app logic (JavaScriptCore)"
 if [ -n "$JSC" ]; then
   "$JSC" tests/js/main.js
+  "$JSC" tests/js/media.js
 else
   echo "jsc not found; set JSC=/path/to/jsc" >&2
   exit 1
