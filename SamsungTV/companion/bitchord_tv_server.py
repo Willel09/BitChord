@@ -524,6 +524,27 @@ def bitchord_playlists(path):
     return out
 
 
+def bitchord_extras(path):
+    """Pins, track sorting and custom covers, as BitChord for Mac wrote them for the TV.
+    Keys that are not there are left out, so the TV keeps its copy."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    out = {}
+    if isinstance(data.get("pins"), list):
+        out["pins"] = [x for x in data["pins"] if isinstance(x, str)]
+    if isinstance(data.get("homePins"), list):
+        out["homePins"] = [x for x in data["homePins"] if isinstance(x, dict) and isinstance(x.get("id"), str)]
+    for key, ok in (("sorts", r"^[a-z]{1,12}$"), ("covers", r"^[A-Za-z0-9+/]+=*$")):
+        if isinstance(data.get(key), dict):
+            out[key] = {k: v for k, v in data[key].items() if isinstance(v, str) and re.match(ok, v)}
+    return out
+
+
 def parse_lrc(text):
     """{synced, lines:[{t, text}]}. Files without timestamps come back as plain lines."""
     timed, plain = [], []
@@ -1193,7 +1214,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, {"total": len(lib.track_order), "offset": a,
                                     "items": [self._track_json(lib.tracks[i]) for i in lib.track_order[a:b]]})
         if parts == ["bitchord"]:
-            return self._json(200, {"playlists": bitchord_playlists(self.server.bitchord_file)})
+            data = bitchord_extras(self.server.extras_file)
+            data["playlists"] = bitchord_playlists(self.server.bitchord_file)
+            return self._json(200, data)
         if parts == ["playlists"]:
             items = sorted(lib.playlists.values(), key=lambda p: _sort_key(p["title"]))
             return self._json(200, {"total": len(items), "offset": 0, "items": [self._playlist_json(p) for p in items]})
@@ -1298,10 +1321,12 @@ class Handler(BaseHTTPRequestHandler):
 
 
 BITCHORD_PLAYLISTS = os.path.join("~", "Library", "Application Support", "BitChord", "imported-playlists.json")
+BITCHORD_EXTRAS = os.path.join("~", "Library", "Application Support", "BitChord", "tv-extras.json")
 
 
 class Server(ThreadingHTTPServer):
     bitchord_file = os.path.expanduser(BITCHORD_PLAYLISTS)
+    extras_file = os.path.expanduser(BITCHORD_EXTRAS)
 
     daemon_threads = True
     allow_reuse_address = True
