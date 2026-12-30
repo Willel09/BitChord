@@ -63,11 +63,7 @@
   }
 
   function thumb(o) {
-    var list = find(o, 'thumbnails');
-    if (!list || !list.length) { return null; }
-    var url = list[list.length - 1].url || '';
-    if (url.indexOf('//') === 0) { url = 'https:' + url; }
-    return url.replace(/=w\d+-h\d+/, '=w544-h544');
+    return BC.bestCover(find(o, 'thumbnails'));
   }
 
   // ---- TV tiles -------------------------------------------------------------
