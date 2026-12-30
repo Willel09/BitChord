@@ -13,6 +13,7 @@
     <access origin="*" subdomains="true"/>
     <tizen:privilege name="http://tizen.org/privilege/internet"/>
     <tizen:privilege name="http://tizen.org/privilege/tv.inputdevice"/>
+    <tizen:privilege name="http://tizen.org/privilege/tv.audio"/>
     <feature name="http://tizen.org/feature/web.service"/>
     <tizen:privilege name="http://tizen.org/privilege/application.launch"/>
     <!-- Relays YouTube API calls on the TV itself; see service/service.js. -->

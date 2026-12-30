@@ -39,7 +39,7 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(app.get("required_version"), "4.0")
         self.assertEqual(self.cfg.find("tizen:profile", NS).get("name"), "tv-samsung")
         privs = sorted(p.get("name") for p in self.cfg.findall("tizen:privilege", NS))
-        self.assertEqual(privs, ["http://tizen.org/privilege/application.launch", "http://tizen.org/privilege/internet", "http://tizen.org/privilege/tv.inputdevice"])
+        self.assertEqual(privs, ["http://tizen.org/privilege/application.launch", "http://tizen.org/privilege/internet", "http://tizen.org/privilege/tv.audio", "http://tizen.org/privilege/tv.inputdevice"])
         setting = self.cfg.find("tizen:setting", NS)
         self.assertEqual(setting.get("screen-orientation"), "landscape")
         self.assertEqual(self.cfg.find("w:name", NS).text, "BitChord")

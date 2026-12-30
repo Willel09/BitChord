@@ -1149,7 +1149,9 @@ final class PlaybackController {
     /// Offers a listener's press to the party. False outside one, and for the
     /// party binding's own moves.
     func partyTakes(_ press: @autoclosure () -> PartyPress) -> Bool {
-        guard intentSuppression == 0, let partyPress else { return false }
+        guard intentSuppression == 0 else { return false }
+        // Outside a party, a TV this device controls plays what is picked here.
+        guard let partyPress else { return ConnectManager.shared.takes(press()) }
         return partyPress(press())
     }
 

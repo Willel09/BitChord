@@ -220,6 +220,8 @@ enum ConnectControlAction: String, Sendable {
     case play, pause, seek, next, previous, jump, volume
     case repeatMode = "repeat"
     case shuffle, autoplay, stop
+    /// A TV's queue; other peers ignore these.
+    case queueAdd, queueRemove, queueMove
 }
 
 struct ConnectControl: Codable, Sendable {
@@ -237,15 +239,21 @@ struct ConnectControl: Codable, Sendable {
     let shuffle: Bool?
     /// autoplay: a setting both devices share, sent whenever either changes it.
     let autoplay: Bool?
+    /// queueMove: the new place, counted as `index` is.
+    let to: Int?
+    /// queueAdd: the songs, after the current one when `next`, else last.
+    let tracks: [ConnectTrack]?
+    let next: Bool?
 
     enum CodingKeys: String, CodingKey {
-        case t, action, positionMs, id, index, volume, shuffle, autoplay
+        case t, action, positionMs, id, index, volume, shuffle, autoplay, to, tracks, next
         case repeatMode = "repeat"
     }
 
     init(action: ConnectControlAction, positionMs: Int? = nil, id: String? = nil,
          index: Int? = nil, volume: Double? = nil, repeatMode: ConnectRepeat? = nil,
-         shuffle: Bool? = nil, autoplay: Bool? = nil) {
+         shuffle: Bool? = nil, autoplay: Bool? = nil, to: Int? = nil,
+         tracks: [ConnectTrack]? = nil, next: Bool? = nil) {
         self.t = "control"
         self.action = action.rawValue
         self.positionMs = positionMs
@@ -255,6 +263,9 @@ struct ConnectControl: Codable, Sendable {
         self.repeatMode = repeatMode
         self.shuffle = shuffle
         self.autoplay = autoplay
+        self.to = to
+        self.tracks = tracks
+        self.next = next
     }
 }
 
@@ -272,10 +283,28 @@ struct ConnectRelease: Codable, Sendable {
 struct ConnectDeviceInfo: Codable, Sendable {
     let t: String
     let name: String
+    /// A TV says where it listens, for networks that block Bonjour.
+    let host: String?
+    let port: Int?
 
-    init(name: String) {
+    init(name: String, host: String? = nil, port: Int? = nil) {
         self.t = "device"
         self.name = name
+        self.host = host
+        self.port = port
+    }
+}
+
+/// To a TV: whether this device wants State and Queue now. Off while the app
+/// is in the background, so nothing wakes a phone nobody looks at. Turning it
+/// on is answered with the current State and Queue.
+struct ConnectListen: Codable, Sendable {
+    let t: String
+    let on: Bool
+
+    init(on: Bool) {
+        self.t = "listen"
+        self.on = on
     }
 }
 
@@ -406,6 +435,7 @@ extension ConnectLoad: ConnectEncodable {}
 extension ConnectControl: ConnectEncodable {}
 extension ConnectRelease: ConnectEncodable {}
 extension ConnectDeviceInfo: ConnectEncodable {}
+extension ConnectListen: ConnectEncodable {}
 extension ConnectCoverIndex: ConnectEncodable {}
 extension ConnectCoverRequest: ConnectEncodable {}
 extension ConnectCover: ConnectEncodable {}

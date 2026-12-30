@@ -7,6 +7,7 @@
 var http = require('http');
 var https = require('https');
 var url = require('url');
+var remote = require('./remote-service.js'); // control from a phone or computer
 
 var PORT = 8769;
 var ALLOWED = /^https:\/\/(www|music)\.youtube\.com\/youtubei\/v1\/[a-z_\/]+(\?prettyPrint=false)?$/;
@@ -58,6 +59,7 @@ module.exports.onStart = function () {
   server = http.createServer(handle);
   server.on('error', function () { server = null; }); // already running
   server.listen(PORT, '127.0.0.1');
+  remote.attach(server);
 };
 module.exports.onRequest = function () {};
-module.exports.onExit = function () { if (server) { server.close(); server = null; } };
+module.exports.onExit = function () { remote.stop(); if (server) { server.close(); server = null; } };

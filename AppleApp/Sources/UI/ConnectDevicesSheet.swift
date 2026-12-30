@@ -70,6 +70,11 @@ struct ConnectDevicesSheet: View {
                         .font(.callout)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
+                } else if pairing.withTV {
+                    Text("\(pairing.peerName) shows a code too. If it is the same, choose Yes with the TV remote.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
                 } else {
                     Text("Waiting for \(pairing.peerName) to confirm this code")
                         .font(.callout)
@@ -130,6 +135,18 @@ struct ConnectDevicesSheet: View {
                         .lineLimit(1)
                 }
             }
+            if device.isTV {
+                Toggle("Play on \(device.name)", isOn: Binding(
+                    get: { manager.isControllingRemote },
+                    set: { $0 ? manager.startControllingTV(controller: controller) : manager.stopControlling() }
+                ))
+                Text("Songs you pick here play on the TV. It streams by itself, so this device can sleep.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            if manager.remoteState?.track != nil {
+                NavigationLink("Remote and Queue") { ConnectRemoteView() }
+            }
             HStack {
                 if showsHandOffHere {
                     Button("Hand Off Here") {
@@ -137,7 +154,7 @@ struct ConnectDevicesSheet: View {
                     }
                     .buttonStyle(.borderedProminent)
                     .foregroundStyle(DS.Palette.onAccent)
-                } else if controller.current != nil {
+                } else if controller.current != nil, !device.isTV {
                     Button("Hand Off to \(device.name)") {
                         manager.handoffToConnectedDevice(controller: controller)
                     }
@@ -165,7 +182,7 @@ struct ConnectDevicesSheet: View {
             parts.append(artist)
         }
         parts.append(state.playing ? "Playing" : "Paused")
-        parts.append("\(formatMs(state.positionMs)) of \(formatMs(state.durationMs))")
+        parts.append("\(formatMs(manager.remotePositionMs())) of \(formatMs(state.durationMs))")
         return parts.joined(separator: " · ")
     }
 
@@ -179,7 +196,7 @@ struct ConnectDevicesSheet: View {
     private var nearbySection: some View {
         Section {
             if manager.discoveredDevices.isEmpty {
-                Text("No devices nearby yet. The other device needs Allow Remote Control on.")
+                Text("No devices nearby yet. The other device needs Allow Remote Control on. A TV needs BitChord open.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
@@ -319,6 +336,7 @@ struct ConnectDevicesSheet: View {
         if platform.contains("android") { return "phone" }
         if platform.contains("ipad") || form == "tablet" { return "ipad" }
         if platform.contains("ios") || form == "phone" { return "iphone" }
+        if form == "tv" { return "tv" }
         if form == "laptop" { return "laptopcomputer" }
         if platform.contains("mac") || form == "desktop" { return "desktopcomputer" }
         return "display"

@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// "Playing on iPhone": what the connected device is playing, with its cover,
-/// transport controls and a way to take the music over. No progress bar, so it
-/// only redraws when the peer's track or play state changes.
+/// transport controls and a way to take the music over; the text opens the full
+/// remote. No progress bar, so it only redraws when the peer's track or play state changes.
 struct ConnectNowPlayingHost: ViewModifier {
     func body(content: Content) -> some View {
         #if os(macOS)
@@ -26,6 +26,7 @@ private struct ConnectNowPlayingBanner: View {
     @Environment(PlaybackController.self) private var controller
     /// The device and track the listener closed the banner for.
     @State private var dismissed = ""
+    @State private var remotePresented = false
 
     var body: some View {
         let manager = ConnectManager.shared
@@ -45,22 +46,27 @@ private struct ConnectNowPlayingBanner: View {
             ArtworkView(url: track.thumbnail, data: nil, side: 44)
                 .clipShape(RoundedRectangle(cornerRadius: DS.Metrics.artRadius))
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 1) {
-                Label(headline(manager, device: device, state: state),
-                      systemImage: ConnectDevicesSheet.icon(for: device))
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(DS.Palette.accent)
-                Text(track.title)
-                    .font(.callout.weight(.semibold))
-                if let artist = track.artist, !artist.isEmpty {
-                    Text(artist)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+            Button { remotePresented = true } label: {
+                VStack(alignment: .leading, spacing: 1) {
+                    Label(headline(manager, device: device, state: state),
+                          systemImage: ConnectDevicesSheet.icon(for: device))
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(DS.Palette.accent)
+                    Text(track.title)
+                        .font(.callout.weight(.semibold))
+                    if let artist = track.artist, !artist.isEmpty {
+                        Text(artist)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(.rect)
+                .accessibilityElement(children: .combine)
             }
-            .lineLimit(1)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityElement(children: .combine)
+            .buttonStyle(.plain)
+            .accessibilityHint("Opens the remote control")
             button(state.playing ? "pause.fill" : "play.fill", state.playing ? "Pause" : "Play") {
                 manager.sendControl(state.playing ? .pause : .play)
             }
@@ -75,6 +81,7 @@ private struct ConnectNowPlayingBanner: View {
         .frame(maxWidth: 440)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: DS.Metrics.panelRadius, style: .continuous))
         .shadow(color: .black.opacity(0.25), radius: 10, y: 4)
+        .sheet(isPresented: $remotePresented) { ConnectRemoteSheet() }
     }
 
     private func headline(_ manager: ConnectManager, device: ConnectManager.Device,

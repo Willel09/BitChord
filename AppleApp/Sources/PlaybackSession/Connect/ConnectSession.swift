@@ -229,6 +229,8 @@ private func nextFrame(_ transport: ConnectTransport, timeout: TimeInterval) asy
         group.addTask { await transport.receive() }
         group.addTask {
             try await Task.sleep(for: .seconds(timeout))
+            // `receive` ignores cancellation: only closing the socket ends it.
+            transport.close(reason: "timeout")
             throw ConnectHandshakeError.timeout
         }
         guard let first = try await group.next() else {
