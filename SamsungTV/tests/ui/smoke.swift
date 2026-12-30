@@ -85,8 +85,8 @@ let r = Runner()
 r.steps = [
     step("shot:home", "return { layer: document.getElementById('shell').hidden ? 'setup' : 'shell', focus: focused(), shelves: document.querySelectorAll('.shelf').length, cards: document.querySelectorAll('.card').length, hero: (document.querySelector('.hero h1') || {}).textContent || null };"),
     step("down1", "key(40); return focused();", wait: 0.3),
-    // Down from "Shuffle all" lands on the album card below it (the WAV/AAC album, which really decodes).
-    step("openAlbum", "key(13); return focused();", wait: 1.2),
+    // Down visits every row in turn; stop at the first album card (the WAV/AAC album, which really decodes).
+    step("openAlbum", "for (var i = 0; i < 6 && (focused() || '').indexOf('-a-') < 0; i++) { key(40); } for (var r = 0; r < 5 && !/Signal Fires/.test((document.querySelector('.focused .card-title') || {}).textContent); r++) { key(39); } var at = focused(); key(13); return at;", wait: 1.2),
     step("shot:album", "return { title: (document.querySelector('.detail-text h1') || {}).textContent || null, rows: document.querySelectorAll('#main .row').length, focus: focused() };"),
     step("toFirstRow", "for (var i = 0; i < 4 && (focused() || '').indexOf('tracks-t-') !== 0; i++) { key(40); } return focused();", wait: 0.3),
     step("play", "key(13); return focused();", wait: 2.5),
@@ -103,7 +103,8 @@ r.steps = [
     step("shot:nowplaying", "return { title: document.getElementById('np-title').textContent, up: document.querySelectorAll('#np-upnext .up-row').length };"),
     step("lyrics", "document.querySelector('[data-action=\"lyrics\"]').click(); return true;", wait: 1.0),
     step("shot:lyrics", "return { lines: document.querySelectorAll('.lyric').length, now: (document.querySelector('.lyric.now') || {}).textContent || null };"),
-    step("lyricsOff", "document.querySelector('[data-action=\"lyrics\"]').click(); document.querySelector('[data-key=\"np-toggle\"]').dispatchEvent(new MouseEvent('mouseover', {bubbles: true})); return document.getElementById('np-lyrics').hidden;", wait: 0.4),
+    step("lyricsOff", "document.querySelector('[data-action=\"np-queue\"]').click(); document.querySelector('[data-key=\"np-toggle\"]').dispatchEvent(new MouseEvent('mouseover', {bubbles: true})); return document.getElementById('np-lyrics').hidden;", wait: 0.4),
+    step("jump", "var a = document.getElementById('audio'); a.currentTime = Math.min(a.duration - 3, 15); return a.currentTime;", wait: 0.6),
     step("seek", "var a = document.getElementById('audio'); key(38); var f = focused(); var t0 = a.currentTime; key(37); return { focus: f, from: t0, moved: a.currentTime - t0 };", wait: 0.4),
     step("backFromPlayer", "key(10009); return { player: !document.getElementById('player').hidden, focus: focused() };", wait: 0.4),
     step("toSearch", "key(10009); key(10009); var navs = document.querySelectorAll('#rail .nav'); return focused();", wait: 1.0),

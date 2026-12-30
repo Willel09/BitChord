@@ -18,14 +18,19 @@
     this.loadToken = 0;
     this.wantPlay = false;
     this.retried = {};
+    this.shortEnd = null; // the track already restarted after ending too soon
+    this.plain = false;   // segmented playback failed here: hand over the plain address
+    this.problem = '';    // last playback fault, shown in Settings (never an address)
     this.skipped = 0;
+    this.refused = 0; // new addresses asked for after YouTube refused one
     var self = this;
-    audio.addEventListener('ended', function () { self._ended(); });
+    audio.addEventListener('ended', function () { if (!self._endedEarly()) { self._ended(); } });
     audio.addEventListener('playing', function () { self.skipped = 0; self._set('playing'); });
     audio.addEventListener('pause', function () { if (self.state === 'playing') { self._set('paused'); } });
     audio.addEventListener('error', function () { self._mediaError(); });
-    audio.addEventListener('timeupdate', function () { self._emit('time'); self._checkEnd(); });
-    audio.addEventListener('durationchange', function () { self._emit('time'); });
+    audio.addEventListener('timeupdate', function () { self._emit('time'); self._watchEnd(); });
+    audio.addEventListener('durationchange', function () { self._measure(); });
+    this.later = function (fn, ms) { return setTimeout(fn, ms); };
   }
 
   Player.prototype.on = function (fn) { this.listeners.push(fn); };
@@ -46,36 +51,71 @@
 
   Player.prototype.position = function () { return this.audio.currentTime || 0; };
 
+  /**
+   * The song's length. The TV's media element is not to be trusted with it: on a
+   * real set it has said 0:10 for whole songs (only the first part of the file
+   * was known to it) while the sound played on. So: the song's own metadata,
+   * then the stream's segment list, and only then a finite, settled reading.
+   */
   Player.prototype.duration = function () {
-    var d = this.audio.duration;
     var t = this.current();
-    var known = t && t.duration ? t.duration : 0;
-    // Some engines report double length for YouTube's fragmented AAC.
-    if (d && isFinite(d) && !(known && d > known * 1.5)) { return d; }
-    return known;
+    if (t && t.duration > 0) { return t.duration; }
+    if (this.stream && this.stream.duration) { return this.stream.duration; }
+    var d = this.audio.duration;
+    return d > 0 && isFinite(d) && !this.growing && d + 1 >= this.position() ? d : 0;
   };
 
-  // With a doubled duration 'ended' never comes and time updates stop at the real
-  // end, so a timer armed just before the known length moves on.
-  Player.prototype._checkEnd = function () {
-    var t = this.current();
+  /** A length that keeps rising is only what has arrived so far. */
+  Player.prototype._measure = function () {
     var d = this.audio.duration;
-    if (!t || !t.duration || !(d > t.duration * 1.5)) { return; }
-    var left = t.duration - this.position();
-    if (left > 2) { this.armed = null; return; }
-    var token = this.loadToken;
-    if (this.armed === token || this.state !== 'playing') { return; }
-    this.armed = token;
-    var self = this;
+    if (d > 0 && isFinite(d)) {
+      if (this.measured && d > this.measured + 1) { this.growing = true; }
+      this.measured = d;
+    }
+    this._emit('time');
+  };
+
+  /** Some engines never say 'ended' for segmented files: the playhead just stops
+   *  at the song's true end. Move on once it has sat there. */
+  Player.prototype._watchEnd = function () {
+    var t = this.current();
+    if (this.stream || this.watching || !t || !(t.duration > 0) || this.position() < t.duration - 1.5) { return; }
+    var self = this, token = this.loadToken, at = this.position();
+    this.watching = true;
     this.later(function () {
-      if (self.armed !== token || token !== self.loadToken) { return; }
-      if (self.state !== 'playing' || t.duration - self.position() > 0.5) { self.armed = null; return; }
-      self.audio.pause();
-      self._ended();
-    }, (Math.max(0, left) + 0.7) * 1000);
+      self.watching = false;
+      if (token !== self.loadToken || self.state !== 'playing') { return; }
+      if (self.position() - at < 0.5) { self.audio.pause(); self._ended(); } else { self._watchEnd(); }
+    }, 6000);
   };
 
-  Player.prototype.later = function (fn, ms) { setTimeout(fn, ms); };
+  /** What the TV says about the current song, for the Settings page. */
+  Player.prototype.report = function () {
+    var t = this.current();
+    if (!t || !this.source) { return null; }
+    var time = function (s) { return s && isFinite(s) ? BC.formatTime(s) : '?'; };
+    return (this.stream ? 'Segmented' : 'Plain') + ' playback. Song ' + time(t.duration) + ', TV reports ' + time(this.audio.duration) +
+      (this.stream ? ', segment list ' + time(this.stream.duration) : '') + '.' + (this.problem ? ' Last problem: ' + this.problem + '.' : '');
+  };
+
+  /** 'ended' long before the song is over: fetch it again once and carry on. */
+  Player.prototype._endedEarly = function () {
+    var t = this.current();
+    var at = this.position();
+    if (!t || !t.duration || at >= t.duration * 0.8 - 5) { return false; }
+    this.problem = (this.stream ? 'segmented' : 'plain') + ' playback stopped at ' + BC.formatTime(at) + ' of ' + BC.formatTime(t.duration);
+    this._emit('problem');
+    if (this.shortEnd === t.id) { return false; }
+    this.shortEnd = t.id;
+    if (this.api.renew) { this.api.renew(); }
+    this.state = 'playing';
+    this._resumeHere();
+    return true;
+  };
+
+  Player.prototype._drop = function () {
+    if (this.stream) { this.stream.destroy(); this.stream = null; }
+  };
 
   Player.prototype.canPlay = function (mime) {
     if (!this.audio.canPlayType || !mime) { return true; }
@@ -99,6 +139,7 @@
   Player.prototype._load = function (autoplay) {
     var track = this.queue.current();
     var token = ++this.loadToken;
+    if (track && track.id !== this.loaded) { this.loaded = track.id; this.refused = 0; }
     var self = this;
     if (!track) {
       this.audio.pause();
@@ -119,8 +160,31 @@
       }
       self.fetching = false;
       self.source = src;
-      self.audio.src = src.url;
-      if (self.audio.load) { self.audio.load(); }
+      self._drop();
+      self.measured = 0;
+      self.growing = false;
+      if (!self.plain && BC.Stream && BC.Stream.supported(src)) {
+        self.stream = new BC.Stream(self.audio, src, function (why) {
+          if (token !== self.loadToken) { return; }
+          self.problem = 'segmented playback: ' + why;
+          self._emit('problem');
+          // YouTube now and then hands out an address that stops after the first
+          // part. A new visitor and a new address carry on from the same spot.
+          if (why === 'HTTP 403' && self.refused < 3 && self.api.renew) {
+            self.refused += 1;
+            self.api.renew();
+            self._resumeHere();
+          } else if (self.retried[track.id]) {
+            // Failed twice: rather a plain address than no music at all.
+            self.plain = true;
+            self._resumeHere();
+          } else { self._mediaError(); }
+        });
+        self.audio.src = self.stream.url;
+      } else {
+        self.audio.src = src.url;
+        if (self.audio.load) { self.audio.load(); }
+      }
       // Play/Pause pressed during the fetch changes wantPlay.
       if (self.wantPlay) { return self._play(); }
       self._set('paused');
@@ -172,21 +236,27 @@
     // A signed URL can expire while paused for hours; refresh it once and resume.
     if (!this.retried[track.id]) {
       this.retried[track.id] = true;
-      var at = this.audio.currentTime || 0;
-      var self = this;
-      // Resume only if it was playing: an expired link noticed while paused
-      // must not start the music by itself.
-      var resume = this.state === 'playing' || this.state === 'loading';
-      return this._load(resume).then(function () {
-        if (at > 1) { try { self.audio.currentTime = at; } catch (e) { /* not seekable yet */ } }
-      });
+      return this._resumeHere();
     }
     return this._failed({ code: 'media', message: 'The audio stream failed.' });
+  };
+
+  /** Fetch a new address for this track and continue where the playhead is. */
+  Player.prototype._resumeHere = function () {
+    var at = this.audio.currentTime || 0;
+    var self = this;
+    // Resume only if it was playing: an expired link noticed while paused
+    // must not start the music by itself.
+    var resume = this.state === 'playing' || this.state === 'loading';
+    return this._load(resume).then(function () {
+      if (at > 1) { try { self.audio.currentTime = at; } catch (e) { /* not seekable yet */ } }
+    });
   };
 
   Player.prototype._ended = function () {
     var track = this.current();
     if (track) { this.retried[track.id] = false; }
+    this.refused = 0;
     if (this.queue.repeat === 'one') {
       this.audio.currentTime = 0;
       return this._play();
@@ -231,6 +301,7 @@
     this.audio.pause();
     if (this.audio.removeAttribute) { this.audio.removeAttribute('src'); } else { this.audio.src = ''; }
     this.source = null;
+    this._drop();
     this.queue.setTracks([], 0);
     this._set('idle');
     this._emit('queue');

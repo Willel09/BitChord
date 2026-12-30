@@ -39,17 +39,27 @@
     return c;
   }
 
-  /** The blurred cover behind Now Playing. */
+  /** The soft wash of the cover behind Now Playing. Shrunk to a few pixels and grown
+   * again in steps, which blurs smoothly in every engine (no canvas filters needed). */
   function backdrop(box, src) {
-    var c = canvasIn(box, 'np-wash', 96, 54);
+    var c = canvasIn(box, 'np-wash', 192, 108);
     box.bcSrc = src;
-    if (!src) { c.width = 96; return; } // clears it
+    if (!src) { c.width = 192; return; } // clears it
     loadLater(src, function (img) {
       if (box.bcSrc !== src) { return; }
+      var from = img;
+      [[8, 5], [24, 14], [64, 36]].forEach(function (size) {
+        var step = root.document.createElement('canvas');
+        step.width = size[0];
+        step.height = size[1];
+        var sg = step.getContext('2d');
+        sg.imageSmoothingQuality = 'high';
+        sg.drawImage(from, 0, 0, size[0], size[1]);
+        from = step;
+      });
       var g = c.getContext('2d');
-      g.filter = 'blur(9px) saturate(1.4)';
-      g.drawImage(img, -20, -41, 136, 136); // past the edges, so the blur has no dark rim
-      g.filter = 'none';
+      g.imageSmoothingQuality = 'high';
+      g.drawImage(from, 0, 0, 192, 108);
     });
   }
 

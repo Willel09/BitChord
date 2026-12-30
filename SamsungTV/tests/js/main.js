@@ -5,7 +5,9 @@ load('app/js/keys.js');
 load('app/js/queue.js');
 load('app/js/focus.js');
 load('app/js/api.js');
-load('app/js/youtube.js');
+load('app/js/ytm.js');
+load('app/js/stream.js');
 load('app/js/player.js');
 load('app/js/app.js'); // no DOM here: checks it parses and stays inert
+load('tests/js/ytm_tests.js');
 load('tests/js/tests.js');

@@ -172,7 +172,7 @@ code { font-family: Menlo, monospace; font-size: 0.85em; background: var(--panel
 .loading span:nth-child(3) { animation-delay: 0.3s; }
 @keyframes pulse { 0%, 100% { opacity: 0.2; transform: scale(0.8); } 50% { opacity: 1; transform: scale(1); } }
 .legend { color: var(--muted); font-size: 24px; margin-top: 32px; }
-.k { display: inline-block; min-width: 34px; padding: 0 8px; margin: 0 8px 0 20px; border-radius: 6px; color: #111; text-align: center; font-size: 20px; }
+.k { display: inline-block; min-width: 34px; padding: 0 8px; margin: 0 8px 0 20px; border-radius: 6px; color: #111; text-align: center; font-size: 24px; }
 .k.red { background: #ff5a5a; } .k.green { background: #5ad16b; } .k.yellow { background: #ffd34d; } .k.blue { background: #5aa2ff; }
 
 /* Settings */
@@ -206,24 +206,35 @@ code { font-family: Menlo, monospace; font-size: 0.85em; background: var(--panel
 #player { background: var(--bg); overflow: hidden; }
 .np-backdrop { position: absolute; left: -80px; top: -80px; right: -80px; bottom: -80px; background-size: cover; background-position: center; filter: blur(70px) saturate(1.3) brightness(0.45); transform: scale(1.1); }
 .np-backdrop::after { content: ""; position: absolute; left: 0; top: 0; right: 0; bottom: 0; background: linear-gradient(90deg, rgba(0, 0, 0, 0.2), rgba(0, 0, 0, 0.75)); }
-.np-body { position: relative; display: flex; align-items: center; height: 100%; padding: 0 120px; }
-.np-right { flex: 1; min-width: 0; }
-.np-kicker { color: var(--muted); font-size: 24px; text-transform: uppercase; letter-spacing: 0.12em; font-weight: 700; margin-bottom: 12px; }
-.np-title { font-size: 64px; font-weight: 800; line-height: 1.1; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.np-sub { color: var(--muted); font-size: 32px; margin: 12px 0 48px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.np-progress { padding: 24px 20px 12px; margin: 0 -20px; border-radius: 16px; }
-.np-progress.focused { background: rgba(255, 255, 255, 0.08); box-shadow: none; }
+.np-body { position: relative; display: flex; height: 100%; padding: 56px 96px; }
+.np-left { width: 620px; flex: none; display: flex; flex-direction: column; }
+.np-left .art.huge { width: 520px; height: 520px; margin: 0 50px 28px; }
+.np-right { flex: 1; min-width: 0; margin-left: 96px; display: flex; flex-direction: column; }
+.np-title { font-size: 44px; font-weight: 800; line-height: 1.2; text-align: center; max-height: 106px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.np-sub { color: var(--muted); font-size: 28px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.np-progress { padding: 20px 20px 10px; margin-top: 12px; border-radius: 16px; }
+.np-progress.focused { background: rgba(255, 255, 255, 0.14); box-shadow: 0 0 0 4px var(--focus); }
 .np-progress.focused .knob { opacity: 1; }
 .np-times { display: flex; justify-content: space-between; color: var(--muted); font-size: 24px; margin-top: 14px; font-variant-numeric: tabular-nums; }
-.np-controls { display: flex; align-items: center; margin: 28px 0 56px; }
-.np-controls .ctl { width: 96px; height: 96px; }
+.np-kicker { flex: 1; min-width: 0; text-align: center; padding: 0 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.np-controls { display: flex; align-items: center; justify-content: center; margin-top: 20px; }
+.np-controls .ctl { width: 96px; height: 96px; margin: 0 8px; }
 .np-controls .ctl .ic { width: 44px; height: 44px; }
-.np-controls .ctl.big { width: 128px; height: 128px; }
-.np-controls .ctl.big .ic { width: 56px; height: 56px; }
-.np-up-head { color: var(--muted); font-size: 24px; text-transform: uppercase; letter-spacing: 0.12em; font-weight: 700; margin-bottom: 12px; }
-.up-row { display: flex; align-items: center; padding: 10px 16px; margin: 0 -16px; border-radius: 12px; }
-.up-row.focused { background: rgba(255, 255, 255, 0.12); }
-.up-empty { color: var(--dim); }
+.np-controls .ctl.big { width: 120px; height: 120px; }
+.np-controls .ctl.big .ic { width: 52px; height: 52px; }
+.np-controls .ctl.focused { box-shadow: 0 0 0 5px var(--focus); }
+.np-tabs { display: flex; margin-bottom: 24px; }
+.np-tab { padding: 14px 36px; margin-right: 16px; border-radius: 40px; font-weight: 700; color: var(--muted); }
+.np-tab.on { color: var(--text); background: rgba(255, 255, 255, 0.16); }
+.np-tab.focused { color: #111; background: var(--text); }
+.np-panel { flex: 1; min-height: 0; overflow: hidden; border-radius: 20px; padding: 12px 20px; position: relative; }
+#np-lyrics.focused { box-shadow: inset 0 0 0 4px var(--focus); }
+.lyric { font-size: 48px; font-weight: 800; line-height: 1.3; padding: 14px 8px; color: rgba(255, 255, 255, 0.38); }
+.lyric.now { color: #fff; }
+.lyrics-plain .lyric { font-size: 36px; color: rgba(255, 255, 255, 0.85); }
+.up-row { display: flex; align-items: center; padding: 10px 16px; border-radius: 12px; }
+.up-row.focused { background: rgba(255, 255, 255, 0.16); box-shadow: 0 0 0 4px var(--focus); }
+.up-empty { color: var(--dim); padding: 16px 8px; }
 
 /* Liked Music and quick access, as in the BitChord app */
 .art.liked { background: linear-gradient(135deg, #9e6bf5, #f561b3); }
@@ -237,11 +248,6 @@ code { font-family: Menlo, monospace; font-size: 0.85em; background: var(--panel
 .quick.focused { background: #3e3e3e; transform: scale(1.04); }
 
 /* Lyrics */
-.ctl.text { width: auto; padding: 0 28px; border-radius: 48px; font-weight: 700; }
-.ctl.text.on { color: var(--accent); }
-#np-lyrics { height: 330px; overflow: hidden; }
-.lyric { font-size: 36px; font-weight: 700; color: var(--muted); margin-bottom: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.lyric.now { color: var(--accent); }
 
 /* Action sheet */
 #sheet { background: rgba(0, 0, 0, 0.6); display: flex; align-items: center; justify-content: center; }
@@ -275,7 +281,5 @@ code { font-family: Menlo, monospace; font-size: 0.85em; background: var(--panel
 .row-main > * + * { margin-left: 24px; }
 .detail-head > * + * { margin-left: 56px; }
 .loading span { margin: 0 8px; }
-.np-left { margin-right: 100px; }
-.np-controls > * + * { margin-left: 28px; }
 .up-row > * + * { margin-left: 20px; }
 .sheet-item .ic { margin-right: 20px; }

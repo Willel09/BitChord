@@ -6,6 +6,8 @@
   <title>BitChord</title>
   <link rel="stylesheet" href="css/app.css">
   <link rel="stylesheet" href="css/icons.css">
+  <link rel="stylesheet" href="css/library.css">
+  <link rel="stylesheet" href="css/theme.css">
 </head>
 <body>
   <div id="shell" class="layer" hidden>
@@ -47,18 +49,18 @@
     <div class="setup-card">
       <div class="brand big"><img src="icon.png" alt=""><span>BitChord</span></div>
       <div class="setup-cols">
-        <div class="setup-col" data-zone="setup-youtube">
+        <div class="setup-col" data-zone="setup-youtube" data-column>
           <h1>YouTube Music</h1>
-          <p class="lede">Plays straight on the TV. No computer needed.</p>
-          <div class="btn primary focusable" data-action="yt-signin" data-key="setup-youtube">Sign in with YouTube</div>
+          <p class="lede">Plays straight on the TV. Link once with BitChord on your Mac to get your library.</p>
+          <div class="btn primary focusable" data-action="yt-link" data-key="setup-youtube">Link with your Mac</div>
           <div class="btn focusable" data-action="yt-browse" data-key="setup-browse">Use without signing in</div>
           <p id="yt-status" class="status" role="status"></p>
           <div id="yt-code-box" hidden>
-            <p class="lede">On your phone open <b id="yt-url"></b> and enter</p>
+            <p class="lede">In BitChord on the Mac: Settings, Samsung TV, then type this code</p>
             <div id="yt-code"></div>
           </div>
         </div>
-        <div class="setup-col" data-zone="setup-computer">
+        <div class="setup-col" data-zone="setup-computer" data-column>
           <h1>Your computer</h1>
           <p class="lede">Plays your own files. Start sharing on the computer, then enter what it shows.</p>
           <label for="setup-host">Companion address</label>
@@ -77,14 +79,11 @@
     <div class="np-body">
       <div class="np-left">
         <div class="art huge" id="np-art"></div>
-      </div>
-      <div class="np-right">
-        <div class="np-kicker" id="np-kicker">Now playing</div>
         <div class="np-title" id="np-title"></div>
         <div class="np-sub" id="np-sub"></div>
         <div class="np-progress focusable" data-action="seekbar" data-key="np-seek" id="np-seek">
           <div class="progress big"><div class="fill" id="np-fill"></div><div class="knob" id="np-knob"></div></div>
-          <div class="np-times"><span id="np-pos">0:00</span><span id="np-dur">0:00</span></div>
+          <div class="np-times"><span id="np-pos">0:00</span><span class="np-kicker" id="np-kicker">Now playing</span><span id="np-dur">0:00</span></div>
         </div>
         <div class="np-controls" data-zone="np-controls">
           <div class="ctl focusable" data-action="shuffle" data-key="np-shuffle"><i class="ic ic-shuffle"></i></div>
@@ -92,19 +91,23 @@
           <div class="ctl ctl-main big focusable" data-action="toggle" data-key="np-toggle"><i class="ic ic-play" id="np-toggle-icon"></i></div>
           <div class="ctl focusable" data-action="next" data-key="np-next"><i class="ic ic-next"></i></div>
           <div class="ctl focusable" data-action="repeat" data-key="np-repeat"><i class="ic ic-repeat"></i></div>
-          <div class="ctl text focusable" data-action="lyrics" data-key="np-lyrics-btn">Lyrics</div>
         </div>
-        <div id="np-lyrics" hidden></div>
-        <div class="np-up" id="np-up">
-          <div class="np-up-head">Up next</div>
-          <div id="np-upnext" data-zone="np-up"></div>
+      </div>
+      <div class="np-right" data-left="np-toggle">
+        <div class="np-tabs" data-zone="np-tabs">
+          <div class="np-tab focusable" data-action="np-queue" data-key="np-tab-queue">Up next</div>
+          <div class="np-tab focusable" data-action="lyrics" data-key="np-lyrics-btn">Lyrics</div>
+        </div>
+        <div id="np-lyrics" class="np-panel focusable" data-action="lyrics-box" data-key="np-lyrics" hidden></div>
+        <div class="np-up np-panel scroll-y" id="np-up">
+          <div id="np-upnext" data-zone="np-up" data-enter="first"></div>
         </div>
       </div>
     </div>
   </section>
 
   <section id="sheet" class="layer" hidden>
-    <div class="sheet-card" id="sheet-card" data-zone="sheet"></div>
+    <div class="sheet-card scroll-y" id="sheet-card" data-zone="sheet"></div>
   </section>
 
   <div id="toast" role="status" aria-live="polite"></div>
@@ -117,9 +120,16 @@
   <script src="js/queue.js"></script>
   <script src="js/focus.js"></script>
   <script src="js/api.js"></script>
-  <script src="js/youtube.js"></script>
+  <script src="js/ytm.js"></script>
+  <script src="js/stream.js"></script>
   <script src="js/player.js"></script>
+  <script src="js/library.js"></script>
+  <script src="js/lyrics.js"></script>
+  <script src="js/canvas.js"></script>
   <script src="js/remote.js"></script>
+  <script src="js/vlist.js"></script>
+  <script src="js/art.js"></script>
+  <script src="js/warm.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

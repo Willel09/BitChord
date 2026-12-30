@@ -40,6 +40,15 @@
   var mode = settings.get('mode') === 'youtube' ? 'youtube' : 'computer';
   if (mode === 'youtube') { api = youtube; }
   var player = new BC.Player($('audio'), api, queue);
+  var lyricsSource = new BC.Lyrics(youtube);
+  var covers = new BC.Canvas.View({
+    canvas: new BC.Canvas({ youtube: youtube, store: settings }),
+    player: player, box: $('np-art'), doc: doc, store: settings,
+    onBlocked: function () { toast('This TV cannot play animated covers with music, so they are now off.', 6000); }
+  });
+  var coversButton = function () {
+    return '<div class="btn focusable" data-action="canvas-toggle" data-key="set-canvas">Animated covers: ' + (covers.enabled() ? 'On' : 'Off') + '</div>';
+  };
   var isYouTube = function () { return mode === 'youtube'; };
 
   var app = {
@@ -47,8 +56,7 @@
     history: [],
     navToken: 0,
     layer: 'setup',    // setup | shell | player | sheet
-    sheetReturn: null,
-    exitArmed: 0
+    sheetReturn: null
   };
 
   var focus = new BC.FocusManager(doc, function () {
@@ -71,14 +79,14 @@
   }
 
   function artHtml(url, label, cls) {
-    var src = api.media(url);
+    var src = BC.Art.sized(api.media(url), cls);
     var letter = esc((label || '?').replace(/^(the|a|an)\s+/i, '').charAt(0).toUpperCase() || '?');
     return '<div class="art ' + (cls || '') + '" data-letter="' + letter + '">' +
-      (src ? '<img src="' + esc(src) + '" alt="" onerror="this.parentNode.removeChild(this)">' : '') + '</div>';
+      (src ? '<img loading="lazy" decoding="async" src="' + esc(src) + '" alt="" onerror="this.parentNode.removeChild(this)">' : '') + '</div>';
   }
 
   function setArt(el, url, label) {
-    var src = api.media(url);
+    var src = BC.Art.sized(api.media(url), el.className);
     el.setAttribute('data-letter', (label || '?').charAt(0).toUpperCase());
     el.innerHTML = src ? '<img src="' + esc(src) + '" alt="" onerror="this.parentNode.removeChild(this)">' : '';
   }
@@ -143,6 +151,25 @@
       '</div>';
   }
 
+  var ROWS = 100; // rows drawn at a time; the rest follow as focus nears the end
+
+  /** The first rows of a long list; `more` draws the rest into the same list. */
+  function firstRows(tracks, opts) {
+    var more = { tracks: tracks, opts: opts, drawn: Math.min(ROWS, tracks.length) };
+    var html = '';
+    for (var i = 0; i < more.drawn; i++) { html += trackRow(tracks[i], i, 'tracks', opts(tracks[i])); }
+    return { html: html, more: more };
+  }
+
+  function drawRows(upTo) {
+    var more = app.view && app.view.state && app.view.state.more;
+    var box = more && $('main').querySelector('.list');
+    if (!box) { return; }
+    var html = '';
+    for (; more.drawn < Math.min(upTo, more.tracks.length); more.drawn++) { html += trackRow(more.tracks[more.drawn], more.drawn, 'tracks', more.opts(more.tracks[more.drawn])); }
+    if (html) { box.insertAdjacentHTML('beforeend', html); }
+  }
+
   function shelf(title, items, builder, zone, more) {
     if (!items.length) { return ''; }
     var html = '<section class="shelf"><div class="shelf-head"><h2>' + esc(title) + '</h2>' +
@@ -157,41 +184,7 @@
   // ------------------------------------------------------------------
   var views = {};
 
-  function itemCard(list) {
-    return function (item, i, zone) {
-      if (item.kind === 'playlist') { return playlistCard(item, i, zone); }
-      return '<div class="card focusable" data-action="play" data-list="' + list + '" data-index="' + i + '" data-key="' + zone + '-s-' + i + '">' +
-        artHtml(item.artUrl, item.title, 'square') +
-        '<div class="card-title">' + esc(item.title) + '</div><div class="card-sub">' + esc(item.artist) + '</div></div>';
-    };
-  }
-
-  function youtubeHome() {
-    var mine = youtube.playlists().then(null, function (err) { return { items: [], error: errorText(err) }; });
-    return Promise.all([youtube.home(), mine]).then(function (r) {
-      var lists = {}, shelves = r[0].shelves;
-      var html = '<div class="page home"><header class="page-head" data-zone="hero"><h1>' + greeting() + '</h1><span class="count"></span>' +
-        (youtube.signedIn() ? '' : '<div class="btn primary focusable" data-action="yt-signin" data-key="hero-signin">Sign in with YouTube</div>') + '</header>';
-      if (r[1].error) { html += '<p class="status">' + esc(r[1].error) + '</p>'; }
-      if (r[1].items.length) {
-        html += '<div class="quicks" data-zone="quick">';
-        for (var q = 0; q < Math.min(6, r[1].items.length); q++) { html += quickTile(r[1].items[q], q); }
-        html += '</div>';
-      }
-      for (var i = 0; i < shelves.length; i++) {
-        var name = 'yt' + i;
-        // A song card plays the songs of its own shelf; indexes follow the cards.
-        var songs = shelves[i].items.filter(function (x) { return x.kind === 'song'; });
-        var others = shelves[i].items.filter(function (x) { return x.kind !== 'song'; });
-        lists[name] = songs;
-        html += shelf(shelves[i].title, songs.concat(others), itemCard(name), name);
-      }
-      return { html: html + '</div>', state: { lists: lists } };
-    });
-  }
-
   views.home = function () {
-    if (isYouTube()) { return youtubeHome(); }
     return Promise.all([
       api.library(),
       api.albums({ sort: 'recent', limit: 20 }),
@@ -276,34 +269,7 @@
   views.artists = pagedGrid('artists', 'Artists');
   views.songs = pagedGrid('songs', 'Songs');
 
-  function youtubeLibrary() {
-    return youtube.playlists().then(function (res) {
-      var likes = res.signedOut ? Promise.resolve(null) : youtube.playlist('LM').then(null, function () { return null; });
-      return likes.then(function (liked) {
-        var html = '<div class="page"><header class="page-head" data-zone="head"><h1>Your Library</h1><span class="count"></span>' +
-          (res.signedOut ? '<div class="btn primary focusable" data-action="yt-signin" data-key="lib-signin">Sign in with YouTube</div>' : '') + '</header>';
-        if (res.items.length) {
-          html += '<section class="shelf"><div class="shelf-head"><h2>Playlists</h2></div><div class="grid" data-zone="grid">';
-          for (var i = 0; i < res.items.length; i++) { html += playlistCard(res.items[i], i, 'grid'); }
-          html += '</div></section>';
-        } else if (res.signedOut) {
-          html += message('Not signed in', 'Sign in to see your playlists and liked songs.');
-        }
-        var songs = liked ? liked.tracks : [];
-        if (songs.length) {
-          html += '<section class="shelf"><div class="shelf-head"><h2>Songs</h2></div>' +
-            '<div class="detail-actions" data-zone="song-actions"><div class="btn primary focusable" data-action="play-all" data-list="songs" data-key="lib-play"><i class="ic ic-play"></i>Play</div>' +
-            '<div class="btn focusable" data-action="shuffle-all" data-list="songs" data-key="lib-shuffle"><i class="ic ic-shuffle"></i>Shuffle</div></div><br><div class="list" data-zone="list">';
-          for (var j = 0; j < Math.min(100, songs.length); j++) { html += trackRow(songs[j], j, 'songs', { art: true }); }
-          html += '</div></section>';
-        }
-        return { html: html + '</div>', state: { lists: { songs: songs } } };
-      });
-    });
-  }
-
   views.playlists = function () {
-    if (isYouTube()) { return youtubeLibrary(); }
     return api.playlists().then(function (res) {
       var html = '<div class="page"><header class="page-head" data-zone="head"><h1>Playlists</h1><span class="count">' + res.items.length + '</span></header>';
       if (!res.items.length) {
@@ -324,8 +290,9 @@
         '<div class="btn focusable" data-action="shuffle-all" data-list="tracks" data-key="pl-shuffle"><i class="ic ic-shuffle"></i>Shuffle</div>' +
         '<div class="btn focusable" data-action="queue-all" data-list="tracks" data-key="pl-queue"><i class="ic ic-queue"></i>Add to queue</div></div></div></header>' +
         '<div class="list" data-zone="list">';
-      for (var i = 0; i < pl.tracks.length; i++) { html += trackRow(pl.tracks[i], i, 'tracks', { art: true }); }
-      return { html: html + '</div></div>', state: { lists: { tracks: pl.tracks }, title: pl.title }, focusKey: 'pl-play' };
+      var rows = firstRows(pl.tracks, function () { return { art: true }; });
+      html += rows.html;
+      return { html: html + '</div></div>', state: { lists: { tracks: pl.tracks }, title: pl.title, more: rows.more }, focusKey: 'pl-play' };
     });
   };
 
@@ -340,9 +307,10 @@
         '<div class="btn focusable" data-action="shuffle-all" data-list="tracks" data-key="album-shuffle"><i class="ic ic-shuffle"></i>Shuffle</div>' +
         '<div class="btn focusable" data-action="queue-all" data-list="tracks" data-key="album-queue"><i class="ic ic-queue"></i>Add to queue</div></div></div></header>' +
         '<div class="list" data-zone="list">';
-      for (var i = 0; i < a.tracks.length; i++) { html += trackRow(a.tracks[i], i, 'tracks', { number: true, hideArtist: a.tracks[i].artist === a.artist }); }
+      var rows = firstRows(a.tracks, function (t) { return { number: true, hideArtist: t.artist === a.artist }; });
+      html += rows.html;
       html += '</div></div>';
-      return { html: html, state: { lists: { tracks: a.tracks }, title: a.title }, focusKey: 'album-play' };
+      return { html: html, state: { lists: { tracks: a.tracks }, title: a.title, more: rows.more }, focusKey: 'album-play' };
     });
   };
 
@@ -356,95 +324,26 @@
         '<div class="btn focusable" data-action="shuffle-all" data-list="tracks" data-key="artist-shuffle"><i class="ic ic-shuffle"></i>Shuffle</div></div></div></header>' +
         shelf('Albums', r.albums, albumCard, 'artist-albums') +
         '<section class="shelf"><div class="shelf-head"><h2>Songs</h2></div><div class="list" data-zone="list">';
-      for (var i = 0; i < r.tracks.length; i++) { html += trackRow(r.tracks[i], i, 'tracks', { art: true }); }
+      var rows = firstRows(r.tracks, function () { return { art: true }; });
+      html += rows.html;
       html += '</div></section></div>';
-      return { html: html, state: { lists: { tracks: r.tracks }, title: r.name }, focusKey: 'artist-play' };
+      return { html: html, state: { lists: { tracks: r.tracks }, title: r.name, more: rows.more }, focusKey: 'artist-play' };
     });
-  };
-
-  views.search = function (p) {
-    var q = p.q || '';
-    var html = '<div class="page search"><header class="search-head" data-zone="head"><i class="ic ic-search"></i>' +
-      '<input id="search-input" class="field search-field focusable" type="search" autocomplete="off" spellcheck="false" placeholder="' + (isYouTube() ? 'Songs on YouTube Music' : 'Songs, albums or artists') + '" value="' + esc(q) + '" data-key="search-input"></header>' +
-      '<div id="search-results"></div></div>';
-    return Promise.resolve({ html: html, state: { lists: {}, q: q }, after: function () {
-      var input = $('search-input');
-      var timer = null;
-      input.addEventListener('input', function () {
-        clearTimeout(timer);
-        timer = setTimeout(function () { runSearch(input.value); }, 350);
-      });
-      if (q) { runSearch(q); } else { $('search-results').innerHTML = searchHint(); }
-    }, focusKey: 'search-input' });
-  };
-
-  function searchHint() {
-    return '<div class="search-hint">Press OK to type. Results appear as you type.</div>';
-  }
-
-  var searchSeq = 0;
-  function runSearch(q) {
-    var v = app.view;
-    if (!v || v.name !== 'search') { return; }
-    v.params.q = q;
-    var box = $('search-results');
-    if (!q.replace(/\s/g, '')) { box.innerHTML = searchHint(); v.state.lists.results = []; return; }
-    var seq = ++searchSeq;
-    api.search(q).then(function (res) {
-      if (seq !== searchSeq || app.view !== v) { return; }
-      v.state.lists.results = res.tracks;
-      if (!res.tracks.length && !res.albums.length && !res.artists.length) {
-        box.innerHTML = message('No matches', 'Nothing matches "' + q + '".');
-        return;
-      }
-      var html = '';
-      if (res.tracks.length) {
-        html += '<section class="shelf"><div class="shelf-head"><h2>Songs</h2></div><div class="list" data-zone="results">';
-        for (var i = 0; i < Math.min(res.tracks.length, isYouTube() ? 30 : 12); i++) { html += trackRow(res.tracks[i], i, 'results', { art: true }); }
-        html += '</div></section>';
-      }
-      html += shelf('Albums', res.albums, albumCard, 's-albums') + shelf('Artists', res.artists, artistCard, 's-artists');
-      box.innerHTML = html;
-    }, function (err) {
-      if (seq === searchSeq) { box.innerHTML = message('Search failed', errorText(err)); }
-    });
-  }
-
-  views.queue = function () {
-    var items = queue.items;
-    var html = '<div class="page"><header class="page-head" data-zone="head"><h1>Queue</h1><span class="count">' + items.length + '</span>' +
-      (items.length ? '<div class="btn focusable" data-action="clear-queue" data-key="q-clear">Clear</div>' : '') + '</header>';
-    if (!items.length) {
-      html += message('The queue is empty', 'Play an album, artist or song and it will show up here.', { action: 'shuffle-library', label: 'Shuffle all' });
-      return Promise.resolve({ html: html + '</div>', state: { lists: {} } });
-    }
-    html += '<div class="list queue-list" data-zone="list">';
-    for (var i = 0; i < items.length; i++) {
-      var t = items[i];
-      var now = i === queue.index;
-      html += '<div class="row' + (now ? ' playing' : '') + (i < queue.index ? ' past' : '') + '">' +
-        '<div class="row-main focusable" data-action="queue-jump" data-index="' + i + '" data-key="q-' + i + '">' +
-        '<span class="row-num">' + (now ? '<i class="ic ic-eq"></i>' : i + 1) + '</span>' + artHtml(t.artUrl, t.album || t.title, 'tiny') +
-        '<span class="row-text"><span class="row-title">' + esc(t.title) + '</span><span class="row-sub">' + esc(byline(t)) + '</span></span>' +
-        '<span class="row-dur">' + (t.duration ? BC.formatTime(t.duration) : '') + '</span></div>' +
-        '<div class="row-more focusable" data-action="queue-more" data-index="' + i + '" data-key="q-m-' + i + '"><i class="ic ic-more"></i></div></div>';
-    }
-    html += '</div><p class="legend"><b class="k red">A</b> Remove <b class="k yellow">C</b> Move up <b class="k blue">D</b> Move down</p></div>';
-    return Promise.resolve({ html: html, state: { lists: {}, queue: true }, focusKey: 'q-' + Math.max(0, queue.index) });
   };
 
   var REMOTE_HELP = '<div class="settings-card"><h2>Remote</h2><p class="help">Arrows move, OK selects, Back returns. Play/Pause, ⏮ ⏭ and ⏪ ⏩ work everywhere. ' +
-    'On song rows, <b class="k green">B</b> plays next and <b class="k yellow">C</b> adds to the queue, or open <i class="ic ic-more inline"></i> for more.</p></div>';
+    'On a song, press Right to <i class="ic ic-more inline"></i> and OK for play next, add to queue and more.</p></div>';
 
   views.settings = function () {
     if (isYouTube()) {
       var inn = youtube.signedIn();
       return Promise.resolve({ state: {}, html: '<div class="page settings"><header class="page-head"><h1>Settings</h1></header>' +
-        '<div class="settings-card"><h2>YouTube Music</h2><p class="help">' + (inn ? 'Signed in. The sign-in is stored on this TV only.' : 'Not signed in.') + '</p><br>' +
+        '<div class="settings-card"><h2>YouTube Music</h2><p class="help">' + (inn ? 'Linked. The sign-in is stored on this TV only.' : 'Not linked: search and public music only.') + '</p><br>' +
         '<div class="settings-actions" data-zone="settings">' +
-        (inn ? '<div class="btn danger focusable" data-action="yt-signout" data-key="set-signout">Sign out</div>'
-          : '<div class="btn primary focusable" data-action="yt-signin" data-key="set-signin">Sign in</div>') +
-        '<div class="btn focusable" data-action="change-server" data-key="set-server">Play from a computer</div></div></div>' +
+        (inn ? '<div class="btn danger focusable" data-action="yt-signout" data-key="set-signout">Remove sign-in</div>'
+          : '<div class="btn primary focusable" data-action="yt-link" data-key="set-signin">Link with your Mac</div>') +
+        '<div class="btn focusable" data-action="change-server" data-key="set-server">Play from a computer</div>' + coversButton() + '</div></div>' +
+        (player.report() ? '<div class="settings-card"><h2>Playback check</h2><p class="help">' + esc(player.report()) + '</p></div>' : '') +
         REMOTE_HELP + '</div>' });
     }
     return api.info().then(function (info) { return info; }, function () { return null; }).then(function (info) {
@@ -460,8 +359,8 @@
         '<div class="settings-actions" data-zone="settings">' +
         '<div class="btn focusable" data-action="rescan" data-key="set-rescan">Rescan library</div>' +
         '<div class="btn focusable" data-action="change-server" data-key="set-server">Change companion</div>' +
-        '<div class="btn focusable" data-action="yt-signin" data-key="set-youtube">Use YouTube</div>' +
-        '<div class="btn danger focusable" data-action="unpair" data-key="set-unpair">Forget this TV</div></div></div>' +
+        '<div class="btn focusable" data-action="yt-browse" data-key="set-youtube">Use YouTube Music</div>' +
+        '<div class="btn danger focusable" data-action="unpair" data-key="set-unpair">Forget this TV</div>' + coversButton() + '</div></div>' +
         REMOTE_HELP + '</div>';
       return { html: html, state: {} };
     });
@@ -484,6 +383,7 @@
     if (app.history.length > 30) { app.history.shift(); }
     var view = opts.restore || { name: name, params: params || {}, state: null };
     app.view = view;
+    focus.page = view.memory || (view.memory = {}); // focus memory belongs to the page
     var token = ++app.navToken;
     var main = $('main');
     markNav(name);
@@ -496,21 +396,44 @@
       main.innerHTML = res.html;
       if (res.after) { res.after(); }
       var key = view.focusKey || res.focusKey;
+      var deep = /^tracks-[tm]-(\d+)$/.exec(key || '');
+      if (deep) { drawRows(+deep[1] + 20); }
       var target = key ? main.querySelector('[data-key="' + key + '"]') : null;
       if (opts.focusRail) { target = null; }
       if (!target && !opts.focusRail) { target = main.querySelector('.focusable'); }
       // A page that finishes late must not pull focus from an open player
       // or menu: OK would then press a hidden button behind it.
       var covered = app.layer && app.layer !== 'shell';
-      if (target && !opts.focusRail && !covered) { focus.focus(target, { noScroll: !!view.scroll }); }
       if (view.scroll) { main.scrollTop = view.scroll; }
+      if (target && !opts.focusRail && !covered) { focus.focus(target); }
       if (!target && !covered) { focus.ensure(); }
+      // Search results and the like arrive later: go back to where the
+      // listener was once it exists, unless they have moved on meanwhile.
+      if (view.focusKey && !opts.focusRail && !main.querySelector('[data-key="' + view.focusKey + '"]')) {
+        refocusLater(view.focusKey, view.scroll, token);
+      }
     }, function (err) {
       if (token !== app.navToken) { return; }
       if (err && err.status === 401) { return; }
       main.innerHTML = '<div class="page">' + message('Cannot load this page', errorText(err), { action: 'reload', label: 'Try again' }) + '</div>';
       focus.focusFirst('[data-key="empty-act"]');
     });
+  }
+
+  function refocusLater(key, scroll, token) {
+    if (!root.MutationObserver) { return; }
+    var main = $('main');
+    var from = focus.current;
+    var watch = new root.MutationObserver(function () {
+      var el = main.querySelector('[data-key="' + key + '"]');
+      if (token !== app.navToken || focus.current !== from) { watch.disconnect(); return; }
+      if (!el || (app.layer && app.layer !== 'shell')) { return; }
+      watch.disconnect();
+      main.scrollTop = scroll || 0;
+      focus.focus(el);
+    });
+    watch.observe(main, { childList: true, subtree: true });
+    setTimeout(function () { watch.disconnect(); }, 8000);
   }
 
   function markNav(name) {
@@ -525,27 +448,25 @@
     if (app.layer === 'sheet') { closeSheet(); return; }
     if (app.layer === 'player') { closePlayer(); return; }
     if (app.layer === 'setup') {
-      if (isYouTube() ? youtube.signedIn() : companion.token) { stopLogin(); enterShell(); return; }
-      return confirmExit();
-    }
-    if (focus.current && $('rail').contains(focus.current) === false && app.history.length === 0 && app.view && app.view.name === 'home') {
-      focus.focusFirst('[data-view="home"]');
+      if (isYouTube() || companion.token) { stopLogin(); enterShell(); return; }
+      confirmExit();
       return;
     }
+    // One level per press: page history, then the menu, then Home, then ask.
     var prev = app.history.pop();
     if (prev) { show(prev.name, prev.params, { back: true, restore: prev }); return; }
-    if (app.view && app.view.name !== 'home') { show('home', {}, { replace: true }); return; }
+    if (focus.current && !$('rail').contains(focus.current)) { focus.focusFirst('#rail [data-view="' + (app.view ? app.view.name : 'home') + '"]'); return; }
+    if (app.view && app.view.name !== 'home') { show('home', {}, { replace: true, focusRail: true }); focus.focusFirst('#rail [data-view="home"]'); return; }
     confirmExit();
   }
 
   function confirmExit() {
-    var now = Date.now();
-    if (now - app.exitArmed < 2500) {
-      try { root.tizen.application.getCurrentApplication().exit(); } catch (e) { toast('Use the Home button to leave BitChord.'); }
-      return;
-    }
-    app.exitArmed = now;
-    toast('Press Back again to exit');
+    openSheet('Leave BitChord?', 'The music stops.', [
+      { label: 'Stay', run: function () {} },
+      { label: 'Leave', icon: 'close', run: function () {
+        try { root.tizen.application.getCurrentApplication().exit(); } catch (e) { toast('Use the Home button to leave BitChord.'); }
+      } }
+    ]);
   }
 
   // ------------------------------------------------------------------
@@ -557,6 +478,7 @@
     $('shell').hidden = name === 'setup';
     $('player').hidden = name !== 'player' && !(name === 'sheet' && app.sheetReturn === 'player');
     $('sheet').hidden = name !== 'sheet';
+    covers.setVisible(!$('player').hidden);
   }
 
   function setMode(next) {
@@ -567,7 +489,6 @@
     settings.set('mode', next);
     lastTrackId = null;
     lyrics = null;
-    lyricsOn = false;
     app.history = [];
     app.view = null;
     applyMode();
@@ -577,61 +498,22 @@
     var yt = isYouTube();
     ['albums', 'artists', 'songs'].forEach(function (v) { doc.querySelector('#rail [data-view="' + v + '"]').hidden = yt; });
     doc.querySelector('#rail [data-view="playlists"] span').textContent = yt ? 'Library' : 'Playlists';
-    doc.querySelector('[data-action="lyrics"]').hidden = yt;
-    $('np-lyrics').hidden = true;
-    $('np-up').hidden = false;
-  }
+      }
 
-  // Sign-in: show a code, then ask YouTube until the phone has confirmed it.
-  var loginRun = 0;
-  var loginTimer = null;
-
+  // Linking with the Mac is provided by BC.Link (session handoff module).
   function stopLogin() {
-    loginRun++;
-    clearTimeout(loginTimer);
+    if (BC.Link && BC.Link.stop) { BC.Link.stop(); }
     $('yt-code-box').hidden = true;
     $('yt-status').textContent = '';
   }
 
-  function startLogin() {
-    stopLogin();
-    var run = loginRun;
-    var status = $('yt-status');
-    status.textContent = 'Getting a code…';
-    youtube.startLogin().then(function (login) {
-      if (run !== loginRun) { return; }
-      status.textContent = 'Waiting for your phone…';
-      $('yt-url').textContent = login.url;
-      $('yt-code').textContent = login.code;
-      $('yt-code-box').hidden = false;
-      var wait = login.interval, until = Date.now() + login.expires * 1000;
-      var tick = function () {
-        if (run !== loginRun) { return; }
-        youtube.poll(login).then(function (state) {
-          if (run !== loginRun) { return; }
-          if (state === 'ok') { enterYouTube(); toast('Signed in to YouTube'); return; }
-          if (state === 'slow') { wait += 5; }
-          loginTimer = setTimeout(tick, wait * 1000);
-        }, function (err) {
-          if (run !== loginRun) { return; }
-          // A dropped connection is retried until the code runs out.
-          if (err.code === 'network' || err.code === 'timeout') { if (Date.now() < until) { loginTimer = setTimeout(tick, wait * 1000); return; } }
-          $('yt-code-box').hidden = true;
-          status.textContent = errorText(err);
-        });
-      };
-      loginTimer = setTimeout(tick, wait * 1000);
-    }, function (err) {
-      if (run === loginRun) { status.textContent = errorText(err); }
-    });
-  }
-
-  // BitChord's own playlists live on the Mac. Copy them whenever it is reachable,
-  // so they play from YouTube with the Mac off.
+  // BitChord's own playlists, pins and covers live on the Mac. Copy them whenever
+  // it is reachable; the TV keeps the copy.
   function syncBitChord() {
     if (!companion.base || !companion.token) { return; }
     companion.bitchord().then(function (res) {
-      settings.set('bitchord', res.playlists);
+      // Imported playlists, pins, sorting and covers; absent parts keep the old copy.
+      if (youtube.signedIn()) { youtube.setExtras(res); }
     }, function () { /* Mac off or older companion: keep the last copy */ });
   }
 
@@ -643,6 +525,7 @@
   }
 
   function showSetup(status) {
+    BC.Warm.clear(root.localStorage);
     stopLogin();
     setLayer('setup');
     var host = settings.get('host');
@@ -700,6 +583,8 @@
     app.playerReturn = focus.current;
     setLayer('player');
     renderPlayer();
+    renderUpNext();
+    $('np-up').scrollTop = 0;
     focus.clear();
     focus.focusFirst('[data-key="np-toggle"]');
   }
@@ -707,6 +592,7 @@
   function closePlayer() {
     setLayer('shell');
     var prev = app.playerReturn;
+    renderTime();
     focus.clear();
     if (prev && doc.body.contains(prev)) { focus.focus(prev); } else { focus.ensure(); }
   }
@@ -743,7 +629,7 @@
     ];
     if (t.albumId) { acts.push({ label: 'Go to album', icon: 'album', run: function () { show('album', { id: t.albumId }); } }); }
     if (t.artistId) { acts.push({ label: 'Go to artist', icon: 'artist', run: function () { show('artist', { id: t.artistId }); } }); }
-    openSheet(t.title, byline(t), acts);
+    openSheet(t.title, byline(t), library ? library.trackActions(t, acts) : acts);
   }
 
   // ------------------------------------------------------------------
@@ -757,7 +643,8 @@
   function playFrom(list, index) {
     var tracks = typeof list === 'string' ? listFor(list) : list;
     if (!tracks.length) { return; }
-    player.playList(tracks, index, false);
+    player.playList(tracks, index, undefined); // shuffle stays as the listener set it
+    if (library) { library.played(list); }
   }
 
   function playNext(t) {
@@ -849,11 +736,11 @@
       setArt($('bar-art'), t.artUrl, t.album);
       setArt($('np-art'), t.artUrl, t.album);
       var src = api.media(t.artUrl);
-      $('np-backdrop').style.backgroundImage = src ? 'url("' + src.replace(/"/g, '%22') + '")' : 'none';
+      BC.Art.backdrop($('np-backdrop'), src);
       $('np-title').textContent = t.title;
       $('np-sub').textContent = t.album ? t.artist + ' — ' + t.album + (t.year ? ' (' + t.year + ')' : '') : t.artist;
       markPlayingRows(t.id);
-      renderUpNext();
+      if (app.layer === 'player') { renderUpNext(); }
       renderLyrics();
     }
     $('np-kicker').textContent = player.state === 'error' ? (player.error || 'Playback problem') :
@@ -864,17 +751,18 @@
   function renderTime() {
     var pos = player.position(), dur = player.duration();
     var pct = dur ? Math.min(100, pos / dur * 100) : 0;
-    $('bar-fill').style.width = pct + '%';
-    $('np-fill').style.width = pct + '%';
+    $('bar-fill').style.transform = $('np-fill').style.transform = 'scaleX(' + pct / 100 + ')';
     $('np-knob').style.left = pct + '%';
     var p = BC.formatTime(pos), d = BC.formatTime(dur);
-    $('bar-pos').textContent = p; $('bar-dur').textContent = d;
-    $('np-pos').textContent = p; $('np-dur').textContent = d;
+    // Only the clock on screen, and only when it says something new.
+    var at = app.layer === 'player' ? 'np' : 'bar';
+    if ($(at + '-pos').textContent !== p) { $(at + '-pos').textContent = p; }
+    if ($(at + '-dur').textContent !== d) { $(at + '-dur').textContent = d; }
     if (lyricsOn && lyrics && app.layer === 'player') { paintLyrics(); }
   }
 
   function renderUpNext() {
-    var up = queue.upcoming().slice(0, 5);
+    var up = queue.upcoming().slice(0, 100);
     var html = '';
     for (var i = 0; i < up.length; i++) {
       var t = up[i];
@@ -884,14 +772,19 @@
     if (!up.length) { html = '<div class="up-empty">' + (queue.repeat === 'all' ? 'The queue repeats from the start.' : 'Nothing queued after this song.') + '</div>'; }
     var box = $('np-upnext');
     var hadFocus = focus.current && box.contains(focus.current);
+    var key = hadFocus ? focus.current.getAttribute('data-key') : null;
     box.innerHTML = html;
-    if (hadFocus && app.layer === 'player') { focus.clear(); focus.focusFirst('[data-key="np-next"]'); }
+    if (hadFocus && app.layer === 'player') {
+      focus.clear();
+      focus.focusFirst(box.querySelector('[data-key="' + key + '"]') ? '[data-key="' + key + '"]' : box.querySelector('.up-row') ? '#np-upnext .up-row' : '[data-key="np-tab-queue"]');
+    }
   }
 
-  // Lyrics take the place of "Up next" while switched on.
-  var lyricsOn = false;
+  // The right-hand side of Now Playing shows the queue or the lyrics.
+  var lyricsOn = settings.get('npLyrics') === true;
   var lyrics = null;   // {id, synced, lines}
   var lyricsAt = -2;
+  var lyricsManual = 0; // when the listener last scrolled them by hand
 
   function renderLyrics() {
     var t = player.current();
@@ -899,15 +792,18 @@
     box.hidden = !lyricsOn;
     $('np-up').hidden = lyricsOn;
     doc.querySelector('[data-action="lyrics"]').classList.toggle('on', lyricsOn);
+    doc.querySelector('[data-action="np-queue"]').classList.toggle('on', !lyricsOn);
     if (!lyricsOn || !t) { return; }
     if (lyrics && lyrics.id === t.id) { paintLyrics(); return; }
     var id = t.id;
     lyrics = null;
     box.innerHTML = '<div class="up-empty">Loading lyrics…</div>';
-    api.lyrics(id).then(function (res) {
+    // YouTube songs: lyrics.js. Files on the computer: the companion's .lrc.
+    (isYouTube() ? lyricsSource.get(t) : api.lyrics(id, t)).then(function (res) {
       if (!player.current() || player.current().id !== id) { return; }
       lyrics = { id: id, synced: res.synced, lines: res.lines || [] };
       lyricsAt = -2;
+      lyricsManual = 0;
       paintLyrics();
     }, function () {
       if (player.current() && player.current().id === id) { box.innerHTML = '<div class="up-empty">Lyrics could not be loaded.</div>'; }
@@ -917,20 +813,34 @@
   function paintLyrics() {
     var box = $('np-lyrics');
     var lines = lyrics.lines;
-    if (!lines.length) { box.innerHTML = '<div class="up-empty">No lyrics. Put a .lrc file with the same name next to the song.</div>'; return; }
+    if (!lines.length) { box.innerHTML = '<div class="up-empty">No lyrics for this song.</div>'; return; }
     var at = -1;
     if (lyrics.synced) {
       var pos = player.position() + 0.2;
       while (at + 1 < lines.length && lines[at + 1].t <= pos) { at++; }
     }
-    if (at === lyricsAt && box.querySelector('.lyric')) { return; }
+    var fresh = lyricsAt === -2 || !box.querySelector('.lyric');
+    if (!fresh && at === lyricsAt) { return; }
     lyricsAt = at;
-    var from = lyrics.synced ? Math.max(0, at - 1) : 0;
-    var html = '';
-    for (var i = from; i < Math.min(lines.length, from + 6); i++) {
-      html += '<div class="lyric' + (i === at ? ' now' : '') + '">' + esc(lines[i].text || '♪') + '</div>';
+    if (fresh) {
+      var html = '<div class="' + (lyrics.synced ? 'lyrics-synced' : 'lyrics-plain') + '">';
+      for (var i = 0; i < lines.length; i++) { html += '<div class="lyric">' + esc(lines[i].text || '♪') + '</div>'; }
+      box.innerHTML = html + '</div>';
+      box.scrollTop = 0;
     }
-    box.innerHTML = html;
+    var rows = box.querySelectorAll('.lyric');
+    for (var j = 0; j < rows.length; j++) { rows[j].classList.toggle('now', j === at); }
+    if (at >= 0 && Date.now() - lyricsManual > 5000) { box.scrollTop = rows[at].offsetTop - box.clientHeight * 0.3; }
+  }
+
+  /** Up/down on the lyrics scrolls them; at an end focus moves on. */
+  function scrollLyrics(dir) {
+    var box = $('np-lyrics');
+    var before = box.scrollTop;
+    box.scrollTop += dir === 'down' ? 220 : -220;
+    if (box.scrollTop === before) { return false; }
+    lyricsManual = Date.now();
+    return true;
   }
 
   function markPlayingRows(id) {
@@ -972,6 +882,8 @@
     var list = el.getAttribute('data-list');
     var index = parseInt(el.getAttribute('data-index'), 10);
     if (el.tagName === 'INPUT') { el.focus(); return; }
+    if (library && library.activate(el)) { return; }
+    if (remote && remote.activate(el)) { return; }
     switch (a) {
       case 'nav':
         if (el.closest('#rail')) { app.history = []; show(el.getAttribute('data-view'), {}, { replace: true }); }
@@ -980,7 +892,11 @@
       case 'album': show('album', { id: id }); break;
       case 'artist': show('artist', { id: id }); break;
       case 'playlist': show('playlist', { id: id }); break;
-      case 'lyrics': lyricsOn = !lyricsOn; renderLyrics(); break;
+      case 'lyrics': case 'np-queue':
+        lyricsOn = a === 'lyrics';
+        settings.set('npLyrics', lyricsOn);
+        renderLyrics();
+        break;
       case 'play': playFrom(list, index); break;
       case 'play-all': playFrom(list, 0); break;
       case 'shuffle-all': (function () { var l = listFor(list); if (l.length) { player.playList(l, undefined, true); } })(); break;
@@ -1005,7 +921,7 @@
           { label: 'Remove from queue', icon: 'close', run: function () { queueEdit('remove', index); } }
         ];
         if (t.albumId) { qa.push({ label: 'Go to album', icon: 'album', run: function () { show('album', { id: t.albumId }); } }); }
-        openSheet(t.title, t.artist, qa);
+        openSheet(t.title, t.artist, library ? library.queueActions(index, qa) : qa);
       })(); break;
       case 'clear-queue': player.clear(); show('queue', {}, { replace: true }); break;
       case 'sheet': (function () {
@@ -1014,25 +930,33 @@
         if (act) { act.run(); }
       })(); break;
       case 'connect': connect(); break;
-      case 'yt-signin':
-        if (youtube.signedIn()) { enterYouTube(); } else { showSetup(); startLogin(); }
+      case 'yt-link':
+        if (app.layer !== 'setup') { showSetup(); }
+        if (BC.Link) {
+          BC.Link.start({ youtube: youtube, settings: settings, done: enterYouTube,
+            status: $('yt-status'), box: $('yt-code-box'), code: $('yt-code') });
+        } else { $('yt-status').textContent = 'Linking is not available in this build.'; }
         break;
       case 'yt-browse': enterYouTube(); break;
       case 'yt-signout':
-        openSheet('Sign out of YouTube?', 'This TV forgets your account.', [
-          { label: 'Sign out', icon: 'close', run: function () {
-            youtube.signOut();
+        openSheet('Remove the sign-in?', 'This TV forgets your YouTube Music account.', [
+          { label: 'Cancel', run: function () {} },
+          { label: 'Remove', icon: 'close', run: function () {
+            youtube.setSession(null);
             player.clear();
             app.view = null;
             app.history = [];
             showSetup();
-            toast('Signed out');
-          } },
-          { label: 'Cancel', run: function () {} }
+            toast('Sign-in removed');
+          } }
         ]);
         break;
       case 'reload': show(app.view ? app.view.name : 'home', app.view ? app.view.params : {}, { replace: true }); break;
       case 'rescan': api.rescan().then(function () { toast('Rescanning. New music appears in a moment.'); }, function (e) { toast(errorText(e)); }); break;
+      case 'canvas-toggle':
+        covers.setEnabled(!covers.enabled());
+        el.textContent = 'Animated covers: ' + (covers.enabled() ? 'On' : 'Off');
+        break;
       case 'change-server': showSetup(); break;
       case 'unpair':
         openSheet('Forget this TV?', 'You will need a new PIN from the companion to connect again.', [
@@ -1081,7 +1005,7 @@
       // Tizen IME "Done" (65376), "Cancel" (65385) or OK on a hardware keyboard ends editing.
       if (action === 'imeDone' || action === 'imeCancel' || action === 'enter') {
         active.blur();
-        if (active.id === 'search-input') { runSearch(active.value); }
+        if (active.id === 'search-input') { if (library) { library.searchFor(active.value); } }
         if (active.id === 'setup-host' && action !== 'imeCancel') { focus.focus($('setup-pin')); }
         else if (active.id === 'setup-pin' && action !== 'imeCancel') { focus.focus(doc.querySelector('[data-key="setup-connect"]')); }
         e.preventDefault();
@@ -1105,6 +1029,7 @@
           player.skipBy(action === 'left' ? -10 : 10);
           return;
         }
+        if (focus.current && focus.current.id === 'np-lyrics' && (action === 'up' || action === 'down') && scrollLyrics(action)) { return; }
         focus.move(action);
         return;
       case 'enter':
@@ -1142,13 +1067,60 @@
   }
 
   focus.onChange = function (el) {
-    if (el.getAttribute('data-index') !== null && $('main').contains(el)) { maybeLoadMore(el); }
+    if (el.getAttribute('data-index') !== null && $('main').contains(el)) { maybeLoadMore(el); if (library) { library.onFocus(el); }
+      var more = app.view && app.view.state && app.view.state.more;
+      if (more && el.getAttribute('data-list') === 'tracks' && +el.getAttribute('data-index') > more.drawn - 20) { drawRows(more.drawn + ROWS); } }
   };
+
+  // YouTube Music pages, song actions, shuffle modes and autoplay (library.js).
+  var library = BC.Library ? BC.Library.install({
+    views: views, youtube: youtube, queue: queue, player: player, settings: settings, isYouTube: isYouTube,
+    api: function () { return api; }, view: function () { return app.view; },
+    ui: {
+      esc: esc, artHtml: artHtml, trackRow: trackRow, albumCard: albumCard, artistCard: artistCard, quickTile: quickTile, greeting: greeting,
+      message: message, errorText: errorText, toast: toast, openSheet: openSheet, addToQueue: addToQueue,
+      show: function (name, params) { show(name, params); },
+      reload: function () { if (app.view) { show(app.view.name, app.view.params, { replace: true, restore: app.view, keepFocus: true }); } },
+      play: function (tracks, index, shuffle) { player.playList(tracks, index, shuffle); },
+      byId: $, one: function (sel) { return doc.querySelector(sel); },
+      all: function (sel) { return Array.prototype.slice.call(doc.querySelectorAll(sel)); }
+    }
+  }) : null;
+
+  // Phones and computers with BitChord can control this TV (remote.js).
+  var remote = BC.Remote ? BC.Remote.install({
+    views: views, queue: queue, player: player, settings: settings, isYouTube: isYouTube, enterYouTube: enterYouTube,
+    startRelay: startRelay, deviceName: deviceName, addToQueue: addToQueue, esc: esc, toast: toast,
+    openSheet: openSheet, closeSheet: closeSheet,
+    sheetIs: function (actions) { return app.layer === 'sheet' && app.sheetActions === actions; },
+    removeFromQueue: function (index) { queueEdit('remove', index); },
+    reload: function () { if (app.view) { show(app.view.name, app.view.params, { replace: true }); } }
+  }) : null;
 
   // ------------------------------------------------------------------
   // Start
   // ------------------------------------------------------------------
+  // Home shows its last page at once; the new one replaces it unless it is in use.
+  views.home = BC.Warm.home(views.home, {
+    storage: root.localStorage,
+    owner: function () { return mode + (isYouTube() ? youtube.signedIn() : companion.base); },
+    swap: function (res, old) {
+      var main = $('main'), first = main.querySelector('.focusable');
+      if (!app.view || app.view.name !== 'home' || app.layer !== 'shell') { return; }
+      if (main.contains(focus.current) && focus.current !== first) { return; }
+      var refocus = main.contains(focus.current);
+      app.view.state = res.state || {};
+      if (res.html !== old.html) {
+        main.innerHTML = res.html;
+        if (refocus) { focus.focus(main.querySelector('.focusable')); }
+      }
+      if (res.after) { res.after(); }
+    }
+  });
+
   function start() {
+    BC.VList.install($('main'), focus);
+    BC.Art.install($('main'), focus);
     keys.register(root.tizen);
     doc.addEventListener('keydown', onKey, true);
     doc.addEventListener('click', onClick);
@@ -1163,7 +1135,7 @@
       app.view = null;
       app.history = [];
       showSetup();
-      toast('You were signed out of YouTube.', 5000);
+      toast('The YouTube Music sign-in has expired. Link with your Mac again.', 6000);
     };
     companion.onUnauthorized = function () {
       settings.set('token', null);
@@ -1180,6 +1152,7 @@
     });
     var vol = settings.get('volume');
     if (typeof vol === 'number') { player.setVolume(vol); }
+    settings.set('youtube', null);
     renderPlayer();
     applyMode();
     syncBitChord();

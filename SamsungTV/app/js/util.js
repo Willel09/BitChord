@@ -26,9 +26,9 @@
   };
 
   /** Settings persisted in localStorage (host, token, volume). */
-  function Settings(storage) {
+  function Settings(storage, key) {
     this.storage = storage;
-    this.key = 'bitchord.tv.settings.v1';
+    this.key = key || 'bitchord.tv.settings.v1';
     this.data = {};
     try { this.data = JSON.parse(storage.getItem(this.key) || '{}') || {}; } catch (e) { this.data = {}; }
   }
