@@ -49,6 +49,15 @@ if [ ! -f "$SRC/.ready" ]; then
 fi
 
 [ "${1:-}" = "--setup" ] && { echo "Ready."; exit 0; }
+# macOS blocks local network access (EHOSTUNREACH) when an app or agent starts
+# the installer, but always allows programs run from Terminal. So move there.
+if [ ! -t 0 ]; then
+  printf '#!/bin/sh\nexec /bin/sh "%s/tv_installer.sh"\n' "$HERE" > "$DIR/open.command"
+  chmod +x "$DIR/open.command"
+  echo "Opening TV installer in Terminal…"
+  exec open -a Terminal "$DIR/open.command"
+fi
+
 echo "Opening TV installer…"
 cd "$SRC"
 exec "$SRC/node_modules/.bin/electron" .
