@@ -1,0 +1,152 @@
+/* BitChord TV: the look of the Mac and iPhone apps, for a screen 3 metres away.
+ *
+ * Values come from AppleApp/Sources/UI/DesignSystem.swift (DS.Palette, Typeface,
+ * Metrics); sizes in points are doubled. Loaded last, so it restyles what app.css
+ * lays out. For the TV's weak GPU: no blur or filter, no large shadows, and only
+ * transform and opacity are animated. */
+:root {
+  --bg: #000000;         /* canvas */
+  --base: #121212;       /* page panel */
+  --surface: #181818;    /* cards, player bar */
+  --panel: #1f1f1f;      /* elevated */
+  --panel-2: #2a2a2a;    /* highlight */
+  --press: #333333;
+  --line: #2a2a2a;
+  --text: #ffffff;
+  --muted: #b3b3b3;
+  --dim: #8c8c8c;        /* textMuted, lifted for distance */
+  --accent: #1ed760;
+  --accent-2: #1ed760;
+  --focus: #ffffff;
+  --danger: #f15e6c;
+  --safe: 56px;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+}
+
+/* Focus: a white ring and a small lift. */
+.focusable { transition: transform 0.14s var(--ease); }
+.focused { box-shadow: 0 0 0 4px var(--focus); }
+
+/* ---- Shell: rounded panels on black, like the Mac window ---- */
+#rail { left: 24px; top: 24px; bottom: 152px; width: 296px; padding: 32px 16px 20px; background: var(--base); border: 0; border-radius: 16px; }
+.brand { font-size: 32px; padding-left: 12px; margin-bottom: 36px; letter-spacing: -0.02em; }
+.nav { padding: 17px 20px; margin-bottom: 6px; border-radius: 12px; font-size: 28px; font-weight: 700; }
+.nav.active { background: transparent; }
+.nav.focused, .nav.focused.active { background: var(--panel-2); color: var(--text); box-shadow: 0 0 0 4px var(--focus); }
+.nav.focused .ic { filter: none; opacity: 1; }
+/* z-index: its own stacking context, so nothing in it can cover Now Playing. */
+#main { z-index: 0; left: 336px; top: 24px; right: 24px; bottom: 152px; background: var(--base); border-radius: 16px; }
+.page { position: relative; padding: 48px 48px 72px; }
+
+/* ---- Player bar ---- */
+#bar { height: 136px; padding: 0 var(--safe) 0 24px; background: var(--bg); border: 0; }
+.bar-title { font-size: 27px; font-weight: 600; }
+.bar-sub { font-size: 23px; }
+#bar-art { border-radius: 8px; }
+.progress { background: rgba(255, 255, 255, 0.26); }
+.progress .fill { width: 100%; background: var(--text); border-radius: 4px; transform-origin: 0 50%; transform: scaleX(0); }
+.ctl .ic { opacity: 1; }
+.ctl.on .ic { filter: none; }
+.ctl.on::after { width: 10px; height: 10px; margin-left: -5px; }
+.ctl.focused { background: var(--press); }
+.ctl-main, .ctl-main.focused { background: var(--text); }
+.ctl-main.focused { box-shadow: 0 0 0 5px var(--bg), 0 0 0 10px var(--focus); }
+.ctl-main.focused .ic { filter: invert(1); }
+
+/* ---- Covers ---- */
+.art { background: var(--panel-2); }
+.art::before { color: rgba(255, 255, 255, 0.35); }
+.art.small, .art.tiny { border-radius: 8px; }
+.art.tiny { width: 68px; height: 68px; }
+.art.square { border-radius: 8px; }
+.art.liked, .card[data-id="LM"] .art { background: linear-gradient(135deg, #9e6bf5, #f561b3); }
+
+/* ---- Type ---- */
+.page-head { margin-bottom: 32px; }
+.page-head h1 { font-size: 64px; font-weight: 800; letter-spacing: -0.03em; }
+.page-head .count { font-size: 30px; font-weight: 600; }
+.shelf-head h2 { font-size: 40px; font-weight: 700; letter-spacing: -0.02em; }
+.shelf-head .link { font-size: 26px; font-weight: 700; }
+.kicker { font-size: 24px; text-transform: none; letter-spacing: 0; font-weight: 600; color: var(--text); }
+
+/* ---- Buttons and chips ---- */
+.btn { height: 72px; padding: 0 32px; font-size: 27px; }
+.btn.focused, .btn.primary.focused, .chip.focused, .link.focused, .np-tab.focused { background: var(--text); color: #000; }
+.btn.focused { box-shadow: 0 0 0 4px var(--base), 0 0 0 8px var(--focus); }
+.chip.focused { box-shadow: 0 0 0 4px var(--base), 0 0 0 8px var(--focus); }
+.btn.danger { color: var(--danger); }
+.chips { padding: 10px; margin: -10px -10px 22px; }
+.chip { font-weight: 600; }
+
+/* ---- Shelves and cards ---- */
+.shelf { margin-bottom: 40px; }
+.shelf-row { padding: 10px 10px 14px; margin: -10px -26px 0; }
+.shelf-row > * + * { margin-left: 8px; }
+.card { width: 256px; padding: 16px; border-radius: 12px; }
+.card.focused { background: var(--panel-2); transform: scale(1.03); }
+.card-title { font-size: 27px; font-weight: 600; }
+.card-sub { font-size: 24px; }
+.grid { margin: 0 -16px; }
+.grid .card { width: 241px; margin: 0 4px 16px; }
+.quicks { margin: 0 -8px 36px; }
+.quick { width: 484px; margin: 0 8px 16px; border-radius: 8px; }
+.quick .art { width: 96px; height: 96px; }
+.quick.focused { background: #3e3e3e; transform: scale(1.02); }
+
+/* The library companion's own home header */
+.hero { padding: 40px 44px; margin-bottom: 44px; border-radius: 16px; background: linear-gradient(180deg, #1d5233, #18281d); }
+.hero h1 { font-size: 76px; font-weight: 900; letter-spacing: -0.03em; }
+
+/* ---- Song rows. One height for all: vlist.js counts on it. ---- */
+.list > .row { height: 92px; flex: none; }
+.list > .row.off { display: none; }
+.row-main { height: 92px; min-height: 0; padding: 0 20px; border-radius: 10px; }
+.row-title { font-size: 30px; font-weight: 500; }
+.row-sub { font-size: 24px; }
+.row-dur { font-size: 25px; }
+.row-main.focused { background: var(--panel-2); }
+.row-more { opacity: 1; }
+.row-more.focused { box-shadow: none; }
+
+/* ---- Page headers, tinted by the cover ---- */
+.page-wash { position: absolute; left: 0; top: 0; width: 100%; height: 640px; opacity: 0; transition: opacity 0.3s linear; }
+.page-wash.on { opacity: 0.8; }
+.page.detail::after { content: ""; position: absolute; left: 0; top: 0; width: 100%; height: 641px; background: linear-gradient(180deg, rgba(18, 18, 18, 0.1), rgba(18, 18, 18, 0.55) 60%, #121212); }
+.page.detail > * { z-index: 1; }
+.page.detail > *:not(.page-wash) { position: relative; }
+.page.detail::after, .page.detail > .page-wash { z-index: 0; }
+.detail-head { margin-bottom: 36px; }
+.detail-head .art { box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4); }
+.detail-head .art.large { width: 340px; height: 340px; }
+.detail-head .art.square.large { border-radius: 12px; }
+.detail-text h1 { font-size: 84px; font-weight: 900; letter-spacing: -0.04em; line-height: 1.05; padding-bottom: 6px; }
+.detail-sub { font-size: 27px; margin-bottom: 0; }
+.detail-sub + .detail-actions { margin-top: 28px; }
+.page > .detail-actions { margin-bottom: 28px; }
+
+/* ---- Now Playing ---- */
+.np-backdrop { left: 0; top: 0; right: 0; bottom: 0; background: #121212; filter: none; transform: none; }
+.np-wash { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+.np-backdrop::after { background: rgba(0, 0, 0, 0.6); }
+.art.huge { border-radius: 24px; box-shadow: 0 24px 48px rgba(0, 0, 0, 0.45); }
+.np-title { font-weight: 700; letter-spacing: -0.02em; }
+.np-controls .ctl { flex: none; width: 72px; height: 72px; margin: 0 4px; }
+.np-controls .ctl .ic { width: 40px; height: 40px; }
+.np-controls .ctl.big { width: 116px; height: 116px; margin: 0 10px; }
+.np-controls .ctl.focused { background: rgba(255, 255, 255, 0.18); }
+.np-controls .ctl-main.focused { background: var(--text); box-shadow: 0 0 0 6px rgba(0, 0, 0, 0.6), 0 0 0 11px var(--focus); }
+
+/* ---- Sheets, setup, toast ---- */
+#sheet { background: rgba(0, 0, 0, 0.7); }
+.sheet-card { background: var(--panel); border-radius: 24px; box-shadow: none; }
+.sheet-title { font-weight: 700; }
+.sheet-item { font-weight: 500; border-radius: 12px; }
+.sheet-item.focused { background: var(--text); color: #000; }
+.settings-card { background: var(--surface); border-radius: 16px; }
+.settings-card .btn { background: var(--press); }
+.settings-card .btn.focused { background: var(--text); }
+#setup { background: var(--bg); }
+.setup-card { background: var(--base); border-radius: 24px; box-shadow: none; }
+.field { border-radius: 12px; }
+.search-field { border-radius: 44px; background: var(--panel); }
+#toast { background: var(--text); color: #000; font-weight: 600; border-radius: 12px; }
