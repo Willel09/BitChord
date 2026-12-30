@@ -73,6 +73,8 @@ function upstreamHeaders(incoming, host, body) {
   var headers = { 'Content-Type': 'application/json', 'Content-Length': body.length };
   if (incoming['user-agent']) { headers['User-Agent'] = incoming['user-agent']; }
   if (incoming['x-goog-visitor-id']) { headers['X-Goog-Visitor-Id'] = incoming['x-goog-visitor-id']; }
+  // The Google sign-in made on the TV (js/google.js) is only accepted by YouTube's TV client.
+  if (host === 'www.youtube.com' && incoming['x-bc-bearer']) { headers.Authorization = 'Bearer ' + incoming['x-bc-bearer']; }
   if (host !== 'music.youtube.com') { return headers; }
   headers.Origin = ORIGIN;
   headers['X-Origin'] = ORIGIN;

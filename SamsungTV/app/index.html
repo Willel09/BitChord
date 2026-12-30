@@ -51,12 +51,13 @@
       <div class="setup-cols">
         <div class="setup-col" data-zone="setup-youtube" data-column>
           <h1>YouTube Music</h1>
-          <p class="lede">Plays straight on the TV. Link once with BitChord on your Mac to get your library.</p>
-          <div class="btn primary focusable" data-action="yt-link" data-key="setup-youtube">Link with your Mac</div>
+          <p class="lede">Plays straight on the TV. Sign in once to get your library.</p>
+          <div class="btn primary focusable" data-action="yt-signin" data-key="setup-youtube">Sign in with Google</div>
+          <div class="btn focusable" data-action="yt-link" data-key="setup-link">Link with your Mac instead</div>
           <div class="btn focusable" data-action="yt-browse" data-key="setup-browse">Use without signing in</div>
           <p id="yt-status" class="status" role="status"></p>
           <div id="yt-code-box" hidden>
-            <p class="lede">In BitChord on the Mac: Settings, Samsung TV, then type this code</p>
+            <p class="lede" id="yt-code-lede"></p>
             <div id="yt-code"></div>
           </div>
         </div>
@@ -121,6 +122,7 @@
   <script src="js/focus.js"></script>
   <script src="js/api.js"></script>
   <script src="js/ytm.js"></script>
+  <script src="js/google.js"></script>
   <script src="js/stream.js"></script>
   <script src="js/player.js"></script>
   <script src="js/library.js"></script>

@@ -10,6 +10,7 @@ SamsungTV/
   app/                      the Tizen web app (this folder is what gets packaged)
     config.xml              Tizen TV widget config (tv-samsung profile, Tizen 4.0+)
     js/ytm.js               YouTube Music: library, search, streams, link with the Mac
+    js/google.js            Sign in with Google: code on the TV, library through the TV client
     service/service.js      small on-TV relay for YouTube's API
     index.html, css/, js/   UI, remote handling, queue, player, companion client
   companion/
@@ -22,13 +23,23 @@ SamsungTV/
 
 The TV shows your **YouTube Music** library (not your YouTube one), asked for the same way BitChord on the Mac and iPhone asks.
 
+### Sign in with Google (default, no computer)
+
+On the TV choose **Sign in with Google**, open google.com/device on your phone and enter the code. The TV keeps the tokens in its local storage and sends them to `youtube.com` only. **Settings → Remove sign-in** deletes them and revokes them at Google.
+
+YouTube Music's web client refuses this kind of sign-in, so the library is asked through YouTube's TV client for the same `FEmusic_` pages (`js/google.js`). **Not yet confirmed with a real account.** If YouTube will not give the Music library this way, the TV says so and offers the Mac link; plain YouTube playlists are never shown instead.
+
+With this sign-in Home shows general YouTube Music picks, not personal ones; new playlists must be made on the phone; unlisted songs are left out; pins and custom covers from the Mac are not there.
+
+### Link with your Mac (alternative)
+
 1. On the TV choose **Link with your Mac**. It shows a 12-character code.
 2. In BitChord on the Mac, signed in to YouTube Music: **Settings → Playback → Install on Samsung TV…**, choose the TV, type the code, press **Send my sign-in to the TV…** and confirm.
 3. From then on the TV works with the Mac off.
 
 The send also carries pins, per-playlist track sorting, custom covers (as many as fit, newest first) and imported playlists; the TV keeps a copy. To refresh them, use **Send only pins and covers** with a new code, or pair the TV with the Mac's companion and leave sharing on.
 
-**Security.** What is sent is your YouTube sign-in (the session cookies): whoever has it can use your account as the Mac can. It goes over the home network only, encrypted (AES-256-GCM, key from the code with PBKDF2), to a listener that is open only while the code is on screen (5 minutes, 5 wrong tries). On the TV it is stored unencrypted in the app's local storage and sent only to `music.youtube.com`. **Settings → Remove sign-in** deletes it and everything copied from the TV; it does not sign out at Google. To cut off a TV you no longer have, sign out of that session in your Google account's security settings (this also signs the Mac out; sign in again).
+**Security (Mac link).** What is sent is your YouTube sign-in (the session cookies): whoever has it can use your account as the Mac can. It goes over the home network only, encrypted (AES-256-GCM, key from the code with PBKDF2), to a listener that is open only while the code is on screen (5 minutes, 5 wrong tries). On the TV it is stored unencrypted in the app's local storage and sent only to `music.youtube.com`. **Settings → Remove sign-in** deletes it and everything copied from the TV; it does not sign out at Google. To cut off a TV you no longer have, sign out of that session in your Google account's security settings (this also signs the Mac out; sign in again).
 
 **Expiry.** There is no fixed lifetime. Google ends a session when you sign out of it, change the password or it decides to. The TV then says so; link again.
 

@@ -862,6 +862,7 @@
   BC.Link = Link;
 
   YouTube.FILTERS = FILTERS;
+  YouTube.sortTracks = sortTracks;
   YouTube.parseItems = parseItems;
   YouTube.parseShelves = parseShelves;
   YouTube.parsePage = parsePage;

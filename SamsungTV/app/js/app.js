@@ -338,10 +338,11 @@
     if (isYouTube()) {
       var inn = youtube.signedIn();
       return Promise.resolve({ state: {}, html: '<div class="page settings"><header class="page-head"><h1>Settings</h1></header>' +
-        '<div class="settings-card"><h2>YouTube Music</h2><p class="help">' + (inn ? 'Linked. The sign-in is stored on this TV only.' : 'Not linked: search and public music only.') + '</p><br>' +
+        '<div class="settings-card"><h2>YouTube Music</h2><p class="help">' + ({ google: 'Signed in with Google. The sign-in is stored on this TV only. Home shows general YouTube Music picks, not yours.', mac: 'Linked with your Mac. The sign-in is stored on this TV only.' }[youtube.signedInWith()] || 'Not signed in: search and public music only.') + '</p><br>' +
         '<div class="settings-actions" data-zone="settings">' +
         (inn ? '<div class="btn danger focusable" data-action="yt-signout" data-key="set-signout">Remove sign-in</div>'
-          : '<div class="btn primary focusable" data-action="yt-link" data-key="set-signin">Link with your Mac</div>') +
+          : '<div class="btn primary focusable" data-action="yt-signin" data-key="set-signin">Sign in with Google</div>') +
+        (youtube.signedInWith() === 'mac' ? '' : '<div class="btn focusable" data-action="yt-link" data-key="set-link">Link with your Mac</div>') +
         '<div class="btn focusable" data-action="change-server" data-key="set-server">Play from a computer</div>' + coversButton() + '</div></div>' +
         (player.report() ? '<div class="settings-card"><h2>Playback check</h2><p class="help">' + esc(player.report()) + '</p></div>' : '') +
         REMOTE_HELP + '</div>' });
@@ -415,7 +416,7 @@
     }, function (err) {
       if (token !== app.navToken) { return; }
       if (err && err.status === 401) { return; }
-      main.innerHTML = '<div class="page">' + message('Cannot load this page', errorText(err), { action: 'reload', label: 'Try again' }) + '</div>';
+      main.innerHTML = '<div class="page">' + message('Cannot load this page', errorText(err), err && err.code === 'yt_music_refused' ? { action: 'yt-link', label: 'Link with your Mac' } : { action: 'reload', label: 'Try again' }) + '</div>';
       focus.focusFirst('[data-key="empty-act"]');
     });
   }
@@ -503,6 +504,7 @@
   // Linking with the Mac is provided by BC.Link (session handoff module).
   function stopLogin() {
     if (BC.Link && BC.Link.stop) { BC.Link.stop(); }
+    if (BC.SignIn) { BC.SignIn.stop(); }
     $('yt-code-box').hidden = true;
     $('yt-status').textContent = '';
   }
@@ -930,8 +932,16 @@
         if (act) { act.run(); }
       })(); break;
       case 'connect': connect(); break;
+      case 'yt-signin':
+        if (app.layer !== 'setup') { showSetup(); }
+        stopLogin();
+        BC.SignIn.start({ youtube: youtube, done: enterYouTube,
+          status: $('yt-status'), box: $('yt-code-box'), lede: $('yt-code-lede'), code: $('yt-code') });
+        break;
       case 'yt-link':
         if (app.layer !== 'setup') { showSetup(); }
+        stopLogin();
+        $('yt-code-lede').textContent = 'In BitChord on the Mac: Settings, Samsung TV, then type this code';
         if (BC.Link) {
           BC.Link.start({ youtube: youtube, settings: settings, done: enterYouTube,
             status: $('yt-status'), box: $('yt-code-box'), code: $('yt-code') });
@@ -1135,7 +1145,7 @@
       app.view = null;
       app.history = [];
       showSetup();
-      toast('The YouTube Music sign-in has expired. Link with your Mac again.', 6000);
+      toast('The YouTube Music sign-in has expired. Sign in again.', 6000);
     };
     companion.onUnauthorized = function () {
       settings.set('token', null);

@@ -90,3 +90,127 @@ test('ytm: the link code is sent to the TV helper and the Mac\'s answer is store
     eq([state, s.yt.signedIn(), s.yt.extras().pins], ['done', true, ['VLPLa']]);
   });
 });
+
+// ---------------------------------------------------------------- Sign in with Google (google.js)
+function tvTile(browseId, title, type) {
+  return { tileRenderer: { contentType: type || 'TILE_CONTENT_TYPE_PLAYLIST', metadata: { tileMetadataRenderer: { title: { simpleText: title } } },
+    onSelectCommand: { browseEndpoint: { browseId: browseId } } } };
+}
+/** The TV client's tabbed library page: only the selected tab counts. */
+function tvLibrary(items, tabId) {
+  return { contents: { tvBrowseRenderer: { content: { tvSecondaryNavRenderer: { sections: [{ tvSecondaryNavSectionRenderer: { tabs: [
+    { tabRenderer: { selected: false, content: { tvSurfaceContentRenderer: { content: { gridRenderer: { items: [tvTile('VLPLother', 'Other tab')] } } } } } },
+    { tabRenderer: { selected: true, endpoint: tabId ? { browseEndpoint: { browseId: tabId } } : undefined,
+      content: { tvSurfaceContentRenderer: { content: { gridRenderer: { items: items } } } } } }
+  ] } }] } } } } };
+}
+function google(answers) {
+  var s = ytm(function (url, body) {
+    var target = decodeURIComponent(url.split('url=')[1] || url);
+    return answers(target, body);
+  }, false);
+  s.yt.oauthClient = { id: 'id', secret: 'secret' };
+  s.store.set('google', { access: 'tok', refresh: 'ref', expires: 9e15 });
+  return s;
+}
+function bearers(s) { return s.log.filter(function (x) { return x.headers['X-BC-Bearer']; }); }
+
+test('google: the device code flow keeps the tokens on the TV', function () {
+  var polls = 0;
+  var s = ytm(function (url) {
+    if (/device\/code$/.test(url)) { return { json: { device_code: 'd', user_code: 'ABC-DEF', verification_url: 'https://www.google.com/device', interval: 5 } }; }
+    if (/oauth2\/token$/.test(url)) { return { json: ++polls === 1 ? { error: 'authorization_pending' } : { access_token: 'a', refresh_token: 'r', expires_in: 3600 } }; }
+    return { json: {} };
+  }, false);
+  s.yt.oauthClient = { id: 'id', secret: 'secret' };
+  var login;
+  return s.yt.startLogin().then(function (l) {
+    login = l;
+    eq([l.code, l.url], ['ABC-DEF', 'google.com/device']);
+    return s.yt.poll(l);
+  }).then(function (state) {
+    eq([state, s.yt.signedIn()], ['pending', false]);
+    return s.yt.poll(login);
+  }).then(function (state) {
+    eq([state, s.yt.signedInWith(), s.store.get('google').refresh], ['ok', 'google', 'r']);
+  });
+});
+
+test('google: the library is the YouTube Music one, asked of the TV client with the token', function () {
+  var s = google(function () { return { json: tvLibrary([tvTile('VLPLa', 'A'), tvTile('VLLL', 'Liked videos')], 'FEmusic_liked_playlists') }; });
+  return s.yt.library('playlists').then(function (res) {
+    eq(res.items.map(function (p) { return p.id; }), ['LM', 'PLa']);
+    var sent = bearers(s)[0];
+    eq([sent.body.browseId, sent.body.context.client.clientName, sent.headers['X-BC-Bearer'], sent.headers['X-BC-Cookie']],
+      ['FEmusic_liked_playlists', 'TVHTML5', 'tok', undefined]);
+    ok(sent.url.indexOf(encodeURIComponent('https://www.youtube.com/youtubei/v1/browse')) > 0);
+    return s.yt.library('albums');
+  });
+});
+
+test('google: a refusal or another kind of page is said plainly, with no other list asked for', function () {
+  var answers = [{ status: 400, json: {} },
+    { json: { contents: { tvBrowseRenderer: { content: { tvSurfaceContentRenderer: { content: { sectionListRenderer: { contents: [tvTile('VLPLx', 'YouTube')] } } } } } } } },
+    { json: tvLibrary([tvTile('VLPLx', 'YouTube')], 'FEplaylist_aggregation') }];
+  var one = function (answer) {
+    var s = google(function () { return answer; });
+    return s.yt.library('playlists').then(function () { fail('should reject'); }, function (err) {
+      eq(err.code, 'yt_music_refused');
+      ok(/Link with your Mac/.test(err.message));
+      eq(bearers(s).map(function (x) { return x.body.browseId; }), ['FEmusic_liked_playlists']);
+      eq(s.yt.signedIn(), true);
+    });
+  };
+  return one(answers[0]).then(function () { return one(answers[1]); }).then(function () { return one(answers[2]); });
+});
+
+test('google: a playlist opens with its songs and pages on through the TV client', function () {
+  var tile = function (id, title, set) {
+    return { tileRenderer: { contentType: 'TILE_CONTENT_TYPE_VIDEO', onSelectCommand: { watchEndpoint: { videoId: id } },
+      header: { tileHeaderRenderer: { thumbnailOverlays: [{ thumbnailOverlayTimeStatusRenderer: { text: { simpleText: '3:05' } } }] } },
+      metadata: { tileMetadataRenderer: { title: { simpleText: title }, lines: [{ lineRenderer: { items: [{ lineItemRenderer: { text: { simpleText: 'Artist' } } }] } }] } },
+      onLongPressCommand: { x: [{ playlistEditEndpoint: { actions: [{ setVideoId: set }] } }] } } };
+  };
+  var s = google(function (url, body) {
+    if (body.continuation) { return { json: { continuationContents: { playlistVideoListContinuation: { contents: [tile('v2', 'Two', 's2')] } } } }; }
+    return { json: { contents: { a: { entityMetadataRenderer: { title: { simpleText: 'Mine' } } },
+      b: { playlistVideoListRenderer: { playlistId: 'PLa', isEditable: true, contents: [tile('v1', 'One', 's1')], continuations: [{ nextContinuationData: { continuation: 'c' } }] } } } } };
+  });
+  return s.yt.page('VLPLa').then(function (pg) {
+    var t = pg.tracks[0];
+    eq([pg.title, pg.editable, pg.playlistId, t.id, t.artist, t.duration, t.setVideoId, pg.continuation], ['Mine', true, 'PLa', 'v1', 'Artist', 185, 's1', 'tv:c']);
+    var got = [];
+    return s.yt.rest(pg.continuation, function (songs) { got = got.concat(songs); }).then(function () { eq(got.map(function (x) { return x.id; }), ['v2']); });
+  });
+});
+
+test('google: home and search never carry the token; likes and edits do', function () {
+  var s = google(function () { return { json: { contents: {} } }; });
+  return s.yt.home().then(function () { return s.yt.search('x'); }).then(function () {
+    eq(bearers(s), []);
+    return s.yt.like('v', true);
+  }).then(function () { return s.yt.addToPlaylist('PLa', 'v'); }).then(function () {
+    eq(bearers(s).map(function (x) { return decodeURIComponent(x.url).replace(/.*v1\/|\?.*/g, ''); }), ['like/like', 'browse/edit_playlist']);
+  });
+});
+
+test('google: removing the sign-in revokes it, and a Mac link replaces it', function () {
+  var s = google(function () { return { json: {} }; });
+  s.yt.setExtras({ pins: ['VLPLa'] });
+  s.yt.setSession(null);
+  eq([s.yt.signedIn(), s.store.get('google'), s.extras.get('extras')], [false, undefined, undefined]);
+  ok(/oauth2\/revoke\?token=ref$/.test(s.log[s.log.length - 1].url));
+  var m = google(function () { return { json: {} }; });
+  m.yt.setSession({ cookie: 'SAPISID=s' });
+  eq([m.yt.signedInWith(), m.store.get('google')], ['mac', undefined]);
+});
+
+test('google: a sign-in removed at Google ends here too', function () {
+  var s = google(function (url) { return /oauth2\/token$/.test(url) ? { status: 400, json: { error: 'invalid_grant' } } : { json: {} }; });
+  s.store.set('google', { access: 'old', refresh: 'ref', expires: 0 });
+  var told = 0;
+  s.yt.onSignedOut = function () { told++; };
+  return s.yt.library('playlists').then(function () { fail('should reject'); }, function (err) {
+    eq([err.code, told, s.yt.signedIn()], ['yt_signed_out', 1, false]);
+  });
+});

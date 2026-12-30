@@ -126,14 +126,15 @@
     // ---- views ---------------------------------------------------------------
 
     function home(p) {
-      var mine = yt.signedIn() ? yt.library('playlists').then(null, function () { return { items: [] }; }) : Promise.resolve({ items: [] });
+      var mine = yt.signedIn() ? yt.library('playlists').then(null, function (err) { return { items: [], error: ui.errorText(err) }; }) : Promise.resolve({ items: [] });
       return Promise.all([yt.home(p.chip || undefined), mine]).then(function (r) {
         var res = r[0], quick = r[1].items.slice(0, 8);
         var lists = {};
         var moods = [{ id: '', label: 'For you' }].concat(res.chips.map(function (c) { return { id: c.params, label: c.title }; }));
         var html = '<div class="page home"><header class="page-head" data-zone="head"><h1>' + ui.greeting() + '</h1><span class="count"></span>' +
           (yt.signedIn() ? '' : btn('yt-signin', 'Sign in', 'home-signin', null, '', 'primary')) + '</header>' +
-          (res.chips.length ? chips(moods, p.chip || '', 'lib-chip', 'moods') : '');
+          (res.chips.length ? chips(moods, p.chip || '', 'lib-chip', 'moods') : '') +
+          (r[1].error ? '<p class="status">' + esc(r[1].error) + '</p>' : '');
         if (quick.length) {
           html += '<div class="quicks" data-zone="quick">';
           quick.forEach(function (q, i) { html += ui.quickTile({ id: q.id, title: q.title, artUrl: q.artUrl, liked: q.id === 'LM' }, i); });
