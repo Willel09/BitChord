@@ -15,6 +15,7 @@
     // "square large" is drawn large: the last known word wins.
     for (var i = 0; i < words.length; i++) { if (SIZES.hasOwnProperty(words[i])) { want = SIZES[words[i]]; } }
     if (words.indexOf('large') >= 0) { want = SIZES.large; }
+    if (want <= 320) { src = BC.wideCover(src); } // as the Mac app does
     return String(src).replace(/=w\d+-h\d+/, '=w' + want + '-h' + want);
   }
 
@@ -25,6 +26,20 @@
       img.onload = function () { done(img); };
       img.src = sized(src, 'tiny');
     }, 200);
+  }
+
+  /** Draws the square cover in the middle of `img` over the whole canvas. */
+  function drawCover(g, img, w, h) {
+    var iw = img.naturalWidth, ih = img.naturalHeight, side = BC.coverSide(iw, ih);
+    g.drawImage(img, (iw - side) / 2, (ih - side) / 2, side, side, 0, 0, w, h);
+  }
+
+  /** A 4:3 picture is drawn larger, so its baked-in bars fall outside the square (theme.css). */
+  function fit(e) {
+    var img = e.target;
+    if (img.tagName !== 'IMG' || !img.parentNode || !img.parentNode.classList.contains('art')) { return; }
+    var w = img.naturalWidth, h = img.naturalHeight;
+    if (BC.coverSide(w, h) < Math.min(w, h)) { img.classList.add('barred'); } else if (w > h * 1.5) { img.classList.add('wide'); }
   }
 
   function canvasIn(box, cls, w, h) {
@@ -54,7 +69,7 @@
         step.height = size[1];
         var sg = step.getContext('2d');
         sg.imageSmoothingQuality = 'high';
-        sg.drawImage(from, 0, 0, size[0], size[1]);
+        if (from === img) { drawCover(sg, img, size[0], size[1]); } else { sg.drawImage(from, 0, 0, size[0], size[1]); }
         from = step;
       });
       var g = c.getContext('2d');
@@ -71,7 +86,7 @@
     loadLater(img.src, function (cover) {
       var g = c.getContext('2d');
       g.imageSmoothingQuality = 'high';
-      g.drawImage(cover, 0, 0, 1, 1);
+      drawCover(g, cover, 1, 1);
       g.globalCompositeOperation = 'saturation'; // greys stay grey
       g.fillStyle = 'hsl(0, 55%, 50%)';
       g.fillRect(0, 0, 1, 1);
@@ -99,6 +114,7 @@
   }
 
   function install(main, focus) {
+    root.document.addEventListener('load', fit, true); // image loads do not bubble
     if (!root.MutationObserver) { return; }
     var plain = focus.focus, timer = null;
     focus.focus = function (el, opts) {

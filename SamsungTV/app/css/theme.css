@@ -56,6 +56,9 @@
 /* ---- Covers ---- */
 .art { background: var(--panel-2); }
 .art::before { color: rgba(255, 255, 255, 0.35); }
+/* 4:3 video picture: 4/3 the size and a little more, so its black bars are cut off. */
+.art img.wide { left: -1.5%; top: -1.5%; width: 103%; height: 103%; } /* no hairline of what is beside the cover */
+.art img.barred { left: -18%; top: -18%; width: 136%; height: 136%; }
 .art.small, .art.tiny { border-radius: 8px; }
 .art.tiny { width: 68px; height: 68px; }
 .art.square { border-radius: 8px; }

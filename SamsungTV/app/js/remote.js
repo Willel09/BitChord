@@ -21,7 +21,7 @@
 
   /** What leaves the TV about a song: these fields and nothing else. */
   function toWire(t) {
-    var art = typeof t.artUrl === 'string' && /^https:\/\//.test(t.artUrl) ? t.artUrl : undefined;
+    var art = typeof t.artUrl === 'string' && /^https:\/\//.test(t.artUrl) ? BC.wideCover(t.artUrl, true) : undefined;
     return { id: String(t.id), title: String(t.title || ''), artist: t.artist || undefined, artistId: t.artistId || undefined,
       album: t.album || undefined, albumId: t.albumId || undefined, thumbnail: art,
       durationMs: t.duration ? Math.round(t.duration * 1000) : undefined };

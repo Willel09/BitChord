@@ -214,3 +214,27 @@ test('google: a sign-in removed at Google ends here too', function () {
     eq([err.code, told, s.yt.signedIn()], ['yt_signed_out', 1, false]);
   });
 });
+
+test('covers: real square art first, else a video picture without its bars', function () {
+  var yt = 'https://i.ytimg.com/vi/abc/', sq = '//lh3.googleusercontent.com/x=w60-h60-l90-rj';
+  var t = function (url, w, h) { return { url: url, width: w, height: h }; };
+  var hq = t(yt + 'hqdefault.jpg?sqp=1&rs=2', 480, 360), wide = t(yt + 'hq720.jpg', 1280, 720), mq = t(yt + 'mqdefault.jpg', 320, 180);
+  eq(BC.bestCover([t(sq, 60, 60), hq, wide]), 'https://lh3.googleusercontent.com/x=w544-h544-l90-rj');
+  eq(BC.bestCover([mq, wide, t(yt + 'sddefault.jpg', 640, 480)]), wide.url);
+  eq(BC.bestCover([mq, hq]), hq.url);
+  eq([BC.bestCover([{ url: 'a' }, { url: 'b' }]), BC.bestCover([]), BC.bestCover(null)], ['b', null, null]);
+  eq([BC.coverSide(1280, 720), BC.coverSide(480, 360), BC.coverSide(544, 544)], [720, 270, 544]);
+  eq([BC.wideCover(hq.url), BC.wideCover(wide.url), BC.wideCover(wide.url, true), BC.wideCover(sq), BC.wideCover(null)],
+    [mq.url, mq.url, wide.url, sq, null]);
+});
+
+test('google: a song tile takes the best cover it is given', function () {
+  var s = google(function () {
+    return { json: { contents: { a: { entityMetadataRenderer: { title: { simpleText: 'Mine' } } }, b: { playlistVideoListRenderer: { playlistId: 'PLa', contents: [
+      { tileRenderer: { contentType: 'TILE_CONTENT_TYPE_VIDEO', onSelectCommand: { watchEndpoint: { videoId: 'v1' } },
+        header: { tileHeaderRenderer: { thumbnail: { thumbnails: [{ url: 'https://i.ytimg.com/vi/v1/hq720.jpg', width: 1280, height: 720 },
+          { url: 'https://i.ytimg.com/vi/v1/sddefault.jpg', width: 640, height: 480 }] } } },
+        metadata: { tileMetadataRenderer: { title: { simpleText: 'One' }, lines: [] } } } }] } } } } };
+  });
+  return s.yt.page('VLPLa').then(function (pg) { eq(pg.tracks[0].artUrl, 'https://i.ytimg.com/vi/v1/hq720.jpg'); });
+});
