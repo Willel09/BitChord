@@ -498,6 +498,32 @@ def _read_text(path, limit=512 * 1024):
         return data.decode("latin-1")
 
 
+def bitchord_playlists(path):
+    """Playlists made or imported in BitChord on this computer: titles and video ids only."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return []
+    out = []
+    for p in data if isinstance(data, list) else []:
+        if not isinstance(p, dict):
+            continue
+        tracks = []
+        for t in p.get("tracks") or []:
+            video = t.get("videoId") if isinstance(t, dict) else None
+            if not isinstance(video, str) or not re.match(r"^[\w-]{6,20}$", video):
+                continue
+            length = 0
+            for part in str(t.get("durationText") or "").split(":"):
+                length = length * 60 + (int(part) if part.isdigit() else 0)
+            tracks.append({"id": video, "title": str(t.get("title") or ""), "artist": str(t.get("artist") or ""),
+                           "album": "", "artUrl": t.get("thumbnailUrl"), "duration": length, "format": ""})
+        if tracks:
+            out.append({"id": str(p.get("id") or len(out)), "title": str(p.get("title") or "Playlist"), "tracks": tracks})
+    return out
+
+
 def parse_lrc(text):
     """{synced, lines:[{t, text}]}. Files without timestamps come back as plain lines."""
     timed, plain = [], []
@@ -1166,6 +1192,8 @@ class Handler(BaseHTTPRequestHandler):
             a, b = self._page(query, len(lib.track_order))
             return self._json(200, {"total": len(lib.track_order), "offset": a,
                                     "items": [self._track_json(lib.tracks[i]) for i in lib.track_order[a:b]]})
+        if parts == ["bitchord"]:
+            return self._json(200, {"playlists": bitchord_playlists(self.server.bitchord_file)})
         if parts == ["playlists"]:
             items = sorted(lib.playlists.values(), key=lambda p: _sort_key(p["title"]))
             return self._json(200, {"total": len(items), "offset": 0, "items": [self._playlist_json(p) for p in items]})
@@ -1269,7 +1297,12 @@ class Handler(BaseHTTPRequestHandler):
                 remaining -= len(chunk)
 
 
+BITCHORD_PLAYLISTS = os.path.join("~", "Library", "Application Support", "BitChord", "imported-playlists.json")
+
+
 class Server(ThreadingHTTPServer):
+    bitchord_file = os.path.expanduser(BITCHORD_PLAYLISTS)
+
     daemon_threads = True
     allow_reuse_address = True
 

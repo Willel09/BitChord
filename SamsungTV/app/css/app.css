@@ -187,8 +187,14 @@ code { font-family: Menlo, monospace; font-size: 0.85em; background: var(--panel
 /* Setup */
 #setup { display: flex; align-items: center; justify-content: center; background: radial-gradient(circle at 20% 10%, rgba(30, 215, 96, 0.22), transparent 45%), radial-gradient(circle at 85% 90%, rgba(30, 215, 96, 0.12), transparent 45%), var(--bg); }
 #setup:not([hidden]) { display: flex; }
-.setup-card { width: 1100px; padding: 64px 80px; border-radius: 32px; background: rgba(18, 18, 18, 0.94); box-shadow: 0 40px 120px rgba(0, 0, 0, 0.5); display: flex; flex-direction: column; }
-.setup-card h1 { font-size: 56px; margin-bottom: 16px; }
+.setup-card { width: 1700px; padding: 56px 80px; border-radius: 32px; background: rgba(18, 18, 18, 0.94); box-shadow: 0 40px 120px rgba(0, 0, 0, 0.5); display: flex; flex-direction: column; }
+.setup-col .btn + .btn { margin-top: 16px; }
+.setup-card h1 { font-size: 48px; margin-bottom: 16px; }
+.setup-cols { display: flex; align-items: flex-start; }
+.setup-col { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.setup-col + .setup-col { margin-left: 80px; padding-left: 80px; border-left: 1px solid var(--line); }
+#yt-code { font-size: 96px; font-weight: 800; letter-spacing: 0.08em; white-space: nowrap; color: var(--accent); }
+.nav[hidden] { display: none; }
 .lede { color: var(--muted); margin: 0 0 40px; }
 .setup-card label { color: var(--muted); font-size: 24px; margin-bottom: 10px; font-weight: 600; }
 .setup-card .field { margin-bottom: 28px; }
@@ -218,6 +224,17 @@ code { font-family: Menlo, monospace; font-size: 0.85em; background: var(--panel
 .up-row { display: flex; align-items: center; padding: 10px 16px; margin: 0 -16px; border-radius: 12px; }
 .up-row.focused { background: rgba(255, 255, 255, 0.12); }
 .up-empty { color: var(--dim); }
+
+/* Liked Music and quick access, as in the BitChord app */
+.art.liked { background: linear-gradient(135deg, #9e6bf5, #f561b3); }
+.art.liked::before { content: none; }
+.art.liked .ic { position: absolute; left: 29%; top: 29%; width: 42%; height: 42%; }
+.quicks { display: flex; flex-wrap: wrap; margin: 0 -10px 40px; }
+.quick { display: flex; align-items: center; width: 480px; margin: 0 10px 20px; background: var(--panel-2); border-radius: 10px; overflow: hidden; }
+.quick .art { width: 104px; height: 104px; padding: 0; border-radius: 0; }
+.quick .art::before { font-size: 44px; }
+.quick span { flex: 1; min-width: 0; padding: 0 20px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.quick.focused { background: #3e3e3e; transform: scale(1.04); }
 
 /* Lyrics */
 .ctl.text { width: auto; padding: 0 28px; border-radius: 48px; font-weight: 700; }

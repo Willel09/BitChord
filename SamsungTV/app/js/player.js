@@ -24,7 +24,7 @@
     audio.addEventListener('playing', function () { self.skipped = 0; self._set('playing'); });
     audio.addEventListener('pause', function () { if (self.state === 'playing') { self._set('paused'); } });
     audio.addEventListener('error', function () { self._mediaError(); });
-    audio.addEventListener('timeupdate', function () { self._emit('time'); });
+    audio.addEventListener('timeupdate', function () { self._emit('time'); self._checkEnd(); });
     audio.addEventListener('durationchange', function () { self._emit('time'); });
   }
 
@@ -48,10 +48,34 @@
 
   Player.prototype.duration = function () {
     var d = this.audio.duration;
-    if (d && isFinite(d)) { return d; }
     var t = this.current();
-    return t && t.duration ? t.duration : 0;
+    var known = t && t.duration ? t.duration : 0;
+    // Some engines report double length for YouTube's fragmented AAC.
+    if (d && isFinite(d) && !(known && d > known * 1.5)) { return d; }
+    return known;
   };
+
+  // With a doubled duration 'ended' never comes and time updates stop at the real
+  // end, so a timer armed just before the known length moves on.
+  Player.prototype._checkEnd = function () {
+    var t = this.current();
+    var d = this.audio.duration;
+    if (!t || !t.duration || !(d > t.duration * 1.5)) { return; }
+    var left = t.duration - this.position();
+    if (left > 2) { this.armed = null; return; }
+    var token = this.loadToken;
+    if (this.armed === token || this.state !== 'playing') { return; }
+    this.armed = token;
+    var self = this;
+    this.later(function () {
+      if (self.armed !== token || token !== self.loadToken) { return; }
+      if (self.state !== 'playing' || t.duration - self.position() > 0.5) { self.armed = null; return; }
+      self.audio.pause();
+      self._ended();
+    }, (Math.max(0, left) + 0.7) * 1000);
+  };
+
+  Player.prototype.later = function (fn, ms) { setTimeout(fn, ms); };
 
   Player.prototype.canPlay = function (mime) {
     if (!this.audio.canPlayType || !mime) { return true; }
@@ -87,11 +111,13 @@
     this.wantPlay = !!autoplay;
     this._set('loading');
     this._emit('track');
+    this.fetching = true;
     return this.api.source(track.id).then(function (src) {
       if (token !== self.loadToken) { return null; }
       if (!self.canPlay(src.mime)) {
         throw { code: 'unsupported', message: 'This TV cannot play ' + (src.format || src.mime) + ' files.' };
       }
+      self.fetching = false;
       self.source = src;
       self.audio.src = src.url;
       if (self.audio.load) { self.audio.load(); }
@@ -101,17 +127,25 @@
       return src;
     }).then(null, function (err) {
       if (token !== self.loadToken) { return null; }
+      self.fetching = false;
       return self._failed(err);
     });
   };
 
   Player.prototype._play = function () {
     var self = this;
+    var token = this.loadToken;
     var p = this.audio.play();
     if (p && p.then) {
       return p.then(function () { return self.source; }, function (err) {
         // A newer load interrupted this one; not an error.
-        if (err && err.name === 'AbortError') { return null; }
+        if (token !== self.loadToken || (err && err.name === 'AbortError')) { return null; }
+        // A stream that fails to start is asked for once more before skipping.
+        var track = self.current();
+        if (track && err && err.name === 'NotSupportedError' && !self.retried[track.id]) {
+          self.retried[track.id] = true;
+          return self._load(true);
+        }
         return self._failed({ code: 'play', message: 'Playback could not start.' });
       });
     }
@@ -133,7 +167,8 @@
 
   Player.prototype._mediaError = function () {
     var track = this.current();
-    if (!track || !this.audio.src) { return; }
+    // While a new URL is fetched, errors belong to the old one.
+    if (!track || !this.audio.src || this.fetching) { return; }
     // A signed URL can expire while paused for hours; refresh it once and resume.
     if (!this.retried[track.id]) {
       this.retried[track.id] = true;

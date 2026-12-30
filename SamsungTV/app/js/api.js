@@ -70,6 +70,7 @@
   }
 
   Api.ApiError = ApiError;
+  Api.xhrTransport = xhrTransport;
   Api.normalizeHost = normalizeHost;
   Api.isLocalHost = isLocalHost;
   Api.DEFAULT_PORT = DEFAULT_PORT;
@@ -127,6 +128,7 @@
   Api.prototype.artists = function (o) { o = o || {}; return this.get('/api/artists' + qs({ offset: o.offset, limit: o.limit })); };
   Api.prototype.artist = function (id) { return this.get('/api/artists/' + seg(id)); };
   Api.prototype.tracks = function (o) { o = o || {}; return this.get('/api/tracks' + qs({ offset: o.offset, limit: o.limit })); };
+  Api.prototype.bitchord = function () { return this.get('/api/bitchord'); };
   Api.prototype.playlists = function () { return this.get('/api/playlists'); };
   Api.prototype.playlist = function (id) { return this.get('/api/playlists/' + seg(id)); };
   Api.prototype.lyrics = function (id) { return this.get('/api/tracks/' + seg(id) + '/lyrics'); };

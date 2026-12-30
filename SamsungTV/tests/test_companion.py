@@ -353,6 +353,22 @@ class ServerTests(unittest.TestCase):
             os.remove(path)
         self.assertEqual(srv.parse_lrc("just words\n"), {"synced": False, "lines": [{"t": 0, "text": "just words"}]})
 
+    def test_bitchord_playlists_need_a_token_and_keep_only_video_ids(self):
+        path = os.path.join(self.dir, "bc.json")
+        with open(path, "w") as f:
+            json.dump([{"id": "p", "title": "Mine", "secret": "x", "tracks": [
+                {"videoId": "dQw4w9WgXcQ", "title": "A", "artist": "B", "durationText": "3:05"}, {"title": "unmatched"}]}], f)
+        before = self.server.bitchord_file
+        self.server.bitchord_file = path
+        try:
+            self.assertEqual(self.call("GET", "/api/bitchord")[0], 401)
+            status, body, _ = self.get("/api/bitchord")
+            self.assertEqual((status, body["playlists"][0]["title"], [(t["id"], t["duration"]) for t in body["playlists"][0]["tracks"]]),
+                             (200, "Mine", [("dQw4w9WgXcQ", 185)]))
+            self.assertNotIn("secret", json.dumps(body))
+        finally:
+            self.server.bitchord_file = before
+
     def test_pairing_name_is_sanitised(self):
         self.assertEqual(self.auth.clients[self.client_id]["name"], "Test TV script")
 

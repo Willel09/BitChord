@@ -23,8 +23,24 @@
   var settings = new BC.Settings(root.localStorage);
   var keys = new BC.Keys();
   var api = new BC.Api({ base: settings.get('host'), token: settings.get('token') });
+  // The TV's background service that relays YouTube calls (service/service.js).
+  function startRelay() {
+    try {
+      var id = root.tizen.application.getCurrentApplication().appInfo.packageId + '.Service';
+      root.tizen.application.launchAppControl(
+        new root.tizen.ApplicationControl('http://tizen.org/appcontrol/operation/service'), id,
+        function () {}, function () {});
+    } catch (e) { /* not on a TV */ }
+  }
+
+  var youtube = new BC.YouTube({ store: settings, startRelay: startRelay });
+  var companion = api;
   var queue = new BC.Queue();
+  // 'youtube' plays straight from YouTube Music, 'computer' from the companion.
+  var mode = settings.get('mode') === 'youtube' ? 'youtube' : 'computer';
+  if (mode === 'youtube') { api = youtube; }
   var player = new BC.Player($('audio'), api, queue);
+  var isYouTube = function () { return mode === 'youtube'; };
 
   var app = {
     view: null,        // {name, params, state}
@@ -86,10 +102,22 @@
       '<div class="card-title">' + esc(a.title) + '</div><div class="card-sub">' + esc(a.artist) + (a.year ? ' · ' + a.year : '') + '</div></div>';
   }
 
+  var LIKED_ART = '<div class="art square liked"><i class="ic ic-thumb"></i></div>';
+
+  function quickTile(p, i) {
+    return '<div class="quick focusable" data-action="playlist" data-id="' + esc(p.id) + '" data-key="quick-' + i + '">' +
+      (p.liked ? LIKED_ART : artHtml(p.artUrl, p.title, 'square')) + '<span>' + esc(p.title) + '</span></div>';
+  }
+
+  function greeting() {
+    var h = new Date().getHours();
+    return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
+  }
+
   function playlistCard(p, i, zone) {
     return '<div class="card focusable" data-action="playlist" data-id="' + esc(p.id) + '" data-index="' + i + '" data-key="' + zone + '-p-' + esc(p.id) + '">' +
-      artHtml(p.artUrl, p.title, 'square') +
-      '<div class="card-title">' + esc(p.title) + '</div><div class="card-sub">' + BC.plural(p.trackCount, 'song') + '</div></div>';
+      (p.liked ? LIKED_ART : artHtml(p.artUrl, p.title, 'square')) +
+      '<div class="card-title">' + esc(p.title) + '</div><div class="card-sub">' + esc(p.trackCount === undefined ? p.subtitle : BC.plural(p.trackCount, 'song')) + '</div></div>';
   }
 
   function artistCard(r, i, zone) {
@@ -98,6 +126,8 @@
       '<div class="card-title">' + esc(r.name) + '</div><div class="card-sub">' + BC.plural(r.albumCount, 'album') + '</div></div>';
   }
 
+  function byline(t) { return t.album ? t.artist + ' · ' + t.album : t.artist; }
+
   function trackRow(t, i, list, opts) {
     opts = opts || {};
     var cur = player.current();
@@ -105,9 +135,9 @@
     return '<div class="row' + (playing ? ' playing' : '') + '" data-track="' + esc(t.id) + '">' +
       '<div class="row-main focusable" data-action="play" data-list="' + list + '" data-index="' + i + '" data-key="' + list + '-t-' + i + '">' +
       (opts.number ? '<span class="row-num">' + (t.trackNumber || i + 1) + '</span>' : '') +
-      (opts.art ? artHtml(t.artUrl, t.album, 'tiny') : '') +
+      (opts.art ? artHtml(t.artUrl, t.album || t.title, 'tiny') : '') +
       '<span class="row-text"><span class="row-title">' + esc(t.title) + '</span>' +
-      '<span class="row-sub">' + esc(opts.hideArtist ? t.format : t.artist + ' · ' + t.album) + '</span></span>' +
+      '<span class="row-sub">' + esc(opts.hideArtist ? t.format : byline(t)) + '</span></span>' +
       '<span class="row-dur">' + (t.duration ? BC.formatTime(t.duration) : '') + '</span></div>' +
       '<div class="row-more focusable" data-action="more" data-list="' + list + '" data-index="' + i + '" data-key="' + list + '-m-' + i + '" title="More"><i class="ic ic-more"></i></div>' +
       '</div>';
@@ -127,7 +157,41 @@
   // ------------------------------------------------------------------
   var views = {};
 
+  function itemCard(list) {
+    return function (item, i, zone) {
+      if (item.kind === 'playlist') { return playlistCard(item, i, zone); }
+      return '<div class="card focusable" data-action="play" data-list="' + list + '" data-index="' + i + '" data-key="' + zone + '-s-' + i + '">' +
+        artHtml(item.artUrl, item.title, 'square') +
+        '<div class="card-title">' + esc(item.title) + '</div><div class="card-sub">' + esc(item.artist) + '</div></div>';
+    };
+  }
+
+  function youtubeHome() {
+    var mine = youtube.playlists().then(null, function (err) { return { items: [], error: errorText(err) }; });
+    return Promise.all([youtube.home(), mine]).then(function (r) {
+      var lists = {}, shelves = r[0].shelves;
+      var html = '<div class="page home"><header class="page-head" data-zone="hero"><h1>' + greeting() + '</h1><span class="count"></span>' +
+        (youtube.signedIn() ? '' : '<div class="btn primary focusable" data-action="yt-signin" data-key="hero-signin">Sign in with YouTube</div>') + '</header>';
+      if (r[1].error) { html += '<p class="status">' + esc(r[1].error) + '</p>'; }
+      if (r[1].items.length) {
+        html += '<div class="quicks" data-zone="quick">';
+        for (var q = 0; q < Math.min(6, r[1].items.length); q++) { html += quickTile(r[1].items[q], q); }
+        html += '</div>';
+      }
+      for (var i = 0; i < shelves.length; i++) {
+        var name = 'yt' + i;
+        // A song card plays the songs of its own shelf; indexes follow the cards.
+        var songs = shelves[i].items.filter(function (x) { return x.kind === 'song'; });
+        var others = shelves[i].items.filter(function (x) { return x.kind !== 'song'; });
+        lists[name] = songs;
+        html += shelf(shelves[i].title, songs.concat(others), itemCard(name), name);
+      }
+      return { html: html + '</div>', state: { lists: lists } };
+    });
+  }
+
   views.home = function () {
+    if (isYouTube()) { return youtubeHome(); }
     return Promise.all([
       api.library(),
       api.albums({ sort: 'recent', limit: 20 }),
@@ -212,7 +276,34 @@
   views.artists = pagedGrid('artists', 'Artists');
   views.songs = pagedGrid('songs', 'Songs');
 
+  function youtubeLibrary() {
+    return youtube.playlists().then(function (res) {
+      var likes = res.signedOut ? Promise.resolve(null) : youtube.playlist('LM').then(null, function () { return null; });
+      return likes.then(function (liked) {
+        var html = '<div class="page"><header class="page-head" data-zone="head"><h1>Your Library</h1><span class="count"></span>' +
+          (res.signedOut ? '<div class="btn primary focusable" data-action="yt-signin" data-key="lib-signin">Sign in with YouTube</div>' : '') + '</header>';
+        if (res.items.length) {
+          html += '<section class="shelf"><div class="shelf-head"><h2>Playlists</h2></div><div class="grid" data-zone="grid">';
+          for (var i = 0; i < res.items.length; i++) { html += playlistCard(res.items[i], i, 'grid'); }
+          html += '</div></section>';
+        } else if (res.signedOut) {
+          html += message('Not signed in', 'Sign in to see your playlists and liked songs.');
+        }
+        var songs = liked ? liked.tracks : [];
+        if (songs.length) {
+          html += '<section class="shelf"><div class="shelf-head"><h2>Songs</h2></div>' +
+            '<div class="detail-actions" data-zone="song-actions"><div class="btn primary focusable" data-action="play-all" data-list="songs" data-key="lib-play"><i class="ic ic-play"></i>Play</div>' +
+            '<div class="btn focusable" data-action="shuffle-all" data-list="songs" data-key="lib-shuffle"><i class="ic ic-shuffle"></i>Shuffle</div></div><br><div class="list" data-zone="list">';
+          for (var j = 0; j < Math.min(100, songs.length); j++) { html += trackRow(songs[j], j, 'songs', { art: true }); }
+          html += '</div></section>';
+        }
+        return { html: html + '</div>', state: { lists: { songs: songs } } };
+      });
+    });
+  }
+
   views.playlists = function () {
+    if (isYouTube()) { return youtubeLibrary(); }
     return api.playlists().then(function (res) {
       var html = '<div class="page"><header class="page-head" data-zone="head"><h1>Playlists</h1><span class="count">' + res.items.length + '</span></header>';
       if (!res.items.length) {
@@ -226,7 +317,7 @@
 
   views.playlist = function (p) {
     return api.playlist(p.id).then(function (pl) {
-      var html = '<div class="page detail"><header class="detail-head" data-zone="head">' + artHtml(pl.artUrl, pl.title, 'square large') +
+      var html = '<div class="page detail"><header class="detail-head" data-zone="head">' + (pl.liked ? '<div class="art square large liked"><i class="ic ic-thumb"></i></div>' : artHtml(pl.artUrl, pl.title, 'square large')) +
         '<div class="detail-text"><div class="kicker">Playlist</div><h1>' + esc(pl.title) + '</h1>' +
         '<div class="detail-sub">' + esc(BC.plural(pl.trackCount, 'song')) + '</div>' +
         '<div class="detail-actions"><div class="btn primary focusable" data-action="play-all" data-list="tracks" data-key="pl-play"><i class="ic ic-play"></i>Play</div>' +
@@ -274,7 +365,7 @@
   views.search = function (p) {
     var q = p.q || '';
     var html = '<div class="page search"><header class="search-head" data-zone="head"><i class="ic ic-search"></i>' +
-      '<input id="search-input" class="field search-field focusable" type="search" autocomplete="off" spellcheck="false" placeholder="Songs, albums or artists" value="' + esc(q) + '" data-key="search-input"></header>' +
+      '<input id="search-input" class="field search-field focusable" type="search" autocomplete="off" spellcheck="false" placeholder="' + (isYouTube() ? 'Songs on YouTube Music' : 'Songs, albums or artists') + '" value="' + esc(q) + '" data-key="search-input"></header>' +
       '<div id="search-results"></div></div>';
     return Promise.resolve({ html: html, state: { lists: {}, q: q }, after: function () {
       var input = $('search-input');
@@ -303,13 +394,13 @@
       if (seq !== searchSeq || app.view !== v) { return; }
       v.state.lists.results = res.tracks;
       if (!res.tracks.length && !res.albums.length && !res.artists.length) {
-        box.innerHTML = message('No matches', 'Nothing in your library matches "' + q + '".');
+        box.innerHTML = message('No matches', 'Nothing matches "' + q + '".');
         return;
       }
       var html = '';
       if (res.tracks.length) {
         html += '<section class="shelf"><div class="shelf-head"><h2>Songs</h2></div><div class="list" data-zone="results">';
-        for (var i = 0; i < Math.min(res.tracks.length, 12); i++) { html += trackRow(res.tracks[i], i, 'results', { art: true }); }
+        for (var i = 0; i < Math.min(res.tracks.length, isYouTube() ? 30 : 12); i++) { html += trackRow(res.tracks[i], i, 'results', { art: true }); }
         html += '</div></section>';
       }
       html += shelf('Albums', res.albums, albumCard, 's-albums') + shelf('Artists', res.artists, artistCard, 's-artists');
@@ -333,8 +424,8 @@
       var now = i === queue.index;
       html += '<div class="row' + (now ? ' playing' : '') + (i < queue.index ? ' past' : '') + '">' +
         '<div class="row-main focusable" data-action="queue-jump" data-index="' + i + '" data-key="q-' + i + '">' +
-        '<span class="row-num">' + (now ? '<i class="ic ic-eq"></i>' : i + 1) + '</span>' + artHtml(t.artUrl, t.album, 'tiny') +
-        '<span class="row-text"><span class="row-title">' + esc(t.title) + '</span><span class="row-sub">' + esc(t.artist + ' · ' + t.album) + '</span></span>' +
+        '<span class="row-num">' + (now ? '<i class="ic ic-eq"></i>' : i + 1) + '</span>' + artHtml(t.artUrl, t.album || t.title, 'tiny') +
+        '<span class="row-text"><span class="row-title">' + esc(t.title) + '</span><span class="row-sub">' + esc(byline(t)) + '</span></span>' +
         '<span class="row-dur">' + (t.duration ? BC.formatTime(t.duration) : '') + '</span></div>' +
         '<div class="row-more focusable" data-action="queue-more" data-index="' + i + '" data-key="q-m-' + i + '"><i class="ic ic-more"></i></div></div>';
     }
@@ -342,7 +433,20 @@
     return Promise.resolve({ html: html, state: { lists: {}, queue: true }, focusKey: 'q-' + Math.max(0, queue.index) });
   };
 
+  var REMOTE_HELP = '<div class="settings-card"><h2>Remote</h2><p class="help">Arrows move, OK selects, Back returns. Play/Pause, ⏮ ⏭ and ⏪ ⏩ work everywhere. ' +
+    'On song rows, <b class="k green">B</b> plays next and <b class="k yellow">C</b> adds to the queue, or open <i class="ic ic-more inline"></i> for more.</p></div>';
+
   views.settings = function () {
+    if (isYouTube()) {
+      var inn = youtube.signedIn();
+      return Promise.resolve({ state: {}, html: '<div class="page settings"><header class="page-head"><h1>Settings</h1></header>' +
+        '<div class="settings-card"><h2>YouTube Music</h2><p class="help">' + (inn ? 'Signed in. The sign-in is stored on this TV only.' : 'Not signed in.') + '</p><br>' +
+        '<div class="settings-actions" data-zone="settings">' +
+        (inn ? '<div class="btn danger focusable" data-action="yt-signout" data-key="set-signout">Sign out</div>'
+          : '<div class="btn primary focusable" data-action="yt-signin" data-key="set-signin">Sign in</div>') +
+        '<div class="btn focusable" data-action="change-server" data-key="set-server">Play from a computer</div></div></div>' +
+        REMOTE_HELP + '</div>' });
+    }
     return api.info().then(function (info) { return info; }, function () { return null; }).then(function (info) {
       return api.library().then(function (lib) { return [info, lib]; }, function () { return [info, null]; });
     }).then(function (r) {
@@ -356,9 +460,9 @@
         '<div class="settings-actions" data-zone="settings">' +
         '<div class="btn focusable" data-action="rescan" data-key="set-rescan">Rescan library</div>' +
         '<div class="btn focusable" data-action="change-server" data-key="set-server">Change companion</div>' +
+        '<div class="btn focusable" data-action="yt-signin" data-key="set-youtube">Use YouTube</div>' +
         '<div class="btn danger focusable" data-action="unpair" data-key="set-unpair">Forget this TV</div></div></div>' +
-        '<div class="settings-card"><h2>Remote</h2><p class="help">Arrows move, OK selects, Back returns. Play/Pause, ⏮ ⏭ and ⏪ ⏩ work everywhere. ' +
-        'On song rows, <b class="k green">B</b> plays next and <b class="k yellow">C</b> adds to the queue, or open <i class="ic ic-more inline"></i> for more.</p></div></div>';
+        REMOTE_HELP + '</div>';
       return { html: html, state: {} };
     });
   };
@@ -421,7 +525,7 @@
     if (app.layer === 'sheet') { closeSheet(); return; }
     if (app.layer === 'player') { closePlayer(); return; }
     if (app.layer === 'setup') {
-      if (settings.get('token') && api.token) { enterShell(); return; }
+      if (isYouTube() ? youtube.signedIn() : companion.token) { stopLogin(); enterShell(); return; }
       return confirmExit();
     }
     if (focus.current && $('rail').contains(focus.current) === false && app.history.length === 0 && app.view && app.view.name === 'home') {
@@ -455,14 +559,98 @@
     $('sheet').hidden = name !== 'sheet';
   }
 
+  function setMode(next) {
+    if (next !== mode) { player.clear(); }
+    mode = next;
+    api = next === 'youtube' ? youtube : companion;
+    player.api = api;
+    settings.set('mode', next);
+    lastTrackId = null;
+    lyrics = null;
+    lyricsOn = false;
+    app.history = [];
+    app.view = null;
+    applyMode();
+  }
+
+  function applyMode() {
+    var yt = isYouTube();
+    ['albums', 'artists', 'songs'].forEach(function (v) { doc.querySelector('#rail [data-view="' + v + '"]').hidden = yt; });
+    doc.querySelector('#rail [data-view="playlists"] span').textContent = yt ? 'Library' : 'Playlists';
+    doc.querySelector('[data-action="lyrics"]').hidden = yt;
+    $('np-lyrics').hidden = true;
+    $('np-up').hidden = false;
+  }
+
+  // Sign-in: show a code, then ask YouTube until the phone has confirmed it.
+  var loginRun = 0;
+  var loginTimer = null;
+
+  function stopLogin() {
+    loginRun++;
+    clearTimeout(loginTimer);
+    $('yt-code-box').hidden = true;
+    $('yt-status').textContent = '';
+  }
+
+  function startLogin() {
+    stopLogin();
+    var run = loginRun;
+    var status = $('yt-status');
+    status.textContent = 'Getting a code…';
+    youtube.startLogin().then(function (login) {
+      if (run !== loginRun) { return; }
+      status.textContent = 'Waiting for your phone…';
+      $('yt-url').textContent = login.url;
+      $('yt-code').textContent = login.code;
+      $('yt-code-box').hidden = false;
+      var wait = login.interval, until = Date.now() + login.expires * 1000;
+      var tick = function () {
+        if (run !== loginRun) { return; }
+        youtube.poll(login).then(function (state) {
+          if (run !== loginRun) { return; }
+          if (state === 'ok') { enterYouTube(); toast('Signed in to YouTube'); return; }
+          if (state === 'slow') { wait += 5; }
+          loginTimer = setTimeout(tick, wait * 1000);
+        }, function (err) {
+          if (run !== loginRun) { return; }
+          // A dropped connection is retried until the code runs out.
+          if (err.code === 'network' || err.code === 'timeout') { if (Date.now() < until) { loginTimer = setTimeout(tick, wait * 1000); return; } }
+          $('yt-code-box').hidden = true;
+          status.textContent = errorText(err);
+        });
+      };
+      loginTimer = setTimeout(tick, wait * 1000);
+    }, function (err) {
+      if (run === loginRun) { status.textContent = errorText(err); }
+    });
+  }
+
+  // BitChord's own playlists live on the Mac. Copy them whenever it is reachable,
+  // so they play from YouTube with the Mac off.
+  function syncBitChord() {
+    if (!companion.base || !companion.token) { return; }
+    companion.bitchord().then(function (res) {
+      settings.set('bitchord', res.playlists);
+    }, function () { /* Mac off or older companion: keep the last copy */ });
+  }
+
+  function enterYouTube() {
+    stopLogin();
+    setMode('youtube');
+    setLayer('shell');
+    show('home', {}, { replace: true });
+  }
+
   function showSetup(status) {
+    stopLogin();
     setLayer('setup');
     var host = settings.get('host');
     $('setup-host').value = host ? host.replace(/^http:\/\//, '') : '';
     $('setup-pin').value = '';
     $('setup-status').textContent = status || '';
     focus.clear();
-    focus.focusFirst(host ? '#setup-pin' : '#setup-host');
+    focus.focusFirst(status || host ? (host ? '#setup-pin' : '#setup-host') : '[data-key="setup-youtube"]');
   }
 
   function connect() {
@@ -480,11 +668,12 @@
       if (settings.get('host') && settings.get('host') !== base) { player.clear(); }
       settings.set('host', base);
       settings.set('token', probe.token);
-      api.base = base;
-      api.token = probe.token;
+      companion.base = base;
+      companion.token = probe.token;
+      stopLogin();
+      setMode('computer');
+      syncBitChord();
       status.textContent = '';
-      app.history = [];
-      app.view = null;
       enterShell();
     }, function (err) {
       status.textContent = errorText(err);
@@ -550,11 +739,11 @@
     var acts = [
       { label: 'Play', icon: 'play', run: function () { playFrom(list, index); } },
       { label: 'Play next', icon: 'next', run: function () { playNext(t); } },
-      { label: 'Add to queue', icon: 'queue', run: function () { addToQueue([t]); } },
-      { label: 'Go to album', icon: 'album', run: function () { show('album', { id: t.albumId }); } },
-      { label: 'Go to artist', icon: 'artist', run: function () { show('artist', { id: t.artistId }); } }
+      { label: 'Add to queue', icon: 'queue', run: function () { addToQueue([t]); } }
     ];
-    openSheet(t.title, t.artist + ' · ' + t.album, acts);
+    if (t.albumId) { acts.push({ label: 'Go to album', icon: 'album', run: function () { show('album', { id: t.albumId }); } }); }
+    if (t.artistId) { acts.push({ label: 'Go to artist', icon: 'artist', run: function () { show('artist', { id: t.artistId }); } }); }
+    openSheet(t.title, byline(t), acts);
   }
 
   // ------------------------------------------------------------------
@@ -662,7 +851,7 @@
       var src = api.media(t.artUrl);
       $('np-backdrop').style.backgroundImage = src ? 'url("' + src.replace(/"/g, '%22') + '")' : 'none';
       $('np-title').textContent = t.title;
-      $('np-sub').textContent = t.artist + ' — ' + t.album + (t.year ? ' (' + t.year + ')' : '');
+      $('np-sub').textContent = t.album ? t.artist + ' — ' + t.album + (t.year ? ' (' + t.year + ')' : '') : t.artist;
       markPlayingRows(t.id);
       renderUpNext();
       renderLyrics();
@@ -690,7 +879,7 @@
     for (var i = 0; i < up.length; i++) {
       var t = up[i];
       html += '<div class="up-row focusable" data-action="queue-jump" data-index="' + (queue.index + 1 + i) + '" data-key="up-' + i + '">' +
-        artHtml(t.artUrl, t.album, 'tiny') + '<span class="row-text"><span class="row-title">' + esc(t.title) + '</span><span class="row-sub">' + esc(t.artist) + '</span></span></div>';
+        artHtml(t.artUrl, t.album || t.title, 'tiny') + '<span class="row-text"><span class="row-title">' + esc(t.title) + '</span><span class="row-sub">' + esc(t.artist) + '</span></span></div>';
     }
     if (!up.length) { html = '<div class="up-empty">' + (queue.repeat === 'all' ? 'The queue repeats from the start.' : 'Nothing queued after this song.') + '</div>'; }
     var box = $('np-upnext');
@@ -809,13 +998,14 @@
       case 'queue-more': (function () {
         var t = queue.items[index];
         if (!t) { return; }
-        openSheet(t.title, t.artist, [
+        var qa = [
           { label: 'Play now', icon: 'play', run: function () { player.playAt(index); } },
           { label: 'Move up', icon: 'up', run: function () { queueEdit('up', index); } },
           { label: 'Move down', icon: 'down', run: function () { queueEdit('down', index); } },
-          { label: 'Remove from queue', icon: 'close', run: function () { queueEdit('remove', index); } },
-          { label: 'Go to album', icon: 'album', run: function () { show('album', { id: t.albumId }); } }
-        ]);
+          { label: 'Remove from queue', icon: 'close', run: function () { queueEdit('remove', index); } }
+        ];
+        if (t.albumId) { qa.push({ label: 'Go to album', icon: 'album', run: function () { show('album', { id: t.albumId }); } }); }
+        openSheet(t.title, t.artist, qa);
       })(); break;
       case 'clear-queue': player.clear(); show('queue', {}, { replace: true }); break;
       case 'sheet': (function () {
@@ -824,6 +1014,23 @@
         if (act) { act.run(); }
       })(); break;
       case 'connect': connect(); break;
+      case 'yt-signin':
+        if (youtube.signedIn()) { enterYouTube(); } else { showSetup(); startLogin(); }
+        break;
+      case 'yt-browse': enterYouTube(); break;
+      case 'yt-signout':
+        openSheet('Sign out of YouTube?', 'This TV forgets your account.', [
+          { label: 'Sign out', icon: 'close', run: function () {
+            youtube.signOut();
+            player.clear();
+            app.view = null;
+            app.history = [];
+            showSetup();
+            toast('Signed out');
+          } },
+          { label: 'Cancel', run: function () {} }
+        ]);
+        break;
       case 'reload': show(app.view ? app.view.name : 'home', app.view ? app.view.params : {}, { replace: true }); break;
       case 'rescan': api.rescan().then(function () { toast('Rescanning. New music appears in a moment.'); }, function (e) { toast(errorText(e)); }); break;
       case 'change-server': showSetup(); break;
@@ -832,7 +1039,7 @@
           { label: 'Forget this TV', icon: 'close', run: function () {
             api.unpair().then(null, function () { return null; }).then(function () {
               player.clear();
-              settings.set('token', null); api.token = null; app.view = null; app.history = [];
+              settings.set('token', null); companion.token = null; app.view = null; app.history = [];
               showSetup('This TV was removed from the companion.');
             });
           } },
@@ -951,9 +1158,17 @@
     doc.addEventListener('visibilitychange', function () {
       if (doc.hidden && player.state === 'playing') { player.pause(); }
     });
-    api.onUnauthorized = function () {
+    youtube.onSignedOut = function () {
+      player.clear();
+      app.view = null;
+      app.history = [];
+      showSetup();
+      toast('You were signed out of YouTube.', 5000);
+    };
+    companion.onUnauthorized = function () {
       settings.set('token', null);
-      api.token = null;
+      companion.token = null;
+      if (isYouTube()) { return; } // the background playlist copy; nothing on screen depends on it
       player.clear();
       app.view = null;
       app.history = [];
@@ -966,7 +1181,9 @@
     var vol = settings.get('volume');
     if (typeof vol === 'number') { player.setVolume(vol); }
     renderPlayer();
-    if (api.base && api.token) {
+    applyMode();
+    syncBitChord();
+    if (isYouTube() || (companion.base && companion.token)) {
       setLayer('shell');
       show('home', {}, { replace: true });
     } else {

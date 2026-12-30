@@ -254,7 +254,9 @@ struct SamsungTVSheet: View {
                 Section("1. Turn on Developer Mode on the TV") {
                     Text("On the TV open **Apps** and press **1 2 3 4 5** on the remote. Switch **Developer mode** on and type this Mac's address as **Host PC IP**. Then turn the TV off and on again (hold the power button until the logo shows).")
                     if ips.isEmpty { Text("This Mac has no network connection.").foregroundStyle(.secondary) }
-                    ForEach(ips, id: \.self) { copyRow("This Mac", $0) }
+                    ForEach(ips, id: \.self) { address in
+                        copyRow("Host PC IP", address).font(.title3.bold())
+                    }
                 }
                 Section("2. Find your TV") {
                     ForEach(tvs) { tv in
@@ -285,7 +287,7 @@ struct SamsungTVSheet: View {
                     }
                 }
                 Section("4. Play your music") {
-                    Text("Open BitChord on the TV and type this address and PIN. Keep BitChord open on the Mac while you listen.")
+                    Text("**YouTube Music** needs no Mac: choose **Sign in with YouTube** on the TV. To play this Mac's files instead, type this address and PIN on the TV. Keep BitChord open on the Mac while you listen.")
                     LabeledContent("Music folder") {
                         Text(music.path).lineLimit(1).truncationMode(.middle)
                         Button("Choose…", action: chooseFolder)

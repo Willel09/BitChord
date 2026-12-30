@@ -1,18 +1,36 @@
 # BitChord for Samsung Smart TV
 
-A Tizen web app that plays **your own music library** on a Samsung TV. It browses, searches and plays real files streamed from the **BitChord TV Companion**, a small Python program you run on a computer on the same home network.
+A Tizen web app with two sources:
+
+- **YouTube Music**, straight from the TV. No computer needed.
+- **Your own files**, streamed from the **BitChord TV Companion**, a small Python program on a computer on the same network.
 
 ```
 SamsungTV/
   app/                      the Tizen web app (this folder is what gets packaged)
     config.xml              Tizen TV widget config (tv-samsung profile, Tizen 4.0+)
-    icon.png                512x512 launcher icon
+    js/youtube.js           sign-in, library, search and streams from YouTube
+    service/service.js      small on-TV relay for YouTube's API
     index.html, css/, js/   UI, remote handling, queue, player, companion client
   companion/
     bitchord_tv_server.py   the companion (Python 3.7+, standard library only)
-  tools/package_wgt.py      checks app/ and zips an unsigned .wgt
+  tools/                    installer script and package_wgt.py
   tests/                    logic, config, companion and UI tests
 ```
+
+## YouTube Music
+
+1. Choose **Sign in with YouTube** on the TV. It shows a code.
+2. On your phone open `google.com/device`, sign in there and enter the code. The TV never sees your password.
+3. Home shows Liked Music, your playlists and recommendations. **Library** lists playlists and liked songs; **Search** finds songs.
+
+**Settings → Sign out** revokes the sign-in and removes it from the TV. **Use without signing in** gives search and public music only.
+
+**Playlists imported into BitChord on the Mac:** pair the TV with the Mac once. The TV copies their titles and song IDs and then plays them from YouTube with the Mac off. The copy refreshes when the app starts and the Mac is reachable.
+
+**Risks.** This uses YouTube's unofficial API, identifying as the TV's own YouTube app. YouTube can change or block it at any time, and using it may break YouTube's terms and put the account at risk. The sign-in tokens are stored in the TV app's local storage and are not logged.
+
+**Why the relay.** YouTube answers API calls from a packaged app (`Origin: file://`) with 403. `service/service.js` listens on the TV's own `127.0.0.1:8769`, forwards only to YouTube's API without that header, and stores nothing.
 
 ## What it does
 
@@ -116,9 +134,10 @@ sh SamsungTV/tests/run-tests.sh
 
 ## Scope and limitations
 
-- **Source:** local files served by the companion. The TV app does not use YouTube Music, sign-in, WebDAV, downloads, online lyrics, Automix or the Apple apps' audio engine. Those live in the Apple app (Swift/Rust) and cannot run in a TV browser.
+- **Not in YouTube mode:** album and artist pages, lyrics, editing playlists, liking songs, Automix, downloads. At most about 600 songs load per playlist.
 - **TVs:** built for Samsung Tizen TVs from 2018 onwards (Tizen 4.0+, 1920×1080 layout scaled by the TV). Older Orsay models are not supported.
 - **Formats:** whatever the TV's decoder plays. MP3, AAC/M4A and WAV work on all supported models, and FLAC on most. Ogg and Opus vary by model; tracks the TV reports it can't play are skipped with a message. The companion does not transcode.
 - **Background:** Samsung suspends web apps that leave the foreground, so music stops when you switch to another app or input. There is no lock-screen or system media panel integration.
 - **Discovery:** you type the companion's address. There is no automatic discovery (mDNS/SSDP).
-- **Not verified on a physical TV here.** No Tizen SDK or TV was available. Tests ran in JavaScriptCore, Python and macOS WebKit; Tizen's Chromium-based engine may differ in small layout details.
+- **Not verified on a physical TV.** No Tizen SDK or TV was available. YouTube search and playback were run against the live service in macOS WebKit with the relay under Node. Signed-in library pages were run with stand-in account data: no real account was used. Starting the relay service on a TV is also untested.
+- `tests/ui/smoke_youtube.swift` is the live YouTube check (needs internet, muted). Start the relay first: `node -e 'require(process.argv[1]).onStart()' "$PWD/SamsungTV/app/service/service.js"`, then `swift SamsungTV/tests/ui/smoke_youtube.swift SamsungTV/app/index.html <existing output dir>`.

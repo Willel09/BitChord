@@ -39,10 +39,17 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(app.get("required_version"), "4.0")
         self.assertEqual(self.cfg.find("tizen:profile", NS).get("name"), "tv-samsung")
         privs = sorted(p.get("name") for p in self.cfg.findall("tizen:privilege", NS))
-        self.assertEqual(privs, ["http://tizen.org/privilege/internet", "http://tizen.org/privilege/tv.inputdevice"])
+        self.assertEqual(privs, ["http://tizen.org/privilege/application.launch", "http://tizen.org/privilege/internet", "http://tizen.org/privilege/tv.inputdevice"])
         setting = self.cfg.find("tizen:setting", NS)
         self.assertEqual(setting.get("screen-orientation"), "landscape")
         self.assertEqual(self.cfg.find("w:name", NS).text, "BitChord")
+
+    def test_relay_service_is_declared_and_local_only(self):
+        service = self.cfg.find("tizen:service", NS)
+        self.assertEqual(service.get("id"), "BtChordTV1.Service")
+        src = read(service.find("tizen:content", NS).get("src"))
+        self.assertIn("server.listen(PORT, '127.0.0.1')", src)
+        self.assertNotIn("console.", src)
 
     def test_network_access_declared_for_lan_companion(self):
         access = self.cfg.find("w:access", NS)
@@ -78,7 +85,7 @@ class MarkupTests(unittest.TestCase):
     def test_scripts_load_in_dependency_order(self):
         html = read("index.html")
         order = re.findall(r'<script src="js/([a-z]+)\.js"', html)
-        self.assertEqual(order, ["util", "keys", "queue", "focus", "api", "player", "app"])
+        self.assertEqual(order, ["util", "keys", "queue", "focus", "api", "youtube", "player", "app"])
 
     def test_icons_used_have_css(self):
         css = read("css/icons.css")
@@ -93,7 +100,7 @@ class MarkupTests(unittest.TestCase):
         self.assertNotIn("display: grid", css)
 
     def test_js_avoids_syntax_older_tizen_engines_lack(self):
-        for name in ("util", "keys", "queue", "focus", "api", "player", "app"):
+        for name in ("util", "keys", "queue", "focus", "api", "youtube", "player", "app"):
             src = read("js/%s.js" % name)
             code = re.sub(r"/\*.*?\*/", "", src, flags=re.S)
             code = re.sub(r"(?m)//.*$", "", code)

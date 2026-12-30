@@ -438,4 +438,166 @@ test('util: time formatting, escaping, settings storage', function () {
   eq(new BC.Settings(store).get('host', 'fallback'), 'fallback');
 });
 
+// ---------------------------------------------------------------- YouTube
+
+function ytSetup(routes) {
+  var data = {};
+  var store = new BC.Settings({ getItem: function () { return null; }, setItem: function (k, v) { data[k] = v; } });
+  var log = [];
+  var yt = new BC.YouTube({ store: store, now: function () { return 1000; }, transport: function (method, url, headers, body) {
+    log.push({ method: method, url: url, headers: headers, body: body });
+    var key = Object.keys(routes).filter(function (k) { return url.indexOf(k) >= 0; })[0];
+    var r = key ? routes[key] : { status: 404, json: {} };
+    if (typeof r === 'function') { r = r(headers, body ? JSON.parse(body) : null); }
+    return Promise.resolve({ status: r.status || 200, body: r.text !== undefined ? r.text : JSON.stringify(r.json) });
+  } });
+  return { yt: yt, store: store, log: log };
+}
+
+var YT_PAGES = {
+  '/s/tv.js': { text: 'x={clientId:"123-abc.apps.googleusercontent.com",Xy:"shh"}' },
+  'youtube.com/tv': { text: '<script id="base-js" src="/s/tv.js" nonce="n"></script>' }
+};
+function withPages(extra) { var o = {}, k; for (k in extra) { o[k] = extra[k]; } for (k in YT_PAGES) { o[k] = YT_PAGES[k]; } return o; }
+
+test('youtube: tiles become songs and playlists, context menus are ignored', function () {
+  var song = { tileRenderer: {
+    header: { tileHeaderRenderer: { thumbnail: { thumbnails: [{ url: '//i.ytimg.com/a.jpg' }] },
+      thumbnailOverlays: [{ thumbnailOverlayTimeStatusRenderer: { text: { simpleText: '4:03' } } }] } },
+    metadata: { tileMetadataRenderer: { title: { simpleText: 'Song' }, lines: [{ lineRenderer: { items: [{ lineItemRenderer: { text: { runs: [{ text: 'Artist' }] } } }] } }] } },
+    onSelectCommand: { watchEndpoint: { videoId: 'v1', playlistId: 'RDv1' } } } };
+  var list = { tileRenderer: { metadata: { tileMetadataRenderer: { title: { simpleText: 'Mix' } } },
+    onSelectCommand: { browseEndpoint: { browseId: 'VLPL9' } },
+    onLongPressCommand: { watchEndpoint: { videoId: 'not-this' } } } };
+  var items = BC.YouTube.parseTiles([song, list, { tileRenderer: {} }]);
+  eq(items.length, 2);
+  eq([items[0].kind, items[0].id, items[0].title, items[0].artist, items[0].duration, items[0].artUrl], ['song', 'v1', 'Song', 'Artist', 243, 'https://i.ytimg.com/a.jpg']);
+  eq([items[1].kind, items[1].id], ['playlist', 'PL9']);
+});
+
+test('youtube: song search rows', function () {
+  var col = function (t) { return { musicResponsiveListItemFlexColumnRenderer: { text: { runs: [{ text: t }] } } }; };
+  var tracks = BC.YouTube.parseSearch({ a: [{ musicResponsiveListItemRenderer: {
+    overlay: { watchEndpoint: { videoId: 'v2' } }, flexColumns: [col('Title'), col('Song • Band • Album • 3:05')] } }] });
+  eq([tracks[0].id, tracks[0].title, tracks[0].artist, tracks[0].duration], ['v2', 'Title', 'Band', 185]);
+});
+
+test('youtube: device code sign-in keeps the tokens, sign out forgets and revokes them', function () {
+  var polls = 0;
+  var s = ytSetup(withPages({
+    '/device/code': { json: { device_code: 'd', user_code: 'ABC-DEF', verification_url: 'https://www.google.com/device', interval: 5 } },
+    '/o/oauth2/token': function () { polls++; return polls === 1 ? { status: 428, json: { error: 'authorization_pending' } } : { json: { access_token: 'a1', refresh_token: 'r1', expires_in: 3600 } }; },
+    '/revoke': { json: {} }
+  }));
+  var login;
+  return s.yt.startLogin().then(function (l) {
+    login = l;
+    eq([l.code, l.url], ['ABC-DEF', 'www.google.com/device']);
+    return s.yt.poll(login);
+  }).then(function (state) {
+    eq(state, 'pending'); ok(!s.yt.signedIn());
+    return s.yt.poll(login);
+  }).then(function (state) {
+    eq(state, 'ok'); ok(s.yt.signedIn());
+    return s.yt.signOut();
+  }).then(function () {
+    ok(!s.yt.signedIn());
+    ok(s.log[s.log.length - 1].url.indexOf('/revoke?token=r1') > 0);
+  });
+});
+
+test('youtube: an expired token is refreshed; a revoked one signs out', function () {
+  var revoked = false, told = 0;
+  var s = ytSetup(withPages({
+    '/o/oauth2/token': function () { return revoked ? { status: 400, json: { error: 'invalid_grant' } } : { json: { access_token: 'fresh', expires_in: 3600 } }; },
+    '/youtubei/v1/browse': function (h) { eq(h.Authorization, 'Bearer fresh'); return { json: {} }; }
+  }));
+  s.yt.onSignedOut = function () { told++; };
+  s.store.set('youtube', { access: 'old', refresh: 'r', expires: 0 });
+  return s.yt.home().then(function () {
+    eq(s.store.get('youtube').refresh, 'r');
+    revoked = true;
+    s.store.set('youtube', { access: 'old', refresh: 'r', expires: 0 });
+    return s.yt.home().then(function () { fail('should reject'); }, function (err) {
+      eq(err.code, 'yt_signed_out'); eq(told, 1); ok(!s.yt.signedIn());
+    });
+  });
+});
+
+test('youtube: streams are AAC first, never carry the token, and must be googlevideo', function () {
+  var formats = [{ itag: 251, url: 'https://r1.googlevideo.com/o', mimeType: 'audio/webm; codecs="opus"' }, { itag: 140, url: 'https://r1.googlevideo.com/a', mimeType: 'audio/mp4; codecs="mp4a"' }];
+  var s = ytSetup({
+    '/youtubei/v1/search': { json: { responseContext: { visitorData: 'vis' } } },
+    '/youtubei/v1/player': function (h, body) {
+      ok(!h.Authorization); eq(body.context.client.clientName, 'VISIONOS'); eq(body.context.client.visitorData, 'vis');
+      return { json: { playabilityStatus: { status: 'OK' }, streamingData: { adaptiveFormats: formats } } };
+    }
+  });
+  s.store.set('youtube', { access: 'secret', refresh: 'r', expires: 999999999 });
+  return s.yt.source('v1').then(function (src) {
+    eq([src.url, src.mime], ['https://r1.googlevideo.com/a', 'audio/mp4']);
+    formats = [{ itag: 140, url: 'https://evil.example/a', mimeType: 'audio/mp4' }];
+    return s.yt.source('v1').then(function () { fail('should reject'); }, function (err) { eq(err.code, 'yt_unplayable'); });
+  });
+});
+
+test('youtube: artwork only from Google image hosts', function () {
+  var yt = ytSetup({}).yt;
+  ok(yt.media('https://lh3.googleusercontent.com/x'));
+  eq(yt.media('https://example.com/x.jpg'), null);
+});
+
+test('youtube: a refused direct call goes through the TV relay, and stays there', function () {
+  var started = 0;
+  var s = ytSetup({
+    '127.0.0.1:8769/ping': { json: { ok: true } },
+    '127.0.0.1:8769/yt': { json: { contents: {} } },
+    'https://music.youtube.com/youtubei': { status: 403, json: {} }
+  });
+  s.yt.startRelay = function () { started++; };
+  return s.yt.search('a').then(function () { return s.yt.search('b'); }).then(function () {
+    eq(started, 1);
+    eq(s.log.map(function (x) { return x.url.indexOf('http://127.0.0.1') === 0; }), [false, true, true, true]);
+    ok(s.log[2].url.indexOf(encodeURIComponent('https://music.youtube.com/youtubei/v1/search')) > 0);
+  });
+});
+
+test('youtube: BitChord playlists copied from the Mac are listed and play without it', function () {
+  var s = ytSetup({});
+  s.store.set('bitchord', [{ id: 'p', title: 'Mine', tracks: [{ id: 'v', title: 'A', artist: 'B', artUrl: null, duration: 1 }] }]);
+  return s.yt.playlists().then(function (res) {
+    eq(res.items.map(function (i) { return i.id; }), ['bc:p']);
+    return s.yt.playlist('bc:p');
+  }).then(function (p) {
+    eq([p.title, p.tracks[0].id, s.log.length], ['Mine', 'v', 0]);
+  });
+});
+
+test('player: a doubled duration still advances once at the known end', function () {
+  var list = tracks(3);
+  list.forEach(function (t) { t.duration = 100; });
+  var h = playerWith(list);
+  return h.player.playList(list, 0).then(function () {
+    drainMicrotasks();
+    h.player.later = function (fn) { fn(); };
+    h.audio.duration = 200; h.audio.currentTime = 100; h.audio.fire('timeupdate'); h.audio.fire('timeupdate');
+    eq(h.player.current().id, 't1');
+  });
+});
+
+test('player: one failed start is retried, not skipped, when both error paths report it', function () {
+  var list = tracks(2);
+  var h = playerWith(list);
+  var reject;
+  h.audio.playResult = new Promise(function (r, j) { reject = j; });
+  h.player.playList(list, 0);
+  drainMicrotasks();
+  h.audio.playResult = null;
+  h.audio.fire('error');
+  var err = new Error('x'); err.name = 'NotSupportedError';
+  reject(err);
+  drainMicrotasks();
+  eq([h.player.current().id, h.player.state], ['t0', 'playing']);
+});
+
 runAll();

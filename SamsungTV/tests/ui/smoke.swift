@@ -22,6 +22,8 @@ final class Runner: NSObject, WKNavigationDelegate {
         config.preferences.setValue(true, forKey: "allowFileAccessFromFileURLs")
         let settings = "{\"host\":\"\(base)\",\"token\":\"\(token)\"}"
         let seed = "try { localStorage.setItem('bitchord.tv.settings.v1', \(String(reflecting: settings))); } catch (e) {}\n" +
+            // Never make a sound on the computer running the test.
+            "(function () { var play = HTMLMediaElement.prototype.play; HTMLMediaElement.prototype.play = function () { this.muted = true; this.volume = 0; return play.apply(this, arguments); }; })();\n" +
             "window.__errors = []; window.addEventListener('error', function (e) { window.__errors.push(String(e.message)); });"
         config.userContentController.addUserScript(WKUserScript(source: seed, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         web = WKWebView(frame: NSRect(x: 0, y: 0, width: 1920, height: 1080), configuration: config)
