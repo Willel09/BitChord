@@ -246,6 +246,11 @@ final class ListeningStore {
            let decoded = try? JSONDecoder().decode(Bucket.self, from: data) {
             bucket = decoded
         } else {
+            // The next write replaces the key: keep what could not be read.
+            let aside = v1Key + ".corrupt"
+            if let data = UserDefaults.standard.data(forKey: v1Key), UserDefaults.standard.data(forKey: aside) == nil {
+                UserDefaults.standard.set(data, forKey: aside)
+            }
             bucket = Bucket()
         }
         migrateV1IfNeeded()
@@ -890,17 +895,13 @@ final class ListeningStore {
     private func writeMonth(_ stored: StoredBucket) {
         Self.ensureFolder()
         let dest = Self.folder.appendingPathComponent("\(stored.month).json")
-        let tmp = Self.folder.appendingPathComponent("\(stored.month).json.tmp")
         guard let data = try? JSONEncoder().encode(stored) else { return }
-        try? data.write(to: tmp, options: .atomic)
-        try? FileManager.default.removeItem(at: dest)
-        try? FileManager.default.moveItem(at: tmp, to: dest)
+        try? DurableFile.replace(dest, with: data)
     }
 
     private static func readMonth(_ key: String) -> StoredBucket? {
         let url = folder.appendingPathComponent("\(key).json")
-        guard let data = try? Data(contentsOf: url) else { return nil }
-        return try? JSONDecoder().decode(StoredBucket.self, from: data)
+        return DurableFile.load(StoredBucket.self, from: url)
     }
 
     private static func monthFiles() -> [String] {
@@ -1021,4 +1022,46 @@ struct ReplaySummary {
     var since: String?
     var minutes: Int { Int(totalMs / 60_000) }
     var isEmpty: Bool { songs.isEmpty }
+}
+
+/// JSON files that hold the listener's own data. A file that is there but cannot
+/// be read is not an empty library: it is moved aside, so the next save cannot
+/// overwrite it.
+enum DurableFile {
+    private static let lock = NSLock()
+    /// Unreadable files that could not be moved aside either; never written over.
+    nonisolated(unsafe) private static var blocked: Set<String> = []
+
+    /// Nil when the file is missing, or unreadable and now set aside.
+    static func load<T: Decodable>(_ type: T.Type, from url: URL) -> T? {
+        do {
+            return try JSONDecoder().decode(type, from: Data(contentsOf: url))
+        } catch CocoaError.fileReadNoSuchFile {
+            return nil
+        } catch {
+            setAside(url)
+            return nil
+        }
+    }
+
+    static func replace(_ url: URL, with data: Data) throws {
+        if lock.withLock({ blocked.contains(url.path) }) { throw CocoaError(.fileWriteNoPermission) }
+        try data.write(to: url, options: .atomic)
+    }
+
+    /// `name.json` becomes `name.json.corrupt`, or `.corrupt-2` and so on:
+    /// an earlier copy is never replaced.
+    private static func setAside(_ url: URL) {
+        lock.withLock {
+            guard FileManager.default.fileExists(atPath: url.path) else { return }
+            var target = url.appendingPathExtension("corrupt")
+            var n = 1
+            while FileManager.default.fileExists(atPath: target.path) {
+                n += 1
+                target = url.appendingPathExtension("corrupt-\(n)")
+            }
+            do { try FileManager.default.moveItem(at: url, to: target) }
+            catch { blocked.insert(url.path) }
+        }
+    }
 }

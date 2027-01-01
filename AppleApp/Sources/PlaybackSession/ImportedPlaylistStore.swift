@@ -114,9 +114,7 @@ final class ImportedPlaylistStore {
     }
 
     private func load() {
-        guard let data = try? Data(contentsOf: fileURL),
-              let decoded = try? JSONDecoder().decode([ImportedPlaylist].self, from: data) else { return }
-        playlists = decoded
+        playlists = DurableFile.load([ImportedPlaylist].self, from: fileURL) ?? []
     }
 
     private func persist() throws {
@@ -126,7 +124,7 @@ final class ImportedPlaylistStore {
         )
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        try encoder.encode(playlists).write(to: fileURL, options: .atomic)
+        try DurableFile.replace(fileURL, with: encoder.encode(playlists))
     }
 
     private static func key(title: String, sourceName: String) -> String {
