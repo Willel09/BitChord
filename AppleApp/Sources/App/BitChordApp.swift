@@ -784,9 +784,11 @@ private func playLinkedTrack(videoId: String, controller: PlaybackController) {
 private func linkedEntry(videoId: String) async -> QueueEntry {
     // The song's own watch queue starts with the song, with album and length.
     if let song = await PlaylistSuggestions.radio(videoId: videoId).first(where: { $0.videoId == videoId }) {
-        return song.asEntry()
+        var entry = song.asEntry()
+        entry.isVideo = song.isVideo
+        return entry
     }
-    // Music videos are left out of that queue; oEmbed still names them.
+    // oEmbed still names a song whose queue could not be read.
     struct Embed: Decodable { let title: String; let author_name: String; let thumbnail_url: String? }
     var url = URLComponents(string: "https://www.youtube.com/oembed")!
     url.queryItems = [URLQueryItem(name: "format", value: "json"),

@@ -132,12 +132,15 @@ extension PlaybackController {
                     }
                     var known = Set(kept.map(\.id))
                     let extras = songs.filter { known.insert($0.videoId).inserted }.map {
-                        QueueEntry.youtube(
+                        var entry = QueueEntry.youtube(
                             videoId: $0.videoId, title: $0.title, artist: $0.artist,
                             thumbnailUrl: $0.thumbnailUrl, durationText: $0.durationText,
                             albumName: $0.albumName, artistId: $0.artistId, albumId: $0.albumId,
                             fromAutoplay: true, isExplicit: $0.isExplicit
                         )
+                        // Keeps another recording from standing in for a video.
+                        entry.isVideo = $0.isVideo ?? false
+                        return entry
                     }
                     // Ordered by taste once, as a batch, before anyone has seen it.
                     guard !extras.isEmpty else { return [] }
@@ -429,6 +432,7 @@ extension PlaybackController {
         let artistId: String?
         let albumId: String?
         let isExplicit: Bool?
+        let isVideo: Bool?
     }
 
     func publishPresence() {
