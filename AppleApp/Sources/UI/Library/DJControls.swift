@@ -81,15 +81,25 @@ struct TrackDissolve: ViewModifier {
     }
 }
 
-/// The rotation survives song, chapter and transport changes. Only the baked
-/// texture crossfades, keeping the beads aligned as the palette changes.
+/// A glass orb of coloured liquid (DJOrb.metal). It only draws while it can
+/// be seen in an active app; Reduce Motion, Low Power Mode and the app's own
+/// motion settings show the still instead.
 struct DJOrb: View {
     let vibe: DJSet.Vibe?
     let visible: Bool
+    /// A DJ set is playing: full size, livelier, and pulsing on the beat.
     let active: Bool
+    /// Whether it keeps moving, calmly, while not `active`.
+    var idles = true
     @Environment(\.backdropMotionAllowed) private var motionAllowed
     @Environment(PlaybackController.self) private var controller
     @State private var beat = false
+    #if os(macOS)
+    // A Mac window stays on screen, and `.active`, while another app is in front.
+    @State private var appActive = NSApp.isActive
+    #else
+    private let appActive = true
+    #endif
 
     private struct Sync: Equatable {
         let source: String
@@ -107,13 +117,22 @@ struct DJOrb: View {
     var body: some View {
         let clock = sync
         ZStack {
-            Image("DJOrb-\(vibe?.rawValue ?? "idle")")
-                .resizable().scaledToFit()
-                .id(vibe)
-                .transition(.opacity)
+            if motionAllowed, let gpu = DJOrbGPU.shared {
+                DJOrbSurface(gpu: gpu, palette: vibe?.rawValue ?? "idle", lively: active,
+                             running: visible && appActive && (active || idles))
+            } else {
+                Image("DJOrb-\(vibe?.rawValue ?? "idle")")
+                    .resizable().scaledToFit()
+                    .id(vibe)
+                    .transition(.opacity)
+            }
         }
+        .aspectRatio(1, contentMode: .fit)
         .animation(motionAllowed ? .easeInOut(duration: 0.85) : nil, value: vibe)
-        .modifier(Drift(moving: visible && motionAllowed, active: active))
+        #if os(macOS)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in appActive = true }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in appActive = false }
+        #endif
         .scaleEffect(active ? 1 : 0.81)
         .animation(motionAllowed ? .smooth(duration: 0.62) : nil, value: active)
         .scaleEffect(beat ? 1.075 : 1)
@@ -154,30 +173,6 @@ struct DJOrb: View {
             guard !Task.isCancelled else { return }
             beat = false
             try? await Task.sleep(for: .milliseconds(100))
-        }
-    }
-
-    private struct Drift: ViewModifier {
-        let moving: Bool
-        let active: Bool
-        @State private var turn = false
-        @State private var breathe = false
-
-        func body(content: Content) -> some View {
-            if moving {
-                content
-                    .rotationEffect(.degrees(turn ? 360 : 0))
-                    .scaleEffect(breathe ? (active ? 1.015 : 1.06) : 0.98)
-                    .offset(y: active ? 0 : (breathe ? -3 : 3))
-                    .animation(.smooth(duration: 0.62), value: active)
-                    .onAppear {
-                        withAnimation(.linear(duration: 38).repeatForever(autoreverses: false)) { turn = true }
-                        withAnimation(.easeInOut(duration: 3.2).repeatForever(autoreverses: true)) { breathe = true }
-                    }
-                    .onDisappear { turn = false; breathe = false }
-            } else {
-                content
-            }
         }
     }
 }

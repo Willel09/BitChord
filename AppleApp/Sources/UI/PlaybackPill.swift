@@ -342,7 +342,9 @@ struct PlaybackPill: View {
                 Button { djPresented = true } label: {
                     DJOrb(vibe: controller.djCurrentChapter?.vibe,
                           visible: !appModel.nowPlayingPresented && !djPresented,
-                          active: !controller.djChapters.isEmpty && (controller.isPlaying || controller.state == .buffering))
+                          active: !controller.djChapters.isEmpty && (controller.isPlaying || controller.state == .buffering),
+                           // The bar is always there: move only while the DJ plays.
+                           idles: false)
                         .frame(width: 56, height: 56)
                         .overlay {
                             Text("DJ").font(.system(size: 11, weight: .heavy, design: .rounded))
