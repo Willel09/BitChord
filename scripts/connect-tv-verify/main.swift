@@ -186,6 +186,47 @@ func run() async throws {
     check("a hidden TV app says so", await wait { inbox.errors.contains("background") })
     _ = tv("unhide")
 
+    // With what else the TV does by itself.
+    func latest() -> ConnectState? { inbox.states.last }
+    func shows(_ id: String, playing: Bool) -> Bool { latest().map { $0.track?.id == id && $0.playing == playing && $0.buffering != true } ?? false }
+    link.send(ConnectLoad(tracks: (400..<410).map(song), index: 2, positionMs: 50_000, playing: true))
+    _ = await wait { shows(song(402).id, playing: true) && (latest()?.positionMs ?? 0) >= 49_000 }
+
+    check("the TV restarts with its saved queue", tv("restart") as? Bool == true)
+    link.send(ConnectListen(on: true))
+    check("a restored queue is shown paused at its place", await wait { shows(song(402).id, playing: false)
+        && (latest()?.positionMs ?? 0) >= 49_000 && inbox.queue.map { $0.tracks[$0.index].id == song(402).id && $0.tracks.count == 10 } ?? false },
+        "\(String(describing: latest()))")
+    await act(ConnectControl(action: .play), "and plays on from there when the phone says so") {
+        shows(song(402).id, playing: true) && (latest()?.positionMs ?? 0) >= 49_000 }
+
+    _ = tv("offline")
+    link.send(ConnectControl(action: .next))
+    func retrying(_ id: String) -> Bool { latest().map { $0.track?.id == id && $0.playing && $0.buffering == true } ?? false }
+    check("without network the TV says it is buffering", await wait { retrying(song(403).id) }, "\(String(describing: latest()))")
+    await act(ConnectControl(action: .seek, positionMs: 40_000), "seek while it retries") { latest()?.positionMs == 40_000 }
+    await act(ConnectControl(action: .pause), "pause stops the retrying") { shows(song(403).id, playing: false) }
+    link.send(ConnectControl(action: .play))
+    check("play tries again", await wait { retrying(song(403).id) })
+    _ = tv("online")
+    check("and it plays from the place once the network is back", await wait { shows(song(403).id, playing: true) && (latest()?.positionMs ?? 0) >= 39_000 },
+          "\(String(describing: latest()))")
+
+    check("the sleep timer runs out", tv("sleeptimer") as? Bool == true)
+    check("and the phone sees the pause", await wait { shows(song(403).id, playing: false) })
+    await act(ConnectControl(action: .play), "the phone can start it again") { shows(song(403).id, playing: true) }
+    _ = tv("endofsong")
+    check("sleep at the end of the song: next song, paused", await wait { shows(song(404).id, playing: false) && latest()?.positionMs == 0
+        && inbox.queue.map { $0.tracks[$0.index].id == song(404).id } ?? false }, "\(String(describing: latest()))")
+
+    _ = tv("offline")
+    link.send(ConnectControl(action: .play))
+    _ = await wait { retrying(song(404).id) }
+    check("leaving the TV app while it retries tells the phone it is paused", tv("background") as? Bool == true)
+    _ = tv("online")
+    _ = tv("foreground")
+    check("and it stays paused on return", await wait { shows(song(404).id, playing: false) })
+
     // Removed on the TV.
     _ = tv("forget")
     check("removing the device on the TV cuts it off", await wait { inbox.closed })

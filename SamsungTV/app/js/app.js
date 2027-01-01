@@ -720,7 +720,7 @@
       // replaying that one.
       var wasLast = index === queue.items.length - 1;
       queue.remove(index);
-      if (removingCurrent) { if (queue.current()) { player._load(!wasLast && player.state === 'playing'); } else { player.clear(); } }
+      if (removingCurrent) { if (queue.current()) { player._load(!wasLast && player._wanted()); } else { player.clear(); } }
     } else if (action === 'up') {
       queue.move(index, index - 1);
     } else if (action === 'down') {

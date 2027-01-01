@@ -1,5 +1,5 @@
 // The TV half of scripts/check-connect-tv.sh: the real service and the real
-// page modules, with a stand-in for <audio>, YouTube and the screen. Starts the
+// page modules, in Swedish, with a stand-in for <audio>, YouTube and the screen. Starts the
 // Swift peer (argv[2]) and answers what it asks over stdin/stdout.
 'use strict';
 const http = require('http');
@@ -50,10 +50,13 @@ const SECRET = 'SAPISID=do-not-leak-this';
 const sent = [];
 class SpySocket extends WebSocket { send(m) { sent.push(m); super.send(m); } }
 let tvVolume = 30, volumeChanged = null;
-const root = { WebSocket: SpySocket, crypto: crypto.webcrypto, document: null,
+let hidden = false;
+const onVisibility = [];
+const root = { WebSocket: SpySocket, crypto: crypto.webcrypto, navigator: { language: 'sv-SE' },
+  document: { get hidden() { return hidden; }, addEventListener: (n, f) => onVisibility.push(f) },
   tizen: { tvaudiocontrol: { getVolume: () => tvVolume, setVolume: (v) => { tvVolume = v; volumeChanged(v); }, setVolumeChangeListener: (f) => { volumeChanged = f; } } } };
 const fs = require('fs');
-['util', 'queue', 'player', 'remote'].forEach((name) => {
+['i18n', 'util', 'queue', 'player', 'sleep', 'resume', 'remote'].forEach((name) => {
   const src = fs.readFileSync(path.join(APP, 'js', name + '.js'), 'utf8').replace(/\}\)\(this\);\s*$/, '})(root);');
   new Function('root', src)(root);
 });
@@ -63,7 +66,16 @@ const settings = new BC.Settings({ getItem: (k) => saved[k] || null, setItem: (k
 settings.set('session', SECRET);
 const audio = new Audio();
 const queue = new BC.Queue();
-const player = new BC.Player(audio, { source: (id) => sleep(30).then(() => ({ url: 'https://x.googlevideo.com/videoplayback?sig=' + SECRET + id, mime: 'audio/mp4' })) }, queue);
+let offline = false;
+const player = new BC.Player(audio, { source: (id) => sleep(30).then(() => {
+  if (offline) throw { code: 'network' };
+  return { url: 'https://x.googlevideo.com/videoplayback?sig=' + SECRET + id, mime: 'audio/mp4' };
+}) }, queue);
+const disk = new Map();
+const resume = BC.Resume.install({ player, queue, owner: () => 'youtube:me',
+  storage: { getItem: (k) => disk.get(k) || null, setItem: (k, v) => disk.set(k, v), removeItem: (k) => disk.delete(k) } });
+let clock = 0;
+const timer = new BC.Sleep(player, { now: () => clock, later: () => 0, cancel() {} });
 setInterval(() => { if (!audio.paused) audio.fire('timeupdate'); }, 250).unref();
 let sheet = null, modes = 0, youtube = false;
 const views = { settings: () => Promise.resolve({ html: '<div class="page"></div>' }) };
@@ -130,15 +142,26 @@ relay.listen(0, '127.0.0.1', async () => {
     pair: async (arg) => {
       await until(() => sheet);
       const [code, yes] = arg.split(' ');
-      const shown = sheet.title.replace(/\s/g, '') === 'Code' + code;
+      const shown = sheet.title.replace(/\s/g, '') === BC.t('Code {0}', code).replace(/\s/g, '');
       const act = sheet.actions[yes === 'yes' ? 1 : 0]; const first = sheet.actions[0].label; sheet = null; act.run();
-      return shown && first === 'No';
+      return shown && first === BC.t('No') && first !== 'No';
     },
     hide: () => { remote.tell({ op: 'visible', on: false }); return true; },
     unhide: () => { remote.tell({ op: 'visible', on: true }); return true; },
     forget: () => { const id = Object.keys(settings.get('connectPeers'))[0]; settings.set('connectPeers', {}); remote.tell({ op: 'forget', id }); return true; },
     tvpause: () => { player.pause(); return true; },
     tvplay: () => { player.resume(); return true; },
+    // The TV app closed and opened again: only what was saved is left.
+    restart: () => { resume.save(); const kept = [...disk]; player.clear(); kept.forEach(([k, v]) => disk.set(k, v)); return resume.restore(); },
+    offline: () => { offline = true; return true; },
+    online: () => { offline = false; player.retryNow(); return true; },
+    sleeptimer: () => { timer.set(15); clock += 15 * 60000; timer._tick(); return timer.left() === 0; },
+    endofsong: () => { timer.set('song'); audio.at = audio.duration; audio.from = Date.now(); audio.fire('ended'); return true; },
+    // The Home button: the page is frozen right after, so only what has left by now counts.
+    background: () => { hidden = true; const before = sent.length; onVisibility.forEach((f) => f());
+      const states = sent.slice(before).map((m) => JSON.parse(m).message).filter((m) => m && m.t === 'state');
+      return states.length > 0 && states[states.length - 1].playing === false; },
+    foreground: () => { hidden = false; onVisibility.forEach((f) => f()); return true; },
     state: () => ({ state: player.state, muted: audio.muted, at: audio.currentTime, title: (player.current() || {}).title, ids: queue.items.map((t) => t.id), index: queue.index,
       volume: tvVolume, repeat: queue.repeat, shuffled: queue.shuffled, modes }),
   };
@@ -160,6 +183,8 @@ relay.listen(0, '127.0.0.1', async () => {
   check('only song titles and state left the page, never the sign-in or stream links',
     sent.length > 10 && !everything.includes('do-not-leak') && !everything.includes('googlevideo'));
   const page = await views.settings();
+  const swedish = Object.keys(BC.SV).filter((k) => BC.SV[k] !== k && BC.SV[k].length > 4).map((k) => BC.SV[k].split('{')[0]).filter((v) => v.length > 4);
+  check('no translated text went over Connect', swedish.length > 100 && !swedish.some((v) => everything.includes(v)), swedish.filter((v) => everything.includes(v)));
   check('Settings shows the address', page.html.includes(':' + port), page.html);
   service.stop();
   await sleep(300);

@@ -98,7 +98,7 @@ app.whenReady().then(async () => {
   await until(async () => code && await sheet(), 8);
   const text = await sheet();
   check('the TV asks, with the phone\'s code', !!code && text.replace(/\s/g, '').includes(code), { code, text });
-  check('No has the focus', await js(`var f = document.querySelector('#sheet .focused, #sheet .focus'); return !f || f.textContent === 'No';`));
+  check('No has the focus', await js(`var f = document.querySelector('#sheet .focused, #sheet .focus'); return !f || f.textContent === BC.t('No');`));
   await shot('remote-pairing');
   await key('down');
   await key('ok');

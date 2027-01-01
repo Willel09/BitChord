@@ -99,6 +99,7 @@
     'Phones and computers': 'Mobiler och datorer', 'Play and control this TV from BitChord on your phone or computer: open Connect there and choose this TV.': 'Spela på och styr TV:n från BitChord på mobilen eller datorn: öppna Connect där och välj den här TV:n.',
     'If it is not listed, enter {0}.': 'Om den inte syns, ange {0}.', 'Remove {0}': 'Ta bort {0}', 'Remove {0}?': 'Ta bort {0}?', 'It must be paired again to control this TV.': 'Den måste parkopplas igen för att styra TV:n.',
     'Code {0}': 'Kod {0}', '{0} wants to control this TV': '{0} vill styra den här TV:n', 'No': 'Nej', 'Yes, the codes match': 'Ja, koderna stämmer',
+    '{0} can now control this TV': '{0} kan nu styra den här tv:n',
     'Cancel': 'Avbryt', 'Remove': 'Ta bort', 'Leave BitChord?': 'Lämna BitChord?', 'The music stops.': 'Musiken stannar.', 'Stay': 'Stanna kvar', 'Leave': 'Lämna', 'Use the Home button to leave BitChord.': 'Använd hemknappen för att lämna BitChord.',
 
     // The companion on a computer

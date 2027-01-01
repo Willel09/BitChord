@@ -212,7 +212,7 @@
       else if (m.op === 'pairingEnd') { if (pairSheet && ctx.sheetIs(pairSheet)) { ctx.closeSheet(); } pairSheet = null; }
       else if (m.op === 'paired') {
         all = peers(); all[m.id] = m.peer; store.set('connectPeers', all);
-        ctx.toast(m.peer.name + ' can now control this TV');
+        ctx.toast(BC.t('{0} can now control this TV', m.peer.name));
       } else if (m.op === 'peers') {
         linked = {};
         m.linked.forEach(function (p) { linked[p.id] = p.name; });
@@ -282,7 +282,8 @@
       root.document.addEventListener('visibilitychange', function () {
         var hidden = root.document.hidden;
         // The TV freezes this page at once: pause and say so before it does.
-        if (hidden && player.state === 'playing') { player.pause(); }
+        // Also while it is fetching or waiting for the network: the devices must not be left with "playing".
+        if (hidden && (player.state === 'playing' || player.state === 'loading')) { player.pause(); }
         if (hidden) { flush(); }
         tell({ op: 'visible', on: !hidden });
         if (!hidden) { flush(audience()); }
