@@ -33,10 +33,11 @@ actor MusicAnalysisQueue {
             existing.waiters.insert(waiter); flights[key] = existing
             flight = existing
         } else {
-            // The governor's concurrency cap replaces the old hardcoded four:
-            // two tracks per pair, with room for one replacement pair, scaled
-            // down under thermal or power pressure.
-            guard flights.count < budget.maxConcurrentJobs else { return false }
+            // Two tracks per pair, with room for one replacement pair. Jobs run
+            // one after another whatever the count, so the governor's cap, one
+            // in Low Power Mode, bounds only speculative work: applied to a
+            // pair it refused the second track instead of letting it wait.
+            guard flights.count < (isSpeculative ? budget.maxConcurrentJobs : 4) else { return false }
             PowerDiagnostics.shared.note(.analysisJob)
             let previous = tail
             let priority = budget.taskPriority.taskPriority
