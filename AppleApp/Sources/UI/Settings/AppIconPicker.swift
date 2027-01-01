@@ -25,10 +25,10 @@ struct AppIconPicker: View {
     }
 
     private static let options: [IconOption] = [
-        IconOption(id: "default", name: "Default", iconName: nil, previewAsset: "AppIconPreviewDefaultPreview", dockAsset: nil),
-        IconOption(id: "monochrome", name: "Monochrome", iconName: "AppIconMonochrome", previewAsset: "AppIconMonochromePreview", dockAsset: "AppIconMonochromeDock"),
-        IconOption(id: "glassDark", name: "Liquid Glass Dark", iconName: "AppIconGlassDark", previewAsset: "AppIconGlassDarkPreview", dockAsset: "AppIconGlassDarkDock"),
-        IconOption(id: "glassClear", name: "Liquid Glass Clear", iconName: "AppIconGlassClear", previewAsset: "AppIconGlassClearPreview", dockAsset: "AppIconGlassClearDock"),
+        IconOption(id: "default", name: String(localized: "Default"), iconName: nil, previewAsset: "AppIconPreviewDefaultPreview", dockAsset: nil),
+        IconOption(id: "monochrome", name: String(localized: "Monochrome"), iconName: "AppIconMonochrome", previewAsset: "AppIconMonochromePreview", dockAsset: "AppIconMonochromeDock"),
+        IconOption(id: "glassDark", name: String(localized: "Liquid Glass Dark"), iconName: "AppIconGlassDark", previewAsset: "AppIconGlassDarkPreview", dockAsset: "AppIconGlassDarkDock"),
+        IconOption(id: "glassClear", name: String(localized: "Liquid Glass Clear"), iconName: "AppIconGlassClear", previewAsset: "AppIconGlassClearPreview", dockAsset: "AppIconGlassClearDock"),
     ]
 
     #if os(macOS)

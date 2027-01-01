@@ -9,7 +9,7 @@ enum LibraryActions {
         LikeStore.shared.set(videoId, status)
         return await withCheckedContinuation { cont in
             LibraryActionsBridge.shared.rate(videoId: videoId, status: status, callback: DoneCB { ok, msg in
-                cont.resume(returning: ok ? nil : (msg ?? "YouTube could not update this rating."))
+                cont.resume(returning: ok ? nil : (msg ?? String(localized: "YouTube could not update this rating.")))
             })
         }
     }
@@ -232,13 +232,13 @@ private final class DoneCB: LibraryActionsBridgeDoneCallback {
     func onResult(ok: Bool, message: String?) {
         Task { @MainActor in
             guard context.generation == PageSession.generation() else {
-                handler(false, "Account changed; reload before trying again"); return
+                handler(false, String(localized: "Account changed; reload before trying again")); return
             }
             if ok {
                 await PageRequestCoordinator.shared.invalidate(partition: context.partition)
             }
             guard context.generation == PageSession.generation() else {
-                handler(false, "Account changed; reload before trying again"); return
+                handler(false, String(localized: "Account changed; reload before trying again")); return
             }
             handler(ok, message)
         }
@@ -256,13 +256,13 @@ private final class JsonCB: LibraryActionsBridgeJsonCallback {
     func onResult(json: String?, message: String?) {
         Task { @MainActor in
             guard context.generation == PageSession.generation() else {
-                handler(nil, "Account changed; reload before trying again"); return
+                handler(nil, String(localized: "Account changed; reload before trying again")); return
             }
             if invalidateOnSuccess, json != nil {
                 await PageRequestCoordinator.shared.invalidate(partition: context.partition)
             }
             guard context.generation == PageSession.generation() else {
-                handler(nil, "Account changed; reload before trying again"); return
+                handler(nil, String(localized: "Account changed; reload before trying again")); return
             }
             handler(json, message)
         }

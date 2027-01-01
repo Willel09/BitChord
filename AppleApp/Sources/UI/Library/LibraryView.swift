@@ -26,10 +26,10 @@ struct LibraryView: View {
         var id: String { rawValue }
         var label: String {
             switch self {
-            case .youtube: "Recently Played"
+            case .youtube: String(localized: "Recently Played")
             case .webdav: "WebDAV"
-            case .madeForYou: "Made for You"
-            case .ondevice: "On Device"
+            case .madeForYou: String(localized: "Made for You")
+            case .ondevice: String(localized: "On Device")
             default: rawValue.capitalized
             }
         }
@@ -151,7 +151,7 @@ struct LibraryView: View {
         case .albums: UnifiedAlbumsView(title: locked.label, onPickFolder: { pickFolder() }, hostsWindowControls: hostsWindowControls)
         case .artists: UnifiedArtistsView(title: locked.label, onPickFolder: { pickFolder() }, hostsWindowControls: hostsWindowControls)
         case .playlists: SavedPlaylistsView(hostsWindowControls: hostsWindowControls)
-        case .subscriptions: SavedShelfView(shelfName: "Subscriptions", title: "Subscriptions", emptySubtitle: "Channels you subscribe to show up here.")
+        case .subscriptions: SavedShelfView(shelfName: "Subscriptions", title: String(localized: "Subscriptions"), emptySubtitle: "Channels you subscribe to show up here.")
         case .madeForYou: MadeForYouView()
         case .downloads: DownloadsView()
         case .ondevice: OnDeviceView()

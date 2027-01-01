@@ -29,9 +29,9 @@ enum PlaylistRemoval {
         guard let vid = entry.videoId else { return }
         let title = entry.title
         toast.requestConfirmation(ConfirmationRequest(
-            title: "Remove from playlist?",
-            message: "“\(title)” will be removed from this playlist. This cannot be undone.",
-            confirm: "Remove from Playlist"
+            title: String(localized: "Remove from playlist?"),
+            message: String(localized: "“\(title)” will be removed from this playlist. This cannot be undone."),
+            confirm: String(localized: "Remove from Playlist")
         ) {
             Task {
                 // These wrappers return nil on success and the failure
@@ -40,10 +40,10 @@ enum PlaylistRemoval {
                 if let failure = await LibraryActions.removeFromPlaylist(
                     playlistId: playlistBrowseId, setVideoId: setVideoId, videoId: entry.removedVideoId ?? vid
                 ) {
-                    toast.show("Couldn't remove it — \(failure)", kind: .failure)
+                    toast.show(String(localized: "Couldn't remove it — \(failure)"), kind: .failure)
                 } else {
                     removed.insert(setVideoId)
-                    toast.show("Removed from playlist")
+                    toast.show(String(localized: "Removed from playlist"))
                 }
             }
         })
@@ -69,11 +69,11 @@ struct SongActionButtons: View {
         Button("Play", systemImage: "play.fill") { controller.play([entry], at: 0) }
         Button("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward") {
             controller.playNext(entry)
-            toast.queueNotice("Playing next: \(entry.title)")
+            toast.queueNotice(String(localized: "Playing next: \(entry.title)"))
         }
         Button("Add to Queue", systemImage: "text.badge.plus") {
             controller.addToQueue(entry)
-            toast.queueNotice("Added to queue: \(entry.title)")
+            toast.queueNotice(String(localized: "Added to queue: \(entry.title)"))
         }
         Button("Start Radio", systemImage: "dot.radiowaves.left.and.right") { controller.playRadio(entry) }
         if auth.signedIn, let vid = entry.videoId {
@@ -128,13 +128,13 @@ struct SongActionButtons: View {
         }
         if WebDavStore.shared.canUpload(path: entry.source, id: entry.id) {
             Button("Upload to WebDAV", systemImage: "arrow.up.doc") {
-                toast.show("Uploading \(entry.title)…", kind: .info)
+                toast.show(String(localized: "Uploading \(entry.title)…"), kind: .info)
                 Task {
                     do {
                         let fileName = try await WebDavStore.shared.upload(
                             path: entry.source, title: entry.title, artist: entry.artist
                         )
-                        toast.show("Uploaded \(fileName)", kind: .success)
+                        toast.show(String(localized: "Uploaded \(fileName)"), kind: .success)
                     } catch {
                         toast.show(error.localizedDescription, kind: .failure)
                     }
@@ -143,7 +143,7 @@ struct SongActionButtons: View {
         }
         if let albumId = entry.albumId {
             Button("Open Album", systemImage: "square.stack") {
-                appModel.openPage(browseId: albumId, title: entry.albumName ?? "Album")
+                appModel.openPage(browseId: albumId, title: entry.albumName ?? String(localized: "Album"))
             }
         }
         OpenArtistAction(artist: entry.artist, artistId: entry.artistId)
@@ -191,7 +191,7 @@ struct SongActionButtons: View {
         if let activeJob {
             Button("Cancel Download", systemImage: "xmark.circle") {
                 store.cancel(activeJob.id)
-                toast.show("Cancelled \(entry.title)")
+                toast.show(String(localized: "Cancelled \(entry.title)"))
             }
         } else if let failedJob {
             Button("Retry Download", systemImage: "arrow.clockwise") {
@@ -199,11 +199,11 @@ struct SongActionButtons: View {
                 // refused on metered data like anything else.
                 switch store.download(entry) {
                 case .started:
-                    toast.show("Retrying \(entry.title)")
+                    toast.show(String(localized: "Retrying \(entry.title)"))
                 case .blockedByWifiOnly:
-                    toast.show("Downloads are limited to Wi-Fi. Turn that off in Settings to use mobile data.", kind: .failure)
+                    toast.show(String(localized: "Downloads are limited to Wi-Fi. Turn that off in Settings to use mobile data."), kind: .failure)
                 case .alreadyExists:
-                    toast.show("\(entry.title) is already downloading or downloaded", kind: .info)
+                    toast.show(String(localized: "\(entry.title) is already downloading or downloaded"), kind: .info)
                 case .ignoredLocalTrack:
                     break
                 }
@@ -212,12 +212,12 @@ struct SongActionButtons: View {
             Button("Delete Download", systemImage: "trash", role: .destructive) {
                 let title = entry.title
                 toast.requestConfirmation(ConfirmationRequest(
-                    title: "Delete the download?",
-                    message: "“\(title)” will be removed from this device. It will download again when played.",
-                    confirm: "Delete Download"
+                    title: String(localized: "Delete the download?"),
+                    message: String(localized: "“\(title)” will be removed from this device. It will download again when played."),
+                    confirm: String(localized: "Delete Download")
                 ) {
                     DownloadStore.shared.delete(asset.path)
-                    toast.show("Deleted \(title)")
+                    toast.show(String(localized: "Deleted \(title)"))
                 })
             }
         } else {
@@ -262,7 +262,7 @@ struct NowPlayingMorePopover: View {
                     HStack(spacing: 6) {
                         popoverTopIcon(
                             systemImage: liked ? "star.fill" : "star",
-                            label: liked ? "Remove Like" : "Like",
+                            label: liked ? String(localized: "Remove Like") : String(localized: "Like"),
                             active: liked
                         ) {
                             isPresented = false
@@ -271,7 +271,7 @@ struct NowPlayingMorePopover: View {
 
                         popoverTopIcon(
                             systemImage: disliked ? "hand.thumbsdown.fill" : "hand.thumbsdown",
-                            label: disliked ? "Undo Dislike" : "Dislike",
+                            label: disliked ? String(localized: "Undo Dislike") : String(localized: "Dislike"),
                             active: disliked
                         ) {
                             isPresented = false
@@ -315,17 +315,17 @@ struct NowPlayingMorePopover: View {
                 // Quality / format.
                 if entry.id == controller.current?.id {
                     if controller.canUpgradeQuality {
-                        popoverRow("Upgrade Quality", systemImage: "sparkles") {
+                        popoverRow(String(localized: "Upgrade Quality"), systemImage: "sparkles") {
                             controller.upgradeQuality()
                         }
                     }
                     if controller.songVersions[entry.id] != nil {
-                        popoverRow("Convert to Audio", systemImage: "music.note") {
+                        popoverRow(String(localized: "Convert to Audio"), systemImage: "music.note") {
                             controller.playSongVersion()
                         }
                     }
                     if controller.canRevertToOriginal {
-                        popoverRow("Revert to Original", systemImage: "arrow.uturn.backward") {
+                        popoverRow(String(localized: "Revert to Original"), systemImage: "arrow.uturn.backward") {
                             controller.revertToOriginal()
                         }
                     }
@@ -335,23 +335,23 @@ struct NowPlayingMorePopover: View {
                 }
 
                 // Library & queue.
-                popoverRow("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward") {
+                popoverRow(String(localized: "Play Next"), systemImage: "text.line.first.and.arrowtriangle.forward") {
                     controller.playNext(entry)
-                    toast.queueNotice("Playing next: \(entry.title)")
+                    toast.queueNotice(String(localized: "Playing next: \(entry.title)"))
                 }
-                popoverRow("Add to Queue", systemImage: "text.badge.plus") {
+                popoverRow(String(localized: "Add to Queue"), systemImage: "text.badge.plus") {
                     controller.addToQueue(entry)
-                    toast.queueNotice("Added to queue: \(entry.title)")
+                    toast.queueNotice(String(localized: "Added to queue: \(entry.title)"))
                 }
-                popoverRow("Start Radio", systemImage: "dot.radiowaves.left.and.right") {
+                popoverRow(String(localized: "Start Radio"), systemImage: "dot.radiowaves.left.and.right") {
                     controller.playRadio(entry)
                 }
                 if auth.signedIn, let vid {
-                    popoverRow("Add to Playlist…", systemImage: "music.note.list") {
+                    popoverRow(String(localized: "Add to Playlist…"), systemImage: "music.note.list") {
                         appModel.playlistPicker = PlaylistPickerRequest(videoId: vid, title: entry.title)
                     }
                     if let target = PlaylistRemoval.playing(entry, controller: controller) {
-                        popoverRow("Remove from Playlist", systemImage: "minus.circle", destructive: true) {
+                        popoverRow(String(localized: "Remove from Playlist"), systemImage: "minus.circle", destructive: true) {
                             PlaylistRemoval.confirm(entry: entry, playlistBrowseId: target.browseId,
                                                     setVideoId: target.setVideoId, toast: toast)
                         }
@@ -361,9 +361,9 @@ struct NowPlayingMorePopover: View {
                     popoverDownloadRow
                 }
                 if let vid, StreamFileCache.shared.path(for: vid) != nil {
-                    popoverRow("Remove from Cache", systemImage: "trash", destructive: true) {
+                    popoverRow(String(localized: "Remove from Cache"), systemImage: "trash", destructive: true) {
                         Task { await StreamFileCache.shared.remove(vid) }
-                        toast.show("Removed from cache")
+                        toast.show(String(localized: "Removed from cache"))
                     }
                 }
 
@@ -371,8 +371,8 @@ struct NowPlayingMorePopover: View {
                 if entry.albumId != nil || entry.artistId != nil {
                     Divider().padding(.vertical, 4)
                     if let albumId = entry.albumId {
-                        popoverRow("Open Album", systemImage: "square.stack") {
-                            appModel.openPage(browseId: albumId, title: entry.albumName ?? "Album")
+                        popoverRow(String(localized: "Open Album"), systemImage: "square.stack") {
+                            appModel.openPage(browseId: albumId, title: entry.albumName ?? String(localized: "Album"))
                         }
                     }
                     // A collaboration credits several artists; a flat popover
@@ -380,18 +380,18 @@ struct NowPlayingMorePopover: View {
                     let credits = CreditedArtists.split(entry.artist, primaryArtistId: entry.artistId)
                     if credits.count > 1 {
                         ForEach(credits, id: \.name) { credit in
-                            popoverRow("Open \(credit.name)", systemImage: "person.crop.circle") {
+                            popoverRow(String(localized: "Open \(credit.name)"), systemImage: "person.crop.circle") {
                                 appModel.openArtist(named: credit.name, knownId: credit.browseId)
                             }
                         }
                     } else if let artistId = entry.artistId {
-                        popoverRow("Open Artist", systemImage: "person.crop.circle") {
+                        popoverRow(String(localized: "Open Artist"), systemImage: "person.crop.circle") {
                             appModel.openPage(browseId: artistId, title: entry.artist)
                         }
                     }
                 }
                 if SongInfoLoader.supports(entry) {
-                    popoverRow("Song Info…", systemImage: "info.circle") {
+                    popoverRow(String(localized: "Song Info…"), systemImage: "info.circle") {
                         SongInfoPresenter.shared.show(entry)
                     }
                 }
@@ -400,17 +400,17 @@ struct NowPlayingMorePopover: View {
 
                 // Player tools.
                 if controller.bestPartMs != nil, entry.id == controller.current?.id {
-                    popoverRow("Skip to Best Part", systemImage: "forward.end") {
+                    popoverRow(String(localized: "Skip to Best Part"), systemImage: "forward.end") {
                         controller.skipToBestPart()
                     }
                 }
-                popoverRow("Track Log…", systemImage: "info.circle") {
+                popoverRow(String(localized: "Track Log…"), systemImage: "info.circle") {
                     toast.showTrackLog(entry)
                 }
 
                 // Inline expandable Sleep Timer.
                 PopoverMenuRow(
-                    title: controller.sleepTimerStatus.map { "Sleep timer · \($0)" } ?? "Sleep timer",
+                    title: controller.sleepTimerStatus.map { String(localized: "Sleep timer · \($0)") } ?? String(localized: "Sleep timer"),
                     systemImage: "moon.zzz",
                     trailingSystemImage: sleepExpanded ? "chevron.down" : "chevron.right"
                 ) {
@@ -420,13 +420,13 @@ struct NowPlayingMorePopover: View {
                 }
                 if sleepExpanded {
                     VStack(alignment: .leading, spacing: 2) {
-                        popoverRow("Sleep 15 min", systemImage: "clock") { controller.startSleep(minutes: 15) }
-                        popoverRow("Sleep 30 min", systemImage: "clock") { controller.startSleep(minutes: 30) }
-                        popoverRow("Sleep 45 min", systemImage: "clock") { controller.startSleep(minutes: 45) }
-                        popoverRow("Sleep 60 min", systemImage: "clock") { controller.startSleep(minutes: 60) }
-                        popoverRow("Stop after this track", systemImage: "stop.circle") { controller.startSleepAfterTrack() }
+                        popoverRow(String(localized: "Sleep 15 min"), systemImage: "clock") { controller.startSleep(minutes: 15) }
+                        popoverRow(String(localized: "Sleep 30 min"), systemImage: "clock") { controller.startSleep(minutes: 30) }
+                        popoverRow(String(localized: "Sleep 45 min"), systemImage: "clock") { controller.startSleep(minutes: 45) }
+                        popoverRow(String(localized: "Sleep 60 min"), systemImage: "clock") { controller.startSleep(minutes: 60) }
+                        popoverRow(String(localized: "Stop after this track"), systemImage: "stop.circle") { controller.startSleepAfterTrack() }
                         if controller.sleepTimerStatus != nil {
-                            popoverRow("Cancel timer", systemImage: "xmark.circle", destructive: true) {
+                            popoverRow(String(localized: "Cancel timer"), systemImage: "xmark.circle", destructive: true) {
                                 controller.cancelSleep()
                             }
                         }
@@ -434,18 +434,18 @@ struct NowPlayingMorePopover: View {
                     .padding(.leading, 14)
                 }
 
-                popoverRow("Speed & Pitch…", systemImage: "gauge.with.needle") {
+                popoverRow(String(localized: "Speed & Pitch…"), systemImage: "gauge.with.needle") {
                     DispatchQueue.main.async { showSpeedPitch = true }
                 }
                 if !controller.displayedLyrics.isEmpty {
-                    popoverRow("Lyrics Offset…", systemImage: "text.quote") {
+                    popoverRow(String(localized: "Lyrics Offset…"), systemImage: "text.quote") {
                         DispatchQueue.main.async { showLyricsOffset = true }
                     }
                 }
-                popoverRow("Audio Output…", systemImage: "headphones") {
+                popoverRow(String(localized: "Audio Output…"), systemImage: "headphones") {
                     DispatchQueue.main.async { showOutputDevice = true }
                 }
-                popoverRow("Audio Pipeline…", systemImage: "waveform.path.ecg") {
+                popoverRow(String(localized: "Audio Pipeline…"), systemImage: "waveform.path.ecg") {
                     DispatchQueue.main.async { showPipeline = true }
                 }
             }
@@ -507,37 +507,37 @@ struct NowPlayingMorePopover: View {
             job.entry.source == entry.source && job.entry.id == entry.id && job.status == .failed
         }
         if let activeJob {
-            popoverRow("Cancel Download", systemImage: "xmark.circle") {
+            popoverRow(String(localized: "Cancel Download"), systemImage: "xmark.circle") {
                 store.cancel(activeJob.id)
-                toast.show("Cancelled \(entry.title)")
+                toast.show(String(localized: "Cancelled \(entry.title)"))
             }
         } else if let failedJob {
-            popoverRow("Retry Download", systemImage: "arrow.clockwise") {
+            popoverRow(String(localized: "Retry Download"), systemImage: "arrow.clockwise") {
                 switch store.download(entry) {
                 case .started:
-                    toast.show("Retrying \(entry.title)")
+                    toast.show(String(localized: "Retrying \(entry.title)"))
                 case .blockedByWifiOnly:
-                    toast.show("Downloads are limited to Wi-Fi. Turn that off in Settings to use mobile data.", kind: .failure)
+                    toast.show(String(localized: "Downloads are limited to Wi-Fi. Turn that off in Settings to use mobile data."), kind: .failure)
                 case .alreadyExists:
-                    toast.show("\(entry.title) is already downloading or downloaded", kind: .info)
+                    toast.show(String(localized: "\(entry.title) is already downloading or downloaded"), kind: .info)
                 case .ignoredLocalTrack:
                     break
                 }
             }
         } else if let asset {
-            popoverRow("Delete Download", systemImage: "trash", destructive: true) {
+            popoverRow(String(localized: "Delete Download"), systemImage: "trash", destructive: true) {
                 let title = entry.title
                 toast.requestConfirmation(ConfirmationRequest(
-                    title: "Delete the download?",
-                    message: "“\(title)” will be removed from this device. It will download again when played.",
-                    confirm: "Delete Download"
+                    title: String(localized: "Delete the download?"),
+                    message: String(localized: "“\(title)” will be removed from this device. It will download again when played."),
+                    confirm: String(localized: "Delete Download")
                 ) {
                     DownloadStore.shared.delete(asset.path)
-                    toast.show("Deleted \(title)")
+                    toast.show(String(localized: "Deleted \(title)"))
                 })
             }
         } else {
-            popoverRow("Download", systemImage: "arrow.down.to.line") {
+            popoverRow(String(localized: "Download"), systemImage: "arrow.down.to.line") {
                 SongRatingActions.startDownload(entry, toast: toast)
             }
         }
@@ -679,11 +679,11 @@ struct NowPlayingMoreMenuContent: View {
         // Library & queue.
         Button("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward") {
             controller.playNext(entry)
-            toast.queueNotice("Playing next: \(entry.title)")
+            toast.queueNotice(String(localized: "Playing next: \(entry.title)"))
         }
         Button("Add to Queue", systemImage: "text.badge.plus") {
             controller.addToQueue(entry)
-            toast.queueNotice("Added to queue: \(entry.title)")
+            toast.queueNotice(String(localized: "Added to queue: \(entry.title)"))
         }
         Button("Start Radio", systemImage: "dot.radiowaves.left.and.right") {
             controller.playRadio(entry)
@@ -705,7 +705,7 @@ struct NowPlayingMoreMenuContent: View {
         if let vid, StreamFileCache.shared.path(for: vid) != nil {
             Button("Remove from Cache", systemImage: "trash", role: .destructive) {
                 Task { await StreamFileCache.shared.remove(vid) }
-                toast.show("Removed from cache")
+                toast.show(String(localized: "Removed from cache"))
             }
         }
         Divider()
@@ -713,7 +713,7 @@ struct NowPlayingMoreMenuContent: View {
         // Navigation.
         if let albumId = entry.albumId {
             Button("Open Album", systemImage: "square.stack") {
-                appModel.openPage(browseId: albumId, title: entry.albumName ?? "Album")
+                appModel.openPage(browseId: albumId, title: entry.albumName ?? String(localized: "Album"))
             }
         }
         OpenArtistAction(artist: entry.artist, artistId: entry.artistId)
@@ -776,17 +776,17 @@ struct NowPlayingMoreMenuContent: View {
         if let activeJob {
             Button("Cancel Download", systemImage: "xmark.circle") {
                 store.cancel(activeJob.id)
-                toast.show("Cancelled \(entry.title)")
+                toast.show(String(localized: "Cancelled \(entry.title)"))
             }
         } else if let failedJob {
             Button("Retry Download", systemImage: "arrow.clockwise") {
                 switch store.download(entry) {
                 case .started:
-                    toast.show("Retrying \(entry.title)")
+                    toast.show(String(localized: "Retrying \(entry.title)"))
                 case .blockedByWifiOnly:
-                    toast.show("Downloads are limited to Wi-Fi. Turn that off in Settings to use mobile data.", kind: .failure)
+                    toast.show(String(localized: "Downloads are limited to Wi-Fi. Turn that off in Settings to use mobile data."), kind: .failure)
                 case .alreadyExists:
-                    toast.show("\(entry.title) is already downloading or downloaded", kind: .info)
+                    toast.show(String(localized: "\(entry.title) is already downloading or downloaded"), kind: .info)
                 case .ignoredLocalTrack:
                     break
                 }
@@ -795,12 +795,12 @@ struct NowPlayingMoreMenuContent: View {
             Button("Delete Download", systemImage: "trash", role: .destructive) {
                 let title = entry.title
                 toast.requestConfirmation(ConfirmationRequest(
-                    title: "Delete the download?",
-                    message: "“\(title)” will be removed from this device. It will download again when played.",
-                    confirm: "Delete Download"
+                    title: String(localized: "Delete the download?"),
+                    message: String(localized: "“\(title)” will be removed from this device. It will download again when played."),
+                    confirm: String(localized: "Delete Download")
                 ) {
                     DownloadStore.shared.delete(asset.path)
-                    toast.show("Deleted \(title)")
+                    toast.show(String(localized: "Deleted \(title)"))
                 })
             }
         } else {
@@ -822,11 +822,11 @@ struct NowPlayingMoreMenuContent: View {
 enum SongRatingActions {
     /// The label, which is upstream's: the second tap is an undo and says so.
     static func likeTitle(status: String) -> String {
-        status == "LIKE" ? "Remove Like" : "Like"
+        status == "LIKE" ? String(localized: "Remove Like") : String(localized: "Like")
     }
 
     static func dislikeTitle(status: String) -> String {
-        status == "DISLIKE" ? "Undo Dislike" : "Dislike"
+        status == "DISLIKE" ? String(localized: "Undo Dislike") : String(localized: "Dislike")
     }
 
     static func toggleLike(videoId: String, controller: PlaybackController, toast: ToastCenter) async {
@@ -869,11 +869,11 @@ enum SongRatingActions {
     static func startDownload(_ entry: QueueEntry, toast: ToastCenter) {
         switch DownloadStore.shared.download(entry) {
         case .started:
-            toast.show("Downloading \(entry.title)")
+            toast.show(String(localized: "Downloading \(entry.title)"))
         case .blockedByWifiOnly:
-            toast.show("Downloads are limited to Wi-Fi. Turn that off in Settings to use mobile data.", kind: .failure)
+            toast.show(String(localized: "Downloads are limited to Wi-Fi. Turn that off in Settings to use mobile data."), kind: .failure)
         case .alreadyExists:
-            toast.show("\(entry.title) is already downloading or downloaded", kind: .info)
+            toast.show(String(localized: "\(entry.title) is already downloading or downloaded"), kind: .info)
         case .ignoredLocalTrack:
             break
         }
@@ -1155,17 +1155,17 @@ struct CollectionDownloadActions: View {
         let requests = owner?.requests ?? []
         let downloadedCount = store.savedEntries(for: browseId).count
         let downloaded = !requests.isEmpty && downloadedCount == requests.count
-        let stateLabel = downloading ? "Waiting" : downloaded ? "Downloaded" : nil
+        let stateLabel = downloading ? String(localized: "Waiting") : downloaded ? String(localized: "Downloaded") : nil
 
         Button {
             Task {
                 switch await DownloadStore.shared.downloadCollection(browseId: browseId) {
                 case .started:
-                    toast.show("Downloading \(title)")
+                    toast.show(String(localized: "Downloading \(title)"))
                 case .blockedByWifiOnly:
-                    toast.show("Downloads are limited to Wi-Fi. Turn that off in Settings to use mobile data.", kind: .failure)
+                    toast.show(String(localized: "Downloads are limited to Wi-Fi. Turn that off in Settings to use mobile data."), kind: .failure)
                 case .alreadyExists:
-                    toast.show("\(title) is already downloading or downloaded", kind: .info)
+                    toast.show(String(localized: "\(title) is already downloading or downloaded"), kind: .info)
                 case .ignoredLocalTrack:
                     break
                 }
@@ -1186,12 +1186,12 @@ struct CollectionDownloadActions: View {
         }) {
             Button("Delete Download", systemImage: "trash", role: .destructive) {
                 toast.requestConfirmation(ConfirmationRequest(
-                    title: "Delete the download?",
-                    message: "The downloaded songs from “\(title)” will be removed from this device and will stream again when played.",
-                    confirm: "Delete Download"
+                    title: String(localized: "Delete the download?"),
+                    message: String(localized: "The downloaded songs from “\(title)” will be removed from this device and will stream again when played."),
+                    confirm: String(localized: "Delete Download")
                 ) {
                     DownloadStore.shared.removeOwner(owner.id)
-                    toast.show("Deleted \(title)")
+                    toast.show(String(localized: "Deleted \(title)"))
                 })
             }
         }
@@ -1594,7 +1594,7 @@ struct PlaylistPickerView: View {
                 dismiss()
             } else {
                 let names = playlists.filter { failures.contains($0.playlistId) }.map(\.title)
-                error = "Couldn't add to " + names.joined(separator: ", ")
+                error = String(localized: "Couldn't add to ") + names.joined(separator: ", ")
                 selected = Set(failures)
             }
         }
@@ -1644,9 +1644,9 @@ struct RenamePlaylistAlert: View {
                 if !name.isEmpty {
                     Task {
                         if let failure = await LibraryActions.renamePlaylist(playlistId: req.browseId, title: name) {
-                            toast.show("Couldn't rename it — \(failure)", kind: .failure)
+                            toast.show(String(localized: "Couldn't rename it — \(failure)"), kind: .failure)
                         } else {
-                            toast.show("Renamed to \(name)")
+                            toast.show(String(localized: "Renamed to \(name)"))
                             NotificationCenter.default.post(name: .libraryPlaylistsChanged, object: nil)
                         }
                     }
@@ -1794,7 +1794,7 @@ struct TrackLogSheet: View {
                     ToolbarItem(placement: .primaryAction) {
                         Button("Copy") {
                             PlayerParity.copyToPasteboard(lines.joined(separator: "\n"))
-                            toast.show("Track log copied")
+                            toast.show(String(localized: "Track log copied"))
                         }
                     }
                 }

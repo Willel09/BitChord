@@ -160,11 +160,11 @@ extension HomeLayout {
             result.append(HomeSectionPref(key: key, title: shelf.title))
             // Find Your Mood follows the lead shelf, as on Apple Music's Home.
             if index == 0 && showsFindYourMood {
-                result.append(HomeSectionPref(key: findYourMood, title: "Find Your Mood"))
+                result.append(HomeSectionPref(key: findYourMood, title: String(localized: "Find Your Mood")))
             }
         }
         if shelves.isEmpty && showsFindYourMood {
-            result.append(HomeSectionPref(key: findYourMood, title: "Find Your Mood"))
+            result.append(HomeSectionPref(key: findYourMood, title: String(localized: "Find Your Mood")))
         }
         return result
     }

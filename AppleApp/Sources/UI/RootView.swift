@@ -219,7 +219,7 @@ struct RootView: View {
             set: { if !$0 { updateChecker.dismiss() } }
         ), presenting: updateChecker.available) { release in
             if let url = IOSUpdateLink.url(ipa: release.download?.url, signer: updateSigner) {
-                Button("Update with " + updateSigner) {
+                Button(String(localized: "Update with ") + updateSigner) {
                     // Without that signer app nothing opens, and a sheet set
                     // from this late callback is dropped while the alert is
                     // still closing. The release page always opens: the IPA
@@ -375,7 +375,7 @@ struct RootView: View {
         // Liked Music heads the list, as it heads the Playlists page: YouTube's
         // own playlist of what was liked, which the account's list leaves out.
         sidebarPlaylists = (seen.contains(SidebarArtwork.likedMusicId) ? [] : [
-            UserPlaylistDTO(playlistId: SidebarArtwork.likedMusicId, title: "Liked Music", subtitle: "", thumbnailUrl: nil)
+            UserPlaylistDTO(playlistId: SidebarArtwork.likedMusicId, title: String(localized: "Liked Music"), subtitle: "", thumbnailUrl: nil)
         ]) + owned
         sidebarArtwork[SidebarArtwork.likedMusicId] = SidebarArtwork.likedMusic
         for playlist in sidebarPlaylists where sidebarArtwork[playlist.playlistId] == nil {
@@ -643,7 +643,7 @@ struct RootView: View {
                         // page and the iPad sidebar: YouTube's own playlist of
                         // what was liked, which the account's list leaves out.
                         if auth.signedIn {
-                            macPlaylistRow(id: "VLLM", title: "Liked Music", subtitle: String(localized: "Playlist")) {
+                            macPlaylistRow(id: "VLLM", title: String(localized: "Liked Music"), subtitle: String(localized: "Playlist")) {
                                 LikedMusicArtwork(side: DS.Metrics.rowArt, cornerRadius: DS.Metrics.artRadius, symbolScale: 0.42)
                             }
                         }

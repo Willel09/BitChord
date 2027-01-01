@@ -66,24 +66,24 @@ extension SettingsView {
         rows.row("Don’t Repeat Songs in Current Session", "repeat", "suggestions", "autoplay", "session", "duplicate") {
             SettingsToggleLine(
                 glyph: .dontRepeat,
-                title: "Don’t Repeat Songs in Current Session",
-                subtitle: "Avoids repeating songs this session",
+                title: String(localized: "Don’t Repeat Songs in Current Session"),
+                subtitle: String(localized: "Avoids repeating songs this session"),
                 isOn: $dontRepeat
             )
         }
         rows.row("Hide Volume Bar", "volume", "bar", "slider", "player", "hide") {
             SettingsToggleLine(
                 glyph: .hideVolume,
-                title: "Hide Volume Bar",
-                subtitle: "Removes the player volume slider",
+                title: String(localized: "Hide Volume Bar"),
+                subtitle: String(localized: "Removes the player volume slider"),
                 isOn: $hideVolume
             )
         }
         rows.row("Hide Song Status", "song status", "playing from", "played by", "caption", "hide", "player") {
             SettingsToggleLine(
                 glyph: .songStatus,
-                title: "Hide Song Status",
-                subtitle: "Hides the Playing from caption",
+                title: String(localized: "Hide Song Status"),
+                subtitle: String(localized: "Hides the Playing from caption"),
                 isOn: $hideSongStatus
             )
         }
@@ -91,8 +91,8 @@ extension SettingsView {
         rows.row("Hide Status Bar in Player", "status bar", "immersive", "fullscreen", "player") {
             SettingsToggleLine(
                 glyph: .hideStatusBar,
-                title: "Hide Status Bar in Player",
-                subtitle: "Hides the status bar in Now Playing",
+                title: String(localized: "Hide Status Bar in Player"),
+                subtitle: String(localized: "Hides the status bar in Now Playing"),
                 isOn: $hidePlayerStatusBar
             )
         }
@@ -100,8 +100,8 @@ extension SettingsView {
         rows.row("Show Queue History", "queue", "history", "previously played", "player") {
             SettingsToggleLine(
                 glyph: .queueHistory,
-                title: "Show Queue History",
-                subtitle: "Shows played tracks above Now Playing",
+                title: String(localized: "Show Queue History"),
+                subtitle: String(localized: "Shows played tracks above Now Playing"),
                 isOn: $showQueueHistory
             )
         }
@@ -109,16 +109,16 @@ extension SettingsView {
         rows.row("Stop When Backgrounded", "background", "stop", "pause", "close", "quit") {
             SettingsToggleLine(
                 glyph: .stopBackgrounded,
-                title: "Stop When Backgrounded",
-                subtitle: "Pauses playback when BitChord is hidden",
+                title: String(localized: "Stop When Backgrounded"),
+                subtitle: String(localized: "Pauses playback when BitChord is hidden"),
                 isOn: $stopBackground
             )
         }
         rows.row("Stop Music on Close", "close", "window", "quit", "pause", "stop") {
             SettingsToggleLine(
                 glyph: .stopOnClose,
-                title: "Stop Music on Close",
-                subtitle: "Pauses playback when the main window closes",
+                title: String(localized: "Stop Music on Close"),
+                subtitle: String(localized: "Pauses playback when the main window closes"),
                 isOn: $stopMusicOnClose
             )
         }
@@ -130,7 +130,7 @@ extension SettingsView {
             } label: {
                 SettingsLine(
                     glyph: .listenTogether,
-                    title: "Listen together",
+                    title: String(localized: "Listen together"),
                     subtitle: listenTogetherSubtitle,
                     badge: partyBadge
                 ) {
@@ -178,8 +178,8 @@ extension SettingsView {
                  "video", "intro", "skit", "codec", "bitrate") {
             SettingsToggleLine(
                 glyph: .align,
-                title: "Smart Version Alignment",
-                subtitle: "Keeps your place when switching versions",
+                title: String(localized: "Smart Version Alignment"),
+                subtitle: String(localized: "Keeps your place when switching versions"),
                 isOn: $smartAlign
             )
         }
@@ -207,7 +207,7 @@ extension SettingsView {
     private func buildUpdateRows(_ rows: inout SettingsRows) {
         rows.row("Version & Updates", "update", "newer", "release", "version", "build", "install", "ipa", "dmg", "sparkle") {
             PushLink { UpdatesSettingsPage() } label: {
-                SettingsLine(glyph: .update, title: "Version & Updates", subtitle: update.currentVersion) { EmptyView() }
+                SettingsLine(glyph: .update, title: String(localized: "Version & Updates"), subtitle: update.currentVersion) { EmptyView() }
             }
         }
     }

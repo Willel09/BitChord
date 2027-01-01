@@ -277,9 +277,9 @@ extension NowPlayingView {
 
     var repeatLabel: String {
         switch controller.repeatMode {
-        case .one: "Repeat one"
-        case .all: "Repeat all"
-        case .off: "Repeat off"
+        case .one: String(localized: "Repeat one")
+        case .all: String(localized: "Repeat all")
+        case .off: String(localized: "Repeat off")
         }
     }
 
@@ -366,19 +366,19 @@ extension NowPlayingView {
         }
         if nerd.channels > 0 { parts.append("\(nerd.channels) ch") }
         if let source = controller.playbackSourceName { parts.append(source) }
-        if controller.racingLossless { parts.append("Upgrading Quality") }
+        if controller.racingLossless { parts.append(String(localized: "Upgrading Quality")) }
         if let gain = nerd.loudnessGainDb, gain != 0 {
             parts.append(String(format: "%+.1f dB", gain))
         }
         if let tier = controller.analysisTier, !tier.isEmpty { parts.append(tier) }
         if let sources = controller.analysisSources, !sources.isEmpty { parts.append(sources) }
-        if let conf = controller.analysisConfidence { parts.append(String(format: "%.0f%% mix", conf * 100)) }
-        if controller.smartMixInProgress && controller.isPlaying { parts.append("Automix") }
+        if let conf = controller.analysisConfidence { parts.append(String(format: String(localized: "%.0f%% mix"), conf * 100)) }
+        if controller.smartMixInProgress && controller.isPlaying { parts.append(String(localized: "Automix")) }
         // Only when the transition actually cued the track somewhere other than
         // the top — which is now the minority of transitions, so a non-nil value
         // is the interesting one.
         if let cue = controller.automixCueSeconds, cue > 0.05 {
-            parts.append(String(format: "in at %@", QueueEntry.formatDuration(cue)))
+            parts.append(String(format: String(localized: "in at %@"), QueueEntry.formatDuration(cue)))
         }
         return parts.joined(separator: " · ")
     }

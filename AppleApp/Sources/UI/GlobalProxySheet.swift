@@ -203,7 +203,7 @@ struct GlobalProxySheet: View {
         ProxyTransport.shared.invalidateProxiedSessions()
 
         saving = false
-        toast.show("Global proxy saved", kind: .success)
+        toast.show(String(localized: "Global proxy saved"), kind: .success)
         dismiss()
     }
 }

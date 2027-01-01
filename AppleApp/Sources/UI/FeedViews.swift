@@ -300,19 +300,24 @@ final class FeedLoader {
         return HomeLayout.keyForShelf(title: shelf.title) == HomeLayout.recents ? HomeLayout.recents : shelf.id
     }
 
+    /// The server's own English shelf, or the one added below.
+    private static func isMixedShelf(_ title: String) -> Bool {
+        ["mixed for you", String(localized: "Mixed for you").lowercased()].contains(title.lowercased())
+    }
+
     private func supplementMixesIfNeeded() async {
         let id = requestID
         guard source == .home, let context,
               PageSession.generation() == context.generation,
               case .loaded(let current) = phase,
-              !current.contains(where: { $0.title.lowercased() == "mixed for you" }),
+              !current.contains(where: { Self.isMixedShelf($0.title) }),
               let mixes = try? await InnertubeFeed.shared.madeForYou(),
               requestID == id, PageSession.generation() == context.generation,
               case .loaded(let latest) = phase,
-              !latest.contains(where: { $0.title.lowercased() == "mixed for you" }) else { return }
+              !latest.contains(where: { Self.isMixedShelf($0.title) }) else { return }
         let cards = mixes.flatMap(\.items)
         guard !cards.isEmpty else { return }
-        let shelf = FeedShelf(title: "Mixed for you", items: cards)
+        let shelf = FeedShelf(title: String(localized: "Mixed for you"), items: cards)
         let added = [shelf].withoutRepeats(of: latest)
         if !added.isEmpty { phase = .loaded(latest + added) }
     }

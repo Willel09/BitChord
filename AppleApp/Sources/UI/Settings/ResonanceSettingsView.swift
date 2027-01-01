@@ -87,8 +87,8 @@ struct ResonanceSettingsView: View {
                 if enabled && configured {
                     SettingsSliderRow(
                         glyph: .listenBrainz,
-                        title: "Scrobble threshold",
-                        subtitle: "Scrobble once this much of the track has played",
+                        title: String(localized: "Scrobble threshold"),
+                        subtitle: String(localized: "Scrobble once this much of the track has played"),
                         valueText: "\(Int(threshold))%",
                         value: $threshold,
                         range: 10...100,

@@ -297,7 +297,7 @@ extension NowPlayingView {
                     .padding(.bottom, 16)
             }
             #if os(iOS)
-            .accessibilityLabel(controller.current?.title ?? "Nothing playing")
+            .accessibilityLabel(controller.current?.title ?? String(localized: "Nothing playing"))
             #endif
         } else {
             VideoSurface(cornerRadius: PlayerArtStyle.radius, announcesLoading: true, presentation: .card) {
@@ -321,7 +321,7 @@ extension NowPlayingView {
                     .padding(.bottom, 28)
             }
             #if os(iOS)
-            .accessibilityLabel(controller.current?.title ?? "Nothing playing")
+            .accessibilityLabel(controller.current?.title ?? String(localized: "Nothing playing"))
             #endif
         }
     }

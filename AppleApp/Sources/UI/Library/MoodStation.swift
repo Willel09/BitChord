@@ -21,7 +21,7 @@ enum MoodStation {
         do {
             let entries = try await stationQueue(for: mood)
             guard !entries.isEmpty else {
-                toast.show("No playlists for this mood right now")
+                toast.show(String(localized: "No playlists for this mood right now"))
                 return
             }
             controller.play(
@@ -34,7 +34,7 @@ enum MoodStation {
         } catch {
             DebugLog.shared.d(message: "mood station \(mood.displayName) failed: \(error)")
             AuthController.reportIfSessionExpired(error)
-            toast.show("Couldn't play this mood")
+            toast.show(String(localized: "Couldn't play this mood"))
         }
     }
 

@@ -290,7 +290,7 @@ struct ListenTogetherView: View {
     /// server's address is not repeated here beyond what the link needs to carry.
     private var shareText: String {
         guard let link = party.inviteLink else { return party.code }
-        return "\(link)\n\nListen with me on BitChord, party code \(party.code)"
+        return String(localized: "\(link)\n\nListen with me on BitChord, party code \(party.code)")
     }
 
     private func copyCode() {
@@ -300,7 +300,7 @@ struct ListenTogetherView: View {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(party.code, forType: .string)
         #endif
-        toast.show("Copied \(party.code)")
+        toast.show(String(localized: "Copied \(party.code)"))
     }
 
     // MARK: - What the party is playing
@@ -341,7 +341,7 @@ struct ListenTogetherView: View {
             HStack(spacing: 0) {
                 PartyTransportButton(
                     systemImage: "backward.end.fill",
-                    label: "Previous",
+                    label: String(localized: "Previous"),
                     enabled: party.state.canControl,
                     action: { party.previous() }
                 )
@@ -356,7 +356,7 @@ struct ListenTogetherView: View {
                 )
                 PartyTransportButton(
                     systemImage: "forward.end.fill",
-                    label: "Next",
+                    label: String(localized: "Next"),
                     enabled: party.state.canControl,
                     action: { party.next() }
                 )
@@ -391,7 +391,7 @@ struct ListenTogetherView: View {
                     onPlay: { playNow(track) },
                     onRemove: {
                         party.removeFromPartyQueue(track.videoId)
-                        toast.show("Removed from the queue", kind: .info)
+                        toast.show(String(localized: "Removed from the queue"), kind: .info)
                     }
                 )
             }
@@ -409,11 +409,11 @@ struct ListenTogetherView: View {
     /// Play this now, for everybody.
     private func playNow(_ track: PartyTrack) {
         guard party.state.canControl else {
-            toast.show("Only the host can change the music", kind: .failure)
+            toast.show(String(localized: "Only the host can change the music"), kind: .failure)
             return
         }
         guard party.playInParty(QueueEntry.asPartyTrack(track)) else {
-            toast.show("Only the host can change the music", kind: .failure)
+            toast.show(String(localized: "Only the host can change the music"), kind: .failure)
             return
         }
     }
@@ -444,7 +444,7 @@ struct ListenTogetherView: View {
                     canRemove: party.isHost && !member.isHost,
                     onRemove: {
                         party.kick(member.memberId)
-                        toast.show("Removed \(member.name)", kind: .info)
+                        toast.show(String(localized: "Removed \(member.name)"), kind: .info)
                     }
                 )
             }
@@ -503,7 +503,7 @@ struct ListenTogetherView: View {
             Button(role: .destructive) {
                 Task {
                     await party.leave()
-                    toast.show("Left the party", kind: .info)
+                    toast.show(String(localized: "Left the party"), kind: .info)
                 }
             } label: {
                 VStack(alignment: .leading, spacing: 2) {
@@ -619,13 +619,13 @@ struct ListenTogetherView: View {
     /// until a line for it is added, so the casts in `serverStatus` and
     /// `serverStatusTint` are kept together deliberately.
     private var serverStatus: String {
-        if party.busy { return "Checking…" }
+        if party.busy { return String(localized: "Checking…") }
         guard let address = party.configuredServer.nonEmpty else { return PartyCopy.serverUsingDefault }
         guard let connection = party.server?.connection else { return address }
-        if connection is ServerConnectionCustomOnline { return "\(address) · Connected" }
-        if connection is ServerConnectionCustomFallback { return "\(address) · Unreachable, using the default server" }
-        if connection is ServerConnectionOffline { return "\(address) · Unreachable" }
-        if connection is ServerConnectionChecking { return "\(address) · Checking…" }
+        if connection is ServerConnectionCustomOnline { return String(localized: "\(address) · Connected") }
+        if connection is ServerConnectionCustomFallback { return String(localized: "\(address) · Unreachable, using the default server") }
+        if connection is ServerConnectionOffline { return String(localized: "\(address) · Unreachable") }
+        if connection is ServerConnectionChecking { return String(localized: "\(address) · Checking…") }
         return address
     }
 
@@ -902,7 +902,7 @@ private struct PartyQueueRow: View {
             Button(action: onPlay) {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
-                        Text(track.title.nonEmpty ?? "Unknown")
+                        Text(track.title.nonEmpty ?? String(localized: "Unknown"))
                             .font(.body)
                             .foregroundStyle(isCurrent ? Color.accentColor : Color.primary)
                             .lineLimit(1)
@@ -984,7 +984,7 @@ struct MemberRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 8) {
                     Text(name).lineLimit(1)
-                    if isYou { PartyBadge(text: "You") }
+                    if isYou { PartyBadge(text: String(localized: "You")) }
                 }
                 if !connected {
                     // Their slot is still held, so this is not "they left" — which is
@@ -997,7 +997,7 @@ struct MemberRow: View {
             }
             Spacer(minLength: 8)
             if isHost {
-                PartyBadge(text: "Host")
+                PartyBadge(text: String(localized: "Host"))
             } else if canRemove {
                 Button("Remove", action: onRemove)
                     .buttonStyle(.borderless)
@@ -1012,7 +1012,7 @@ struct MemberRow: View {
         var parts = [name]
         if isYou { parts.append("you") }
         if isHost { parts.append("host") }
-        if !connected { parts.append("away, their slot is held") }
+        if !connected { parts.append(String(localized: "away, their slot is held")) }
         return parts.joined(separator: ", ")
     }
 }
@@ -1099,7 +1099,7 @@ struct StepperStep: View {
  *
  * Because they are the part of a screen that is wrong most easily and least
  * visibly. A view that interpolates its own copy has no single place to ask "what
- * does this say when the party is full", and no way to check the answer without a
+ * does this say when the party is fullString(localized: ", and no way to check the answer without a)
  * window — and a window is not available where this is checked, nor in a test, nor
  * in review.
  *
@@ -1113,11 +1113,11 @@ enum PartyCopy {
     // ---- The party itself ------------------------------------------------
 
     /// The shareable code, and the reminder that the alphabet is deliberate.
-    static let codeFooter: String = "Read it out or send it. O and I aren’t used, so an “oh” is always a zero."
+    static let codeFooter: String = String(localized: "Read it out or send it. O and I aren’t used, so an “oh” is always a zero.")
 
     /// What the party is playing, or that it is not playing anything.
     static func nowPlayingTitle(_ track: PartyTrack?) -> String {
-        guard let title = track?.title.nonEmpty else { return "Nothing playing yet" }
+        guard let title = track?.title.nonEmpty else { return String(localized: "Nothing playing yet") }
         return title
     }
 
@@ -1156,8 +1156,8 @@ enum PartyCopy {
         clockSynced: Bool,
         roundTripMs: Int64
     ) -> String {
-        if connection != PartyConnection.live { return "Reconnecting…" }
-        return clockSynced ? "In sync · \(roundTripMs) ms round trip" : "Measuring the clock…"
+        if connection != PartyConnection.live { return String(localized: "Reconnecting…") }
+        return clockSynced ? String(localized: "In sync · \(roundTripMs) ms round trip") : String(localized: "Measuring the clock…")
     }
 
     /// How many are listening, out of how many can be.
@@ -1166,7 +1166,7 @@ enum PartyCopy {
     }
 
     static func listeningFooter(maxMembers: Int) -> String {
-        "A party holds \(maxMembers) devices. Anyone in it can control the music."
+        String(localized: "A party holds \(maxMembers) devices. Anyone in it can control the music.")
     }
 
     /// What a member who is not connected is doing.
@@ -1174,53 +1174,53 @@ enum PartyCopy {
     /// Says their slot is held rather than that they have gone, because the second is
     /// a lie: the server keeps the slot, and a list that shrinks on its own is a list
     /// that adds somebody else's device without asking.
-    static let awaySubtitle: String = "Away, their slot is held"
+    static let awaySubtitle: String = String(localized: "Away, their slot is held")
 
     /// The host's own controls.
-    static let partySizeFooter: String = "Only you can change capacity or remove listeners"
-    static let hostOnlyTitle: String = "Only I control the music"
-    static let hostOnlySubtitle: String = "Everyone else listens along and can pause on their own device"
+    static let partySizeFooter: String = String(localized: "Only you can change capacity or remove listeners")
+    static let hostOnlyTitle: String = String(localized: "Only I control the music")
+    static let hostOnlySubtitle: String = String(localized: "Everyone else listens along and can pause on their own device")
 
     /// The transport, and why it might be unavailable.
-    static let transportLockedFooter = "The host has taken control of the music. You can still pause on your own device."
+    static let transportLockedFooter = String(localized: "The host has taken control of the music. You can still pause on your own device.")
     static func transportTitle(isPlaying: Bool) -> String {
-        isPlaying ? "Pause for everyone" : "Play for everyone"
+        isPlaying ? String(localized: "Pause for everyone") : String(localized: "Play for everyone")
     }
 
     /// Up next.
     static func queueHeader(ahead: Int) -> String {
-        ahead > 0 ? "Up next · \(ahead)" : "Up next"
+        ahead > 0 ? String(localized: "Up next · \(ahead)") : String(localized: "Up next")
     }
-    static let queueEmpty: String = "Nothing queued. Anything you play goes here for everyone."
+    static let queueEmpty: String = String(localized: "Nothing queued. Anything you play goes here for everyone.")
 
     /// The log.
-    static let activityFooter: String = "This session only · latest first"
+    static let activityFooter: String = String(localized: "This session only · latest first")
 
     /// Leaving.
-    static let leaveSubtitle: String = "The others carry on listening"
+    static let leaveSubtitle: String = String(localized: "The others carry on listening")
 
     // ---- Not in a party ---------------------------------------------------
 
-    static let landingTitle: String = "Start a party"
-    static let landingSubtitle: String = "Because music sounds better together. Invite friends to listen and add songs in real time, wherever they are."
-    static let landingNoServer: String = "To join, scan the host’s QR code. To start a party here, set a party server first."
+    static let landingTitle: String = String(localized: "Start a party")
+    static let landingSubtitle: String = String(localized: "Because music sounds better together. Invite friends to listen and add songs in real time, wherever they are.")
+    static let landingNoServer: String = String(localized: "To join, scan the host’s QR code. To start a party here, set a party server first.")
 
     // ---- The server -------------------------------------------------------
 
-    static let serverUsingDefault: String = "Using default server"
-    static let serverFooter = "Leave this empty to use the default server. If you run your own copy, everyone in the party has to be pointed at the same one."
+    static let serverUsingDefault: String = String(localized: "Using default server")
+    static let serverFooter = String(localized: "Leave this empty to use the default server. If you run your own copy, everyone in the party has to be pointed at the same one.")
 
     /// Why the address is locked, which is not obvious from a greyed row.
-    static let serverLockedFooter = "Locked while you are in a party. Leaving a party you had already given the address to would leave this device holding a token for a server it no longer talks to."
+    static let serverLockedFooter = String(localized: "Locked while you are in a party. Leaving a party you had already given the address to would leave this device holding a token for a server it no longer talks to.")
 
     // ---- The sheets -------------------------------------------------------
 
-    static let createSubtitle = "Pick how you’ll show up"
-    static let createNicknamePlaceholder = "Nickname for this party"
-    static let createSizeSubtitle = "Choose 2–10 listeners"
-    static let joinCodeHint = "Six letters or digits"
-    static let joinPreviewFooter = "People in the party will see your name and profile picture."
-    static let inviteFooter = "Anyone with BitChord can open this link. The party server travels with it, so they do not need to have set one up."
+    static let createSubtitle = String(localized: "Pick how you’ll show up")
+    static let createNicknamePlaceholder = String(localized: "Nickname for this party")
+    static let createSizeSubtitle = String(localized: "Choose 2–10 listeners")
+    static let joinCodeHint = String(localized: "Six letters or digits")
+    static let joinPreviewFooter = String(localized: "People in the party will see your name and profile picture.")
+    static let inviteFooter = String(localized: "Anyone with BitChord can open this link. The party server travels with it, so they do not need to have set one up.")
 
     /// The question the confirm sheet asks.
     ///
@@ -1228,7 +1228,7 @@ enum PartyCopy {
     /// party?" is worse than not naming them.
     static func joinQuestion(hostName: String) -> String {
         let host = hostName.trimmingCharacters(in: .whitespacesAndNewlines)
-        return host.isEmpty ? "Join this party?" : "Join \(host)’s party?"
+        return host.isEmpty ? String(localized: "Join this party?") : String(localized: "Join \(host)’s party?")
     }
 }
 

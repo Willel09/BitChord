@@ -259,11 +259,11 @@ struct SourceEditorSheet: View {
     private var urlHelp: String {
         switch config.kind {
         case "MODULE":
-            return "The module index — the JSON document listing plugins. Each plugin ships a JavaScript file that BitChord runs to search and stream."
+            return String(localized: "The module index — the JSON document listing plugins. Each plugin ships a JavaScript file that BitChord runs to search and stream.")
         case "CUSTOM_MODULE":
-            return "A module index configured by an earlier build. Still works, but new sources should be addons."
+            return String(localized: "A module index configured by an earlier build. Still works, but new sources should be addons.")
         default:
-            return "Paste the addon's URL — its root, its manifest.json, or a share blob. BitChord reads what it can search and stream, then asks it for tracks."
+            return String(localized: "Paste the addon's URL — its root, its manifest.json, or a share blob. BitChord reads what it can search and stream, then asks it for tracks.")
         }
     }
 
@@ -312,8 +312,8 @@ struct SourceEditorSheet: View {
                         // or a blank line reads as a result.
                         detail: detail.isEmpty
                             ? (ok
-                                ? "Reachable"
-                                : "The server answered, but not with something BitChord can use")
+                                ? String(localized: "Reachable")
+                                : String(localized: "The server answered, but not with something BitChord can use"))
                             : detail,
                     )
                 }
@@ -330,7 +330,7 @@ struct SourceEditorSheet: View {
         if SourceResolverBridge.shared.isDuplicate(
             url: normalised, exceptId: config.id.nilIfEmpty
         ) {
-            toast.show("That address is already configured", kind: .failure)
+            toast.show(String(localized: "That address is already configured"), kind: .failure)
             return
         }
         saving = true
@@ -353,7 +353,7 @@ struct SourceEditorSheet: View {
                 Task { @MainActor in
                     saving = false
                     guard ok else {
-                        toast.show(message ?? "Could not save this source", kind: .failure)
+                        toast.show(message ?? String(localized: "Could not save this source"), kind: .failure)
                         return
                     }
                     // The source's proxy route may have changed. Drop every

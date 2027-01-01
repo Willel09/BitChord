@@ -28,6 +28,13 @@ struct OnDeviceView: View {
         case albums = "Albums"
         case artists = "Artists"
         var id: String { rawValue }
+        var title: String {
+            switch self {
+            case .songs: String(localized: "Songs")
+            case .albums: String(localized: "Albums")
+            case .artists: String(localized: "Artists")
+            }
+        }
     }
 
     private var compact: Bool { sizeClass == .compact }
@@ -131,7 +138,7 @@ struct OnDeviceView: View {
     private var countCaption: String {
         let songs = local.tracks.count
         let albums = local.albumGroups.count
-        return "\(songs) \(songs == 1 ? "song" : "songs") · \(albums) \(albums == 1 ? "album" : "albums")"
+        return String(localized: "\(songs) songs") + " · " + String(localized: "\(albums) albums")
     }
 
     private func heroArtworkTile(side: CGFloat) -> some View {
@@ -175,7 +182,7 @@ struct OnDeviceView: View {
             Button {
                 controller.togglePlaybackContext(
                     local.visibleTracks.map(QueueEntry.from),
-                    title: "On Device", contextID: "local:songs"
+                    title: String(localized: "On Device"), contextID: "local:songs"
                 )
             } label: {
                 Label(controller.isPlaybackContextPlaying("local:songs") ? "Pause" : "Play",
@@ -279,7 +286,7 @@ struct OnDeviceView: View {
                     Button {
                         withAnimation(.easeInOut(duration: 0.2)) { selectedTab = tab }
                     } label: {
-                        Text("\(tab.rawValue) \(count(for: tab))")
+                        Text("\(tab.title) \(count(for: tab))")
                             .font(.subheadline.weight(selectedTab == tab ? .semibold : .regular))
                             .foregroundStyle(selectedTab == tab ? Color.primary : Color.secondary)
                             .padding(.horizontal, 14)
@@ -442,7 +449,7 @@ struct OnDeviceView: View {
             Button {
                 controller.togglePlaybackContext(
                     local.visibleTracks.map(QueueEntry.from),
-                    title: "On Device", contextID: "local:songs"
+                    title: String(localized: "On Device"), contextID: "local:songs"
                 )
             } label: {
                 Label(controller.isPlaybackContextPlaying("local:songs") ? "Pause" : "Play",
@@ -489,7 +496,7 @@ struct OnDeviceView: View {
                     PushLink {
                         LocalGroupPage(
                             title: group.name,
-                            subtitle: "\(group.artist) • \(group.tracks.count) song\(group.tracks.count == 1 ? "" : "s")",
+                            subtitle: "\(group.artist) • " + String(localized: "\(group.tracks.count) songs"),
                             artwork: group.tracks.first?.artwork,
                             tracks: group.tracks,
                             contextID: "local-album:\(group.artist):\(group.name)",
@@ -535,7 +542,7 @@ struct OnDeviceView: View {
                                 .lineLimit(1)
                                 .multilineTextAlignment(.center)
                                 .frame(maxWidth: .infinity)
-                            Text("\(group.tracks.count) song\(group.tracks.count == 1 ? "" : "s")")
+                            Text("\(group.tracks.count) songs")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
@@ -562,7 +569,7 @@ struct LocalArtistDetailView: View {
     /// The artist's albums, grouped from their own tracks and ordered the
     /// same way the library orders an album's songs.
     private var albums: [(name: String, tracks: [LocalTrack])] {
-        Dictionary(grouping: group.tracks) { $0.album.isEmpty ? "Unknown Album" : $0.album }
+        Dictionary(grouping: group.tracks) { $0.album.isEmpty ? String(localized: "Unknown Album") : $0.album }
             .map { name, tracks in
                 (name: name, tracks: tracks.sorted { lhs, rhs in
                     localTrackComesBefore(
@@ -588,7 +595,7 @@ struct LocalArtistDetailView: View {
                         .lineLimit(2)
                         .minimumScaleFactor(0.7)
                         .multilineTextAlignment(.center)
-                    Text("\(group.tracks.count) song\(group.tracks.count == 1 ? "" : "s") · \(albums.count) album\(albums.count == 1 ? "" : "s")")
+                    Text(String(localized: "\(group.tracks.count) songs") + " · " + String(localized: "\(albums.count) albums"))
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
@@ -634,7 +641,7 @@ struct LocalArtistDetailView: View {
                             PushLink {
                                 LocalGroupPage(
                                     title: album.name,
-                                    subtitle: "\(group.name) • \(album.tracks.count) song\(album.tracks.count == 1 ? "" : "s")",
+                                    subtitle: "\(group.name) • " + String(localized: "\(album.tracks.count) songs"),
                                     artwork: album.tracks.first?.artwork,
                                     tracks: album.tracks,
                                     contextID: "local-album:\(group.name):\(album.name)",
@@ -648,7 +655,7 @@ struct LocalArtistDetailView: View {
                                     Text(album.name)
                                         .font(.callout.weight(.semibold))
                                         .lineLimit(1)
-                                    Text("\(album.tracks.count) song\(album.tracks.count == 1 ? "" : "s")")
+                                    Text("\(album.tracks.count) songs")
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                         .lineLimit(1)

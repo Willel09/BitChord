@@ -14,10 +14,10 @@ enum ListeningPeriod: String, CaseIterable, Sendable, Identifiable {
 
     var chip: String {
         switch self {
-        case .thisWeek: "This Week"
-        case .thisMonth: "This Month"
-        case .thisYear: "This Year"
-        case .allTime: "All Time"
+        case .thisWeek: String(localized: "This Week")
+        case .thisMonth: String(localized: "This Month")
+        case .thisYear: String(localized: "This Year")
+        case .allTime: String(localized: "All Time")
         }
     }
 
@@ -46,7 +46,7 @@ enum ListeningPeriod: String, CaseIterable, Sendable, Identifiable {
         let cal = Calendar.current
         switch self {
         case .thisWeek:
-            guard let start = Self.weekStart(now) else { return "This Week" }
+            guard let start = Self.weekStart(now) else { return String(localized: "This Week") }
             let fmt = DateFormatter()
             fmt.dateFormat = "d MMM"
             return "\(fmt.string(from: start)) – \(fmt.string(from: now))"
@@ -57,7 +57,7 @@ enum ListeningPeriod: String, CaseIterable, Sendable, Identifiable {
         case .thisYear:
             return String(cal.component(.year, from: now))
         case .allTime:
-            return "All Time"
+            return String(localized: "All Time")
         }
     }
 }
@@ -1015,7 +1015,7 @@ struct ReplaySummary {
     var busiestDayMs: Double
     var hourOfDay: [Double] = Array(repeating: 0, count: 24)
     var period: ListeningPeriod = .allTime
-    var label: String = "All Time"
+    var label: String = String(localized: "All Time")
     var distinctSongs: Int = 0
     var distinctArtists: Int = 0
     var distinctAlbums: Int = 0

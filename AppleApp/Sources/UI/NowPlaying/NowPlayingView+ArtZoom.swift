@@ -21,7 +21,7 @@ extension NowPlayingView {
         MacArtZoomSource(
             available: artZoomAvailable,
             shown: artZoomShown,
-            title: controller.current?.title ?? "Nothing playing",
+            title: controller.current?.title ?? String(localized: "Nothing playing"),
             onFrame: { artZoomSourceFrame = $0; artZoomSourcePausedScale = pausedScale },
             toggle: { toggleArtZoom() }
         )

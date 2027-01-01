@@ -49,7 +49,7 @@ final class AuthController {
         // choose with no explanation.
         if sessionUnavailableReason == nil, AccountStore.shared.hasPendingTransition() {
             sessionUnavailableReason =
-                "An account switch was interrupted and could not be finished. Choose the account to continue as."
+                String(localized: "An account switch was interrupted and could not be finished. Choose the account to continue as.")
         }
         // A screen whose request came back refused tells us through this
         // notification; the store has already tried its own scope refresh.
@@ -76,7 +76,7 @@ final class AuthController {
         guard let cookie = AccountStore.shared.activeAccount()?.cookie ?? AuthStore.cookie else {
             if AuthStore.isLocked {
                 sessionUnavailableReason =
-                    "Your session is saved but this device has not been unlocked yet."
+                    String(localized: "Your session is saved but this device has not been unlocked yet.")
             } else if let offer = AuthStore.sharedSession {
                 sharedSessionOffer = offer
                 // RootView already presents the sign-in sheet from this state;
@@ -101,7 +101,7 @@ final class AuthController {
             // session that is silently gone is a far worse failure than one that is
             // visibly gone.
             sessionUnavailableReason =
-                "Your saved session could not be restored. Sign in again to continue."
+                String(localized: "Your saved session could not be restored. Sign in again to continue.")
             return
         }
         signedIn = true
@@ -187,7 +187,7 @@ final class AuthController {
             // not signed in, and saying nothing is what made this look like the
             // sign-in had worked.
             sessionUnavailableReason =
-                "Google gave a session this app could not use. Try signing in again."
+                String(localized: "Google gave a session this app could not use. Try signing in again.")
             onComplete?(false)
             return
         }
@@ -206,7 +206,7 @@ final class AuthController {
                     guard PageSession.generation() == generation else { onComplete?(false); return }
                     self.restorePreviousSession(cookie: previousCookie)
                     self.sessionUnavailableReason =
-                        "Google gave a session this app could not use. Try signing in again."
+                        String(localized: "Google gave a session this app could not use. Try signing in again.")
                     onComplete?(false)
                 }
                 return
@@ -219,7 +219,7 @@ final class AuthController {
                     else {
                         self.restorePreviousSession(cookie: previousCookie)
                         self.sessionUnavailableReason =
-                            "Google gave a session this app could not use. Try signing in again."
+                            String(localized: "Google gave a session this app could not use. Try signing in again.")
                         onComplete?(false)
                         return
                     }
@@ -249,7 +249,7 @@ final class AuthController {
                     )) else {
                         self.restorePreviousSession(cookie: previousCookie)
                         self.sessionUnavailableReason =
-                            "Your account was verified, but its session could not be saved. Try again."
+                            String(localized: "Your account was verified, but its session could not be saved. Try again.")
                         onComplete?(false)
                         return
                     }
@@ -329,7 +329,7 @@ final class AuthController {
         guard signedIn else { return }
         _ = AuthBridge.shared.applyCookie(cookieHeader: nil)
         signedIn = false
-        sessionUnavailableReason = "Your session has expired. Sign in again to continue."
+        sessionUnavailableReason = String(localized: "Your session has expired. Sign in again to continue.")
         sessionEpoch += 1
     }
 
@@ -339,16 +339,16 @@ final class AuthController {
         // Leaving a stored account behind after "sign out" would let a later
         // sign-in silently resume the old identity.
         guard AuthStore.clearSharedSession() else {
-            sessionUnavailableReason = "The shared session could not be removed from iCloud Keychain. Try again after unlocking this device."
+            sessionUnavailableReason = String(localized: "The shared session could not be removed from iCloud Keychain. Try again after unlocking this device.")
             return
         }
         guard AuthStore.clear() else {
-            sessionUnavailableReason = "The session could not be removed from Keychain. Try again after unlocking this device."
+            sessionUnavailableReason = String(localized: "The session could not be removed from Keychain. Try again after unlocking this device.")
             return
         }
         let leaving = AccountStore.shared.activeAccount()?.accountId
         guard AccountStore.shared.forget(accountId: leaving ?? "") else {
-            sessionUnavailableReason = "The account could not be removed from Keychain. Try again after unlocking this device."
+            sessionUnavailableReason = String(localized: "The account could not be removed from Keychain. Try again after unlocking this device.")
             return
         }
         forgetAvatars(accountId: leaving ?? "legacy")
@@ -503,7 +503,7 @@ final class AuthController {
                         self.refreshAccounts()
                     } else {
                         self.sessionUnavailableReason =
-                            "The channel list could not be saved. Try again."
+                            String(localized: "The channel list could not be saved. Try again.")
                     }
                     cont.resume()
                 }
@@ -523,12 +523,12 @@ final class AuthController {
     func removeAccount(accountId: String) -> Bool {
         let removingActive = AccountStore.shared.activeAccount()?.accountId == accountId
         if removingActive && !AuthStore.clear() {
-            sessionUnavailableReason = "Unlock this device and try removing the account again."
+            sessionUnavailableReason = String(localized: "Unlock this device and try removing the account again.")
             return false
         }
         guard AccountStore.shared.forget(accountId: accountId) else {
             sessionUnavailableReason =
-                "The account could not be removed from Keychain. Try again after unlocking this device."
+                String(localized: "The account could not be removed from Keychain. Try again after unlocking this device.")
             return false
         }
         forgetAvatars(accountId: accountId)
@@ -577,7 +577,7 @@ final class AuthController {
             AuthBridge.shared.ensureSession(callback: SessionDoneAdapter { ok, message in
                 guard ok else {
                     Task { @MainActor in
-                        if self.sessionEpoch == epoch { self.sessionUnavailableReason = message ?? "Your saved session could not be verified." }
+                        if self.sessionEpoch == epoch { self.sessionUnavailableReason = message ?? String(localized: "Your saved session could not be verified.") }
                         cont.resume()
                     }
                     return
@@ -594,7 +594,7 @@ final class AuthController {
                             self.publishAccount()
                             self.publishSharedSession(info: info)
                         } else if self.signedIn, self.sessionEpoch == epoch {
-                            self.sessionUnavailableReason = message ?? "Your saved session could not be verified."
+                            self.sessionUnavailableReason = message ?? String(localized: "Your saved session could not be verified.")
                         }
                         cont.resume()
                     }
@@ -632,7 +632,7 @@ final class AuthController {
         #else
         let name = ProcessInfo.processInfo.hostName
         #endif
-        return name.isEmpty ? "This device" : name
+        return name.isEmpty ? String(localized: "This device") : name
     }
 }
 

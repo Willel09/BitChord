@@ -594,14 +594,14 @@ extension NowPlayingView {
         // Two separate buttons with air between them, like Music. On the Mac
         // they combine: both lit means lyrics and Up Next side by side.
         return HStack(spacing: 18) {
-            actionGlyph(.bchLyrics, selected: lyricsOn, label: "Lyrics") {
+            actionGlyph(.bchLyrics, selected: lyricsOn, label: String(localized: "Lyrics")) {
                 #if os(macOS)
                 apply(lyrics: !lyricsOn, queue: queueOn)
                 #else
                 apply(lyrics: !lyricsOn, queue: false)
                 #endif
             }
-            actionGlyph(.bchQueue, selected: queueOn, label: "Up Next") {
+            actionGlyph(.bchQueue, selected: queueOn, label: String(localized: "Up Next")) {
                 #if os(macOS)
                 apply(lyrics: lyricsOn, queue: !queueOn)
                 #else
@@ -642,7 +642,7 @@ extension NowPlayingView {
                 if controller.canvasBackdropURL != nil {
                     Section("Backdrop") {
                         Toggle("Animated Backdrop", isOn: $canvasBackdropEnabled)
-                        LabeledContent("Backdrop Blur", value: "\(Int(canvasBackdropBlur)) pt")
+                        LabeledContent("Backdrop Blur", value: String(localized: "\(Int(canvasBackdropBlur)) pt"))
                         Slider(value: $canvasBackdropBlur, in: 0...60, step: 5) {
                             Text("Backdrop Blur")
                         }

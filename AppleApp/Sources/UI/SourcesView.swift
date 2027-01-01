@@ -255,7 +255,7 @@ struct SourcesView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("WebDAV")
                     .font(.body)
-                Text(webDavStore.isConfigured ? webDavStore.subtitle : "Not set up")
+                Text(webDavStore.isConfigured ? webDavStore.subtitle : String(localized: "Not set up"))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -284,7 +284,7 @@ struct SourcesView: View {
 
     private var accessibilityLabel: String {
         var parts = ["WebDAV"]
-        parts.append(webDavStore.isConfigured ? "Set up at \(webDavStore.url)" : "Not set up")
+        parts.append(webDavStore.isConfigured ? String(localized: "Set up at \(webDavStore.url)") : String(localized: "Not set up"))
         return parts.joined(separator: ", ")
     }
 
@@ -298,8 +298,8 @@ struct SourcesView: View {
     private var globalProxyRow: some View {
         let config = AppSettings.shared.proxyConfig
         let status: String = {
-            if !config.enabled { return "Off" }
-            if !config.isUsable { return "Setup needed" }
+            if !config.enabled { return String(localized: "Off") }
+            if !config.isUsable { return String(localized: "Setup needed") }
             let proto = config.protocol.name.lowercased()
             return "\(proto)://\(config.host):\(config.port)"
         }()
@@ -349,7 +349,7 @@ struct SourcesView: View {
     }
 
     private var jioSaavnWarning: String {
-        "JioSaavn matches by searching its own catalogue, which can select a different version of a song: a live take, a remix, the wrong release. YouTube's own recording is what you picked; this is not it."
+        String(localized: "JioSaavn matches by searching its own catalogue, which can select a different version of a song: a live take, a remix, the wrong release. YouTube's own recording is what you picked; this is not it.")
     }
 
     // MARK: - The list
@@ -431,7 +431,7 @@ struct SourcesView: View {
             }
             sourceState.finishChange()
             guard result.0 else {
-                toast.show(result.1 ?? "Could not save this source change. Try again.", kind: .failure)
+                toast.show(result.1 ?? String(localized: "Could not save this source change. Try again."), kind: .failure)
                 return
             }
             accepted()
@@ -469,11 +469,11 @@ struct SourcesView: View {
         SourceResolverBridge.shared.shareBlob(configId: id, callback: ShareBlobReader { blob in
             Task { @MainActor in
                 guard let blob, !blob.isEmpty else {
-                    toast.show("Could not create a share link for this source", kind: .failure)
+                    toast.show(String(localized: "Could not create a share link for this source"), kind: .failure)
                     return
                 }
                 PlayerParity.copyToPasteboard(blob)
-                toast.show("Share link copied", kind: .success)
+                toast.show(String(localized: "Share link copied"), kind: .success)
             }
         })
     }
@@ -630,18 +630,18 @@ private struct SourceRow: View {
 
     /// A concise one-line status: capability plus readiness, never a sentence.
     private var statusText: String {
-        if !config.enabled { return "Off" }
-        if !config.isComplete { return "Setup needed" }
-        if config.kind == "JIOSAAVN" { return "Use with caution" }
-        if skippedByQuality { return "Quality limited" }
-        if probing { return "Checking…" }
+        if !config.enabled { return String(localized: "Off") }
+        if !config.isComplete { return String(localized: "Setup needed") }
+        if config.kind == "JIOSAAVN" { return String(localized: "Use with caution") }
+        if skippedByQuality { return String(localized: "Quality limited") }
+        if probing { return String(localized: "Checking…") }
 
-        let capability = config.canServeLossless ? "Lossless" : "Lossy"
+        let capability = config.canServeLossless ? String(localized: "Lossless") : String(localized: "Lossy")
         if let health {
             switch health.name {
-            case "ok": return "\(capability) · Ready"
-            case "rejected": return "Needs attention"
-            default: return "Unreachable"
+            case "ok": return String(localized: "\(capability) · Ready")
+            case "rejected": return String(localized: "Needs attention")
+            default: return String(localized: "Unreachable")
             }
         }
         if config.needsServer { return capability }

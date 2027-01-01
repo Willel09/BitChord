@@ -15,8 +15,8 @@ extension SettingsView {
         rows.row("Single-Click to Play", "single click", "double click", "mouse", "song", "select") {
             SettingsToggleLine(
                 glyph: .singleClick,
-                title: "Single-Click to Play",
-                subtitle: "Play songs with a single click",
+                title: String(localized: "Single-Click to Play"),
+                subtitle: String(localized: "Play songs with a single click"),
                 isOn: $singleClickToPlay
             )
         }
@@ -31,9 +31,9 @@ extension SettingsView {
         rows.row("Crossfade", "crossfade", "fade", "timing", "transition", "automix", "silence",
                  "blend", "gapless", "cross fade", "fade length", "transition timing") {
             VStack(alignment: .leading, spacing: 6) {
-                SettingsSliderRow(glyph: .crossfade, title: "Crossfade",
+                SettingsSliderRow(glyph: .crossfade, title: String(localized: "Crossfade"),
                     subtitle: crossfadeSubtitle,
-                    valueText: crossfade == 0 ? "Off" : "\(crossfade)s",
+                    valueText: crossfade == 0 ? String(localized: "Off") : "\(crossfade)s",
                     value: Binding(get: { Double(crossfade) }, set: { crossfade = Int($0.rounded()) }),
                     range: 0...12, step: 1)
                     .disabled(controller.settingsAudioReadout.processingBypass != nil)
@@ -46,7 +46,7 @@ extension SettingsView {
                  "overheating", "lag", "smart fade", "auto fade") {
             SettingsToggleLine(
                 glyph: .automix,
-                title: "Automix [Beta]",
+                title: String(localized: "Automix [Beta]"),
                 subtitle: automixSubtitle,
                 isOn: $automix
             )
@@ -122,7 +122,7 @@ extension SettingsView {
                  "transition", "automix", "dead air") {
             SettingsToggleLine(
                 glyph: .skipSilence,
-                title: "Skip Silence",
+                title: String(localized: "Skip Silence"),
                 subtitle: skipSilenceSubtitle,
                 isOn: $skipSilence
             )
@@ -152,8 +152,8 @@ extension SettingsView {
         rows.row("Show Music Videos", "video", "music video", "clip", "picture", "avc", "mv") {
             SettingsToggleLine(
                 glyph: .video,
-                title: "Show Music Videos",
-                subtitle: "Shows music videos in the player",
+                title: String(localized: "Show Music Videos"),
+                subtitle: String(localized: "Shows music videos in the player"),
                 isOn: $showMusicVideos
             )
         }
@@ -167,8 +167,8 @@ extension SettingsView {
         rows.row("Playback Speed", "speed", "tempo", "rate", "pitch", "slow", "fast") {
             SettingsSliderRow(
                 glyph: .speed,
-                title: "Playback Speed",
-                subtitle: "Adjusts speed without changing pitch",
+                title: String(localized: "Playback Speed"),
+                subtitle: String(localized: "Adjusts speed without changing pitch"),
                 valueText: String(format: "%.2fx", playbackSpeed),
                 value: $playbackSpeed,
                 range: 0.5...2.0,
@@ -178,8 +178,8 @@ extension SettingsView {
         rows.row("Best Part", "best part", "skip", "replay", "heatmap", "most replayed", "chorus") {
             SettingsToggleLine(
                 glyph: .bestPart,
-                title: "Best Part button",
-                subtitle: "Skips to the most-replayed part",
+                title: String(localized: "Best Part button"),
+                subtitle: String(localized: "Skips to the most-replayed part"),
                 isOn: Binding(
                     get: { bestPartEnabled },
                     set: { bestPartEnabled = $0; controller.setBestPartEnabled($0) }
@@ -190,8 +190,8 @@ extension SettingsView {
         rows.row("Play Alongside Other Apps", "mix", "other apps", "background audio", "interrupt") {
             SettingsToggleLine(
                 glyph: .musicOnly,
-                title: "Play Alongside Other Apps",
-                subtitle: "Mixes with other apps' audio · hides Lock Screen controls",
+                title: String(localized: "Play Alongside Other Apps"),
+                subtitle: String(localized: "Mixes with other apps' audio · hides Lock Screen controls"),
                 isOn: Binding(
                     get: { controller.mixWithOtherAudio },
                     set: { controller.setMixWithOtherAudio($0) }
@@ -202,16 +202,16 @@ extension SettingsView {
         rows.row("Show Stats for Nerds", "nerds", "stats", "codec", "bitrate", "sample rate") {
             SettingsToggleLine(
                 glyph: .nerd,
-                title: "Show Stats for Nerds",
-                subtitle: "Codec, bitrate and sample rate on the player",
+                title: String(localized: "Show Stats for Nerds"),
+                subtitle: String(localized: "Codec, bitrate and sample rate on the player"),
                 isOn: $nerdStats
             )
         }
         rows.row("Stop Converting Video Songs to Audio", "video", "music video", "convert", "audio") {
             SettingsToggleLine(
                 glyph: .videoKeep,
-                title: "Stop Converting Video Songs to Audio",
-                subtitle: "Keeps video uploads as video",
+                title: String(localized: "Stop Converting Video Songs to Audio"),
+                subtitle: String(localized: "Keeps video uploads as video"),
                 isOn: Binding(
                     get: { !convertVideo },
                     set: { convertVideo = !$0 }
@@ -221,16 +221,16 @@ extension SettingsView {
         rows.row("Prefer Music Only", "music video", "video", "catalogue", "upload") {
             SettingsToggleLine(
                 glyph: .musicOnly,
-                title: "Prefer Music Only",
-                subtitle: "Prefers catalogue audio over video uploads",
+                title: String(localized: "Prefer Music Only"),
+                subtitle: String(localized: "Prefers catalogue audio over video uploads"),
                 isOn: $preferMusicOnly
             )
         }
         rows.row("Offline Playback", "offline", "saved audio", "downloaded", "device only", "airplane mode") {
             SettingsToggleLine(
                 glyph: .download,
-                title: "Offline Playback",
-                subtitle: "Plays downloaded tracks only",
+                title: String(localized: "Offline Playback"),
+                subtitle: String(localized: "Plays downloaded tracks only"),
                 isOn: Binding(
                     get: { OfflinePlaybackPolicy.isEnabled },
                     set: { enabled in
@@ -250,43 +250,43 @@ extension SettingsView {
     /// is off, or when a track has not been analyzed and Automix falls back.
     private var crossfadeSubtitle: String {
         if let bypass = controller.settingsAudioReadout.processingBypass {
-            return "Inactive: \(bypass)"
+            return String(localized: "Inactive: \(bypass)")
         }
         if automix {
             if crossfade == 0 {
-                return "Automix times transitions. At 0s, unanalyzed tracks cut gapless."
+                return String(localized: "Automix times transitions. At 0s, unanalyzed tracks cut gapless.")
             }
-            return "Automix times transitions; this sets the \(crossfade)s fallback blend."
+            return String(localized: "Automix times transitions; this sets the \(crossfade)s fallback blend.")
         }
         if crossfade == 0 {
-            return "Off: gapless playback. Raise to blend tracks."
+            return String(localized: "Off: gapless playback. Raise to blend tracks.")
         }
-        return "Blends \(crossfade)s between tracks."
+        return String(localized: "Blends \(crossfade)s between tracks.")
     }
 
     /// What the Skip Silence row says, adaptive to the sound mode and to how it
     /// interacts with the transition settings around it.
     private var skipSilenceSubtitle: String {
         if controller.soundMode == "TRANSPARENT" {
-            return "Inactive in Transparent mode. Choose Enhanced."
+            return String(localized: "Inactive in Transparent mode. Choose Enhanced.")
         }
         if controller.soundMode == "DYNAMIC" {
-            return "Inactive in Dynamic mode. Choose Enhanced."
+            return String(localized: "Inactive in Dynamic mode. Choose Enhanced.")
         }
         if let bypass = controller.settingsAudioReadout.processingBypass {
-            return "Inactive: \(bypass)"
+            return String(localized: "Inactive: \(bypass)")
         }
         if skipSilence {
-            return "Trims dead air before transitions."
+            return String(localized: "Trims dead air before transitions.")
         }
-        return "Trims silence gaps before transitions."
+        return String(localized: "Trims silence gaps before transitions.")
     }
 
     private var automixSubtitle: String {
-        if let bypass = controller.settingsAudioReadout.processingBypass { return "Inactive: " + bypass }
-        guard automix else { return "Blends transitions automatically when enabled." }
-        if AutomixModelStore.shared.beatAvailable { return "Blends transitions from each track's timing." }
-        return "Uses tempo analysis. Install the beat model under Advanced."
+        if let bypass = controller.settingsAudioReadout.processingBypass { return String(localized: "Inactive: ") + bypass }
+        guard automix else { return String(localized: "Blends transitions automatically when enabled.") }
+        if AutomixModelStore.shared.beatAvailable { return String(localized: "Blends transitions from each track's timing.") }
+        return String(localized: "Uses tempo analysis. Install the beat model under Advanced.")
     }
 
     func buildAutomixAdvancedRows(_ rows: inout SettingsRows) {
@@ -297,7 +297,7 @@ extension SettingsView {
                 SettingsLine(
                     glyph: .cpu,
                     title: "Automix Performance",
-                    subtitle: "Up to \(controller.automixInferenceThreads) inference worker\(controller.automixInferenceThreads == 1 ? "" : "s")"
+                    subtitle: String(localized: "Up to \(controller.automixInferenceThreads) inference workers")
                 ) {
                     Text(Self.automixPerfLabel(automixPerf))
                         .foregroundStyle(DS.Palette.textSubdued)
@@ -310,7 +310,7 @@ extension SettingsView {
             } label: {
                 SettingsLine(
                     glyph: .models,
-                    title: "Automix Models",
+                    title: String(localized: "Automix Models"),
                     subtitle: Self.automixModelsSubtitle
                 ) {
                     EmptyView()
@@ -321,9 +321,9 @@ extension SettingsView {
 
     private static func automixPerfLabel(_ mode: String) -> String {
         switch mode {
-        case "EFFICIENT": return "Efficient"
-        case "PERFORMANCE": return "Performance"
-        default: return "Balanced"
+        case "EFFICIENT": return String(localized: "Efficient")
+        case "PERFORMANCE": return String(localized: "Performance")
+        default: return String(localized: "Balanced")
         }
     }
 
@@ -335,7 +335,7 @@ extension SettingsView {
     private static var automixModelsSubtitle: String {
         let store = AutomixModelStore.shared
         if store.isUsingPreviousGraph(.beat) || store.isUsingPreviousGraph(.beatCoreML) || store.isUsingPreviousGraph(.vocals) {
-            return "Update available. Using previous version, \(AutomixModelStore.bytes(store.totalBytesOnDisk)) on disk"
+            return String(localized: "Update available. Using previous version, \(AutomixModelStore.bytes(store.totalBytesOnDisk)) on disk")
         }
         let beat = store.status(of: .beat).isInstalled
         let vocals = store.status(of: .vocals).isInstalled
@@ -343,18 +343,18 @@ extension SettingsView {
         switch (beat, vocals) {
         case (true, true):
             if accelerated {
-                return "All models installed, Core ML accelerated, \(AutomixModelStore.bytes(store.totalBytesOnDisk)) on disk"
+                return String(localized: "All models installed, Core ML accelerated, \(AutomixModelStore.bytes(store.totalBytesOnDisk)) on disk")
             }
-            return "All models installed, \(AutomixModelStore.bytes(store.totalBytesOnDisk)) on disk"
+            return String(localized: "All models installed, \(AutomixModelStore.bytes(store.totalBytesOnDisk)) on disk")
         case (true, false):
             if accelerated {
-                return "Beat model installed with Core ML. Add vocals for clash avoidance."
+                return String(localized: "Beat model installed with Core ML. Add vocals for clash avoidance.")
             }
-            return "Beat model installed. Add vocals for clash avoidance."
+            return String(localized: "Beat model installed. Add vocals for clash avoidance.")
         case (false, true):
-            return "Vocal model installed. Automix uses tempo analysis."
+            return String(localized: "Vocal model installed. Automix uses tempo analysis.")
         case (false, false):
-            return "Not installed. Automix uses tempo analysis."
+            return String(localized: "Not installed. Automix uses tempo analysis.")
         }
     }
 

@@ -308,7 +308,7 @@ struct LibraryLandingView: View {
             // 1. Recently Played
             if filter == .all, !historySongs.isEmpty {
                 songPreviewShelf(.libraryYouTube,
-                    title: "Recently Played",
+                    title: String(localized: "Recently Played"),
                     songs: Array(historySongs.prefix(10)),
                     queue: Array(historySongs.prefix(20)),
                     context: "Recently Played",
@@ -320,22 +320,22 @@ struct LibraryLandingView: View {
 
             // 2. Artists
             if shows(.artists), let artistsShelf, !artistsShelf.items.isEmpty {
-                cardPreviewShelf(.libraryArtists, title: "Artists", items: Array(artistsShelf.items.prefix(10)), circular: true) {
+                cardPreviewShelf(.libraryArtists, title: String(localized: "Artists"), items: Array(artistsShelf.items.prefix(10)), circular: true) {
                     UnifiedArtistsView()
                 }
             } else if filter == .artists {
-                emptyCategory(.libraryArtists, title: "Artists", message: "Artists you follow show up here.") {
+                emptyCategory(.libraryArtists, title: String(localized: "Artists"), message: "Artists you follow show up here.") {
                     UnifiedArtistsView()
                 }
             }
 
             // 3. Albums
             if shows(.albums), let albumsShelf, !albumsShelf.items.isEmpty {
-                cardPreviewShelf(.libraryAlbums, title: "Albums", items: Array(albumsShelf.items.prefix(10))) {
+                cardPreviewShelf(.libraryAlbums, title: String(localized: "Albums"), items: Array(albumsShelf.items.prefix(10))) {
                     UnifiedAlbumsView()
                 }
             } else if filter == .albums {
-                emptyCategory(.libraryAlbums, title: "Albums", message: "Albums you save show up here.") {
+                emptyCategory(.libraryAlbums, title: String(localized: "Albums"), message: "Albums you save show up here.") {
                     UnifiedAlbumsView()
                 }
             }
@@ -343,7 +343,7 @@ struct LibraryLandingView: View {
             // 4. Songs
             if shows(.songs), !librarySongs.isEmpty {
                 songPreviewShelf(.librarySongs,
-                    title: "Songs",
+                    title: String(localized: "Songs"),
                     songs: Array(librarySongs.prefix(10)),
                     queue: Array(librarySongs.prefix(20)),
                     context: "Songs",
@@ -352,17 +352,17 @@ struct LibraryLandingView: View {
                     UnifiedSongsView()
                 }
             } else if filter == .songs {
-                emptyCategory(.librarySongs, title: "Songs", message: "Songs you add to your library show up here.") {
+                emptyCategory(.librarySongs, title: String(localized: "Songs"), message: "Songs you add to your library show up here.") {
                     UnifiedSongsView()
                 }
             }
 
             // 5. Subscriptions
             if filter == .all, let subscriptionsShelf, !subscriptionsShelf.items.isEmpty {
-                cardPreviewShelf(.librarySubscriptions, title: "Subscriptions", items: Array(subscriptionsShelf.items.prefix(10)), circular: true) {
+                cardPreviewShelf(.librarySubscriptions, title: String(localized: "Subscriptions"), items: Array(subscriptionsShelf.items.prefix(10)), circular: true) {
                     SavedShelfView(
                         shelfName: "Subscriptions",
-                        title: "Subscriptions",
+                        title: String(localized: "Subscriptions"),
                         emptySubtitle: "Channels you subscribe to show up here."
                     )
                 }
@@ -370,7 +370,7 @@ struct LibraryLandingView: View {
 
             // 6. Made for You
             if filter == .all, !madeForYouCards.isEmpty {
-                cardPreviewShelf(.libraryMadeForYou, title: "Made for You", items: Array(madeForYouCards.prefix(10))) {
+                cardPreviewShelf(.libraryMadeForYou, title: String(localized: "Made for You"), items: Array(madeForYouCards.prefix(10))) {
                     MadeForYouView()
                 }
             }
@@ -531,15 +531,15 @@ struct LibraryLandingView: View {
     private var downloadsShelf: some View {
         let tracks = Array(downloadStore.items.prefix(10))
         return VStack(alignment: .leading, spacing: 10) {
-            shelfHeader(.libraryDownloads, title: "Downloads") {
+            shelfHeader(.libraryDownloads, title: String(localized: "Downloads")) {
                 DownloadsView()
             }
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: tileGap) {
                     if tracks.isEmpty {
                         destinationHeroTile(.libraryDownloads,
-                            title: "Downloads",
-                            subtitle: "Offline library",
+                            title: String(localized: "Downloads"),
+                            subtitle: String(localized: "Offline library"),
                             symbol: "arrow.down",
                             colors: [
                                 Color(red: 0.24, green: 0.14, blue: 0.18),
@@ -588,15 +588,15 @@ struct LibraryLandingView: View {
     private var onDeviceShelf: some View {
         let tracks = Array(local.visibleTracks.prefix(10))
         return VStack(alignment: .leading, spacing: 10) {
-            shelfHeader(.libraryOnDevice, title: "On Device") {
+            shelfHeader(.libraryOnDevice, title: String(localized: "On Device")) {
                 OnDeviceView()
             }
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: tileGap) {
                     if tracks.isEmpty {
                         destinationHeroTile(.libraryOnDevice,
-                            title: "On Device",
-                            subtitle: "Local music",
+                            title: String(localized: "On Device"),
+                            subtitle: String(localized: "Local music"),
                             symbol: "music.note.house",
                             colors: [
                                 Color(red: 0.12, green: 0.22, blue: 0.20),
@@ -631,7 +631,7 @@ struct LibraryLandingView: View {
 
     private func playlistsShelf(_ shelf: FeedShelf) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            shelfHeader(.libraryPlaylists, title: "Playlists") {
+            shelfHeader(.libraryPlaylists, title: String(localized: "Playlists")) {
                 SavedPlaylistsView()
             }
             ScrollView(.horizontal, showsIndicators: false) {
@@ -660,7 +660,7 @@ struct LibraryLandingView: View {
                 LazyHStack(alignment: .top, spacing: tileGap) {
                     destinationHeroTile(.libraryWebDav,
                         title: "WebDAV",
-                        subtitle: "Remote library",
+                        subtitle: String(localized: "Remote library"),
                         symbol: "cloud",
                         colors: [
                             Color(red: 0.14, green: 0.18, blue: 0.26),
@@ -962,7 +962,7 @@ struct LikedMusicTile: View {
 
     var body: some View {
         PushLink {
-            DetailView(browseId: "VLLM", initialTitle: "Liked Music")
+            DetailView(browseId: "VLLM", initialTitle: String(localized: "Liked Music"))
         } label: {
             VStack(alignment: .leading, spacing: 8) {
                 LikedMusicArtwork(side: side)

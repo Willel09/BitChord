@@ -31,7 +31,7 @@ enum BackupStore {
         #if os(iOS)
         return UIDevice.current.name
         #else
-        return Host.current().localizedName ?? "This Mac"
+        return Host.current().localizedName ?? String(localized: "This Mac")
         #endif
     }
 
@@ -176,7 +176,7 @@ enum BackupStore {
         do {
             try captureRollback()
         } catch {
-            let message = "Couldn't keep a rollback snapshot, so nothing was changed. \(error.localizedDescription)"
+            let message = String(localized: "Couldn't keep a rollback snapshot, so nothing was changed. \(error.localizedDescription)")
             BackupSettingsStore.shared.recordError(message)
             return BackupRestoreReport(error: message)
         }
@@ -259,9 +259,9 @@ enum BackupStore {
               let data = try? Data(contentsOf: rollbackURL),
               let parsed = try? BackupSnapshotCodec.parse(data: data) else { return nil }
         let p = parsed.preview
-        let when = p.exportedAt.map { BackupSnapshotCodec.dateText($0) } ?? p.exportedAtText ?? "an earlier time"
-        let months = p.monthCount.map { "\($0) months" } ?? "no listening"
-        return "Snapshot of \(p.deviceName) from \(when) · \(months) · \(p.settingsCount) settings"
+        let when = p.exportedAt.map { BackupSnapshotCodec.dateText($0) } ?? p.exportedAtText ?? String(localized: "an earlier time")
+        let months = p.monthCount.map { String(localized: "\($0) months") } ?? String(localized: "no listening")
+        return String(localized: "Snapshot of \(p.deviceName) from \(when) · \(months) · \(p.settingsCount) settings")
     }
 
     /// Puts the rollback snapshot back and discards it: one level of undo,
@@ -270,7 +270,7 @@ enum BackupStore {
         guard let data = try? Data(contentsOf: rollbackURL),
               let parsed = try? BackupSnapshotCodec.parse(data: data),
               parsed.preview.refusal == nil else {
-            let message = "The rollback snapshot could not be read; nothing was changed."
+            let message = String(localized: "The rollback snapshot could not be read; nothing was changed.")
             BackupSettingsStore.shared.recordError(message)
             return BackupRestoreReport(error: message)
         }
@@ -311,8 +311,8 @@ struct BackupSnapshotInfo: Identifiable {
         var parts: [String] = []
         if let exportedAt { parts.append(BackupSnapshotCodec.dateText(exportedAt)) }
         else if let exportedAtText { parts.append(exportedAtText) }
-        if let monthCount { parts.append("\(monthCount) months") }
-        parts.append("\(settingsCount) settings")
+        if let monthCount { parts.append(String(localized: "\(monthCount) months")) }
+        parts.append(String(localized: "\(settingsCount) settings"))
         if let size = BackupSnapshotCodec.sizeText(sizeBytes) { parts.append(size) }
         if isLegacy { parts.append("legacy") }
         return parts.joined(separator: " · ")
@@ -412,9 +412,9 @@ final class BackupSettingsStore {
 
     func recordImport(deviceName: String, months: Int, settings: Int, sourceVersion: String) {
         defaults.set(Date().timeIntervalSince1970, forKey: Keys.lastImportAt)
-        let from = sourceVersion.isEmpty ? deviceName : "\(deviceName) (written by \(sourceVersion))"
+        let from = sourceVersion.isEmpty ? deviceName : String(localized: "\(deviceName) (written by \(sourceVersion))")
         defaults.set(
-            "Last restore: \(BackupSnapshotCodec.dateText(Date())) from \(from) · \(months) months · \(settings) settings",
+            String(localized: "Last restore: \(BackupSnapshotCodec.dateText(Date())) from \(from) · \(months) months · \(settings) settings"),
             forKey: Keys.lastImportSummary
         )
         defaults.removeObject(forKey: Keys.lastError)
@@ -422,7 +422,7 @@ final class BackupSettingsStore {
 
     func recordRollback() {
         defaults.set(Date().timeIntervalSince1970, forKey: Keys.lastRollbackAt)
-        defaults.set("Rolled back: \(BackupSnapshotCodec.dateText(Date()))", forKey: Keys.lastImportSummary)
+        defaults.set(String(localized: "Rolled back: \(BackupSnapshotCodec.dateText(Date()))"), forKey: Keys.lastImportSummary)
         defaults.removeObject(forKey: Keys.lastError)
     }
 

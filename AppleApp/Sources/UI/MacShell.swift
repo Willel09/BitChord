@@ -29,7 +29,7 @@ enum MacInspectorKind: String, Identifiable {
     var id: String { rawValue }
 
     var label: String {
-        self == .lyrics ? "Lyrics" : "Queue"
+        self == .lyrics ? String(localized: "Lyrics") : String(localized: "Queue")
     }
 }
 
@@ -501,7 +501,7 @@ private struct MacAccountToolbarButton: View {
                         if let image, let icon = Self.toolbarIcon(image) {
                             Image(nsImage: icon).renderingMode(.original)
                         } else {
-                            Avatar(url: nil, name: auth.accountName ?? "Account", side: 24, host: .macToolbar)
+                            Avatar(url: nil, name: auth.accountName ?? String(localized: "Account"), side: 24, host: .macToolbar)
                         }
                     }
                     .frame(width: 24, height: 24)

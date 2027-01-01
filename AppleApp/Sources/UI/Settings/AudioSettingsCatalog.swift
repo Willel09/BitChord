@@ -5,18 +5,18 @@ enum AudioSettingsPage: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .source: return "Source Quality"
-        case .processing: return "Sound Processing"
-        case .output: return "Current Output"
-        case .technical: return "Technical Audio & DAC"
+        case .source: return String(localized: "Source Quality")
+        case .processing: return String(localized: "Sound Processing")
+        case .output: return String(localized: "Current Output")
+        case .technical: return String(localized: "Technical Audio & DAC")
         }
     }
     var detail: String {
         switch self {
-        case .source: return "Sources and the quality requested on Wi-Fi and mobile data"
-        case .processing: return "Sound mode, normalization, equalizer and spatial effects"
-        case .output: return "The decoded track, output route and processing actually in use"
-        case .technical: return "PCM precision, sample-rate matching and exclusive output"
+        case .source: return String(localized: "Sources and the quality requested on Wi-Fi and mobile data")
+        case .processing: return String(localized: "Sound mode, normalization, equalizer and spatial effects")
+        case .output: return String(localized: "The decoded track, output route and processing actually in use")
+        case .technical: return String(localized: "PCM precision, sample-rate matching and exclusive output")
         }
     }
 }
@@ -37,26 +37,26 @@ enum AudioSettingsItem: String, CaseIterable, Identifiable {
     }
     var title: String {
         switch self {
-        case .sources: return "Sources"
-        case .wifi: return "On Wi-Fi"
-        case .cellular: return "On Mobile Data"
-        case .ytmCodec: return "YouTube Music Codec"
-        case .soundMode: return "Sound Mode"
-        case .clarityPreset: return "Clarity Preset"
-        case .clarityMix: return "Clarity Mix"
-        case .normalization: return "Loudness Normalization"
-        case .spatial: return "BitChord spatial effect"
-        case .equalizer: return "Equalizer"
-        case .dolby: return "Dolby Atmos"
-        case .requested: return "Requested Quality"
-        case .decoded: return "Decoded Audio"
-        case .device: return "Output Device"
-        case .activeProcessing: return "Active Processing"
-        case .pipeline: return "Audio Pipeline"
+        case .sources: return String(localized: "Sources")
+        case .wifi: return String(localized: "On Wi-Fi")
+        case .cellular: return String(localized: "On Mobile Data")
+        case .ytmCodec: return String(localized: "YouTube Music Codec")
+        case .soundMode: return String(localized: "Sound Mode")
+        case .clarityPreset: return String(localized: "Clarity Preset")
+        case .clarityMix: return String(localized: "Clarity Mix")
+        case .normalization: return String(localized: "Loudness Normalization")
+        case .spatial: return String(localized: "BitChord spatial effect")
+        case .equalizer: return String(localized: "Equalizer")
+        case .dolby: return String(localized: "Dolby Atmos")
+        case .requested: return String(localized: "Requested Quality")
+        case .decoded: return String(localized: "Decoded Audio")
+        case .device: return String(localized: "Output Device")
+        case .activeProcessing: return String(localized: "Active Processing")
+        case .pipeline: return String(localized: "Audio Pipeline")
         case .technical: return AudioSettingsPage.technical.title
-        case .pcm: return "Output Precision"
-        case .sampleRate: return "Match Source Sample Rate"
-        case .bitPerfect: return "Bit-perfect Output"
+        case .pcm: return String(localized: "Output Precision")
+        case .sampleRate: return String(localized: "Match Source Sample Rate")
+        case .bitPerfect: return String(localized: "Bit-perfect Output")
         case .usb: return "Prefer USB DAC"
         }
     }
@@ -100,39 +100,39 @@ struct AudioSettingsReadout {
     var activeStages: [String] = []
 
     var processingBypass: String? {
-        if appleRenderer { return "Apple’s Dolby renderer handles this track; BitChord’s PCM effects are bypassed." }
-        if loaded && outputStarted && bitPerfectActive { return "Exclusive bit-perfect output bypasses BitChord’s volume, effects and transitions." }
+        if appleRenderer { return String(localized: "Apple’s Dolby renderer handles this track; BitChord’s PCM effects are bypassed.") }
+        if loaded && outputStarted && bitPerfectActive { return String(localized: "Exclusive bit-perfect output bypasses BitChord’s volume, effects and transitions.") }
         return nil
     }
     func bitPerfectStatus(requested: Bool) -> String {
-        guard loaded else { return "Play a track to check exclusive output." }
-        if appleRenderer { return "Inactive · Apple’s Dolby renderer is in use." }
-        guard outputStarted else { return "Waiting for the output device." }
-        if bitPerfectActive { return "Active · exclusive integer PCM confirmed by CoreAudio." }
-        guard requested else { return "Off · standard CoreAudio output." }
+        guard loaded else { return String(localized: "Play a track to check exclusive output.") }
+        if appleRenderer { return String(localized: "Inactive · Apple’s Dolby renderer is in use.") }
+        guard outputStarted else { return String(localized: "Waiting for the output device.") }
+        if bitPerfectActive { return String(localized: "Active · exclusive integer PCM confirmed by CoreAudio.") }
+        guard requested else { return String(localized: "Off · standard CoreAudio output.") }
         if !bitPerfectReason.isEmpty && bitPerfectReason != "Bit-perfect output is off" { return "Inactive · \(bitPerfectReason)" }
-        return "Inactive · requires a supported lossless stereo track and a direct output that grants exclusive access."
+        return String(localized: "Inactive · requires a supported lossless stereo track and a direct output that grants exclusive access.")
     }
     func sampleRateStatus(requested: Bool) -> String {
         guard loaded && !appleRenderer && outputStarted && sourceRate > 0 && outputRate > 0 else {
-            return "The actual rate is shown when native PCM playback opens the output."
+            return String(localized: "The actual rate is shown when native PCM playback opens the output.")
         }
-        if sourceRate == outputRate { return "Currently matched · \(outputRate) Hz. The system may also choose this rate automatically." }
+        if sourceRate == outputRate { return String(localized: "Currently matched · \(outputRate) Hz. The system may also choose this rate automatically.") }
         let conversion = "\(sourceRate) → \(outputRate) Hz"
-        return requested ? "Requested native rate; current output is \(conversion). The route may keep a fixed rate." : "Currently resampling · \(conversion)."
+        return requested ? String(localized: "Requested native rate; current output is \(conversion). The route may keep a fixed rate.") : String(localized: "Currently resampling · \(conversion).")
     }
     func stageStatus(_ stage: String) -> String {
         if let processingBypass { return processingBypass }
-        guard loaded else { return "Stored preference · play a track to check its effect." }
-        return activeStages.contains(stage) ? "Active in the current audio path." : "Not active in the current audio path."
+        guard loaded else { return String(localized: "Stored preference · play a track to check its effect.") }
+        return activeStages.contains(stage) ? String(localized: "Active in the current audio path.") : String(localized: "Not active in the current audio path.")
     }
     static func pcmLabel(_ mode: String) -> String {
         switch mode {
-        case "FLOAT_32": return "Float 32"
-        case "PCM_16": return "PCM 16"
-        case "PCM_24": return "PCM 24"
-        case "": return "Not reported"
-        default: return "Unknown format (\(mode))"
+        case "FLOAT_32": return String(localized: "Float 32")
+        case "PCM_16": return String(localized: "PCM 16")
+        case "PCM_24": return String(localized: "PCM 24")
+        case "": return String(localized: "Not reported")
+        default: return String(localized: "Unknown format (\(mode))")
         }
     }
 }

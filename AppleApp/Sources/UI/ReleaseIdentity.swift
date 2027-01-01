@@ -3,7 +3,7 @@ import Foundation
 struct ReleaseIdentity: Equatable {
     let version: String
     let build: Int?
-    var label: String { build.map { "\(version) (build \($0))" } ?? version }
+    var label: String { build.map { String(localized: "\(version) (build \($0))") } ?? version }
     var key: String { build.map { "\(version)-build\($0)" } ?? version }
     enum Comparison { case newer, same, older, unknownBuild }
     func compared(to current: ReleaseIdentity) -> Comparison? {

@@ -80,10 +80,10 @@ struct SMBShare: Identifiable, Equatable {
     /// A short label for a shelf tile or a share row.
     var stateLabel: String {
         switch state {
-        case .loading: "Scanning…"
-        case .empty: "No audio files"
-        case .loaded: trackCount == 1 ? "1 track" : "\(trackCount) tracks"
-        case .failed: "Not reachable"
+        case .loading: String(localized: "Scanning…")
+        case .empty: String(localized: "No audio files")
+        case .loaded: String(localized: "\(trackCount) tracks")
+        case .failed: String(localized: "Not reachable")
         }
     }
 }
@@ -247,7 +247,7 @@ final class SMBStore {
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = false
-        panel.message = "Choose a folder on your network share. Mount the share in Finder first (Go → Connect to Server)."
+        panel.message = String(localized: "Choose a folder on your network share. Mount the share in Finder first (Go → Connect to Server).")
         panel.directoryURL = URL(fileURLWithPath: "/Volumes", isDirectory: true)
         guard panel.runModal() == .OK, let url = panel.url else { return }
         addShare(url: url)
@@ -374,7 +374,7 @@ final class SMBStore {
               )
         else {
             return .failed(
-                "The share isn’t reachable. Mount it again in Finder or reconnect it in the Files app, then rescan."
+                String(localized: "The share isn’t reachable. Mount it again in Finder or reconnect it in the Files app, then rescan.")
             )
         }
 

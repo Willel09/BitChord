@@ -380,7 +380,7 @@ struct NowPlayingView: View {
     /// The compact source caption that sits over upstream's full-bleed cover.
     /// Nerd statistics stay in the deck; they are not the origin of playback.
     var playbackOriginCaption: String? {
-        playbackOriginName.map { "Playing from \($0)" }
+        playbackOriginName.map { String(localized: "Playing from \($0)") }
     }
 
     /// Just the origin's name ("Local files", a playlist), for the player's
@@ -394,7 +394,7 @@ struct NowPlayingView: View {
         if let context = controller.playbackContext, !context.isEmpty {
             return context
         }
-        if current.isLocal { return "Local files" }
+        if current.isLocal { return String(localized: "Local files") }
         if current.source.hasPrefix("yt:") { return "YouTube" }
         guard !current.source.isEmpty else { return nil }
         return current.source

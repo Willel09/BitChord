@@ -73,7 +73,7 @@ struct AccountIntegrationsView: View {
                     HStack(spacing: 14) {
                         accountAvatar
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(auth.accountName ?? "Signed in")
+                            Text(auth.accountName ?? String(localized: "Signed in"))
                                 .font(.headline)
                             if let email = auth.accountEmail, !email.isEmpty {
                                 Text(email)
@@ -98,10 +98,10 @@ struct AccountIntegrationsView: View {
                         } label: {
                             SettingsLine(
                                 glyph: .listenAs,
-                                title: "Listen As",
+                                title: String(localized: "Listen As"),
                                 subtitle: auth.listeningAs?.activeProfile?.subtitle
                                     ?? auth.listeningAs?.displayName
-                                    ?? "Signed in"
+                                    ?? String(localized: "Signed in")
                             ) {
                                 EmptyView()
                             }
@@ -137,7 +137,7 @@ struct AccountIntegrationsView: View {
                 } label: {
                     SettingsLine(
                         glyph: .discord,
-                        title: "Discord",
+                        title: String(localized: "Discord"),
                         subtitle: discordSubtitle
                     ) {
                         EmptyView()
@@ -209,8 +209,8 @@ struct AccountIntegrationsView: View {
                     .textContentType(.password)
                 SettingsSliderRow(
                     glyph: .scrobbleMinDuration,
-                    title: "Minimum duration",
-                    subtitle: "Songs shorter than this won't scrobble",
+                    title: String(localized: "Minimum duration"),
+                    subtitle: String(localized: "Songs shorter than this won't scrobble"),
                     valueText: "\(Int(scrobbleMin))s",
                     value: $scrobbleMin,
                     range: 10...120,
@@ -218,8 +218,8 @@ struct AccountIntegrationsView: View {
                 )
                 SettingsSliderRow(
                     glyph: .scrobbleAfter,
-                    title: "Scrobble after",
-                    subtitle: "Fraction of the track before a scrobble is sent",
+                    title: String(localized: "Scrobble after"),
+                    subtitle: String(localized: "Fraction of the track before a scrobble is sent"),
                     valueText: "\(Int(scrobblePercent * 100))%",
                     value: $scrobblePercent,
                     range: 0.25...0.9,
@@ -227,8 +227,8 @@ struct AccountIntegrationsView: View {
                 )
                 SettingsSliderRow(
                     glyph: .scrobbleDelayCap,
-                    title: "Scrobble delay cap",
-                    subtitle: "Cap on scrobble delay in seconds",
+                    title: String(localized: "Scrobble delay cap"),
+                    subtitle: String(localized: "Cap on scrobble delay in seconds"),
                     valueText: "\(Int(scrobbleMax))s",
                     value: $scrobbleMax,
                     range: 30...480,
@@ -256,7 +256,7 @@ struct AccountIntegrationsView: View {
                 } label: {
                     SettingsLine(
                         glyph: .listenBrainz,
-                        title: "Resonance",
+                        title: String(localized: "Resonance"),
                         subtitle: resonanceSubtitle
                     ) {
                         EmptyView()
@@ -364,16 +364,16 @@ struct AccountIntegrationsView: View {
             !resonanceServer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && !resonanceUsername.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && !resonanceApiKey.isEmpty
-        if resonanceEnabled && configured { return "Signed in as \(resonanceUsername)" }
-        if configured { return "Configured, scrobbling off" }
-        return "Scrobble to your own server"
+        if resonanceEnabled && configured { return String(localized: "Signed in as \(resonanceUsername)") }
+        if configured { return String(localized: "Configured, scrobbling off") }
+        return String(localized: "Scrobble to your own server")
     }
 
     private var discordSubtitle: String {
-        if discordToken.isEmpty { return "Tap to connect" }
-        if !discordRpc { return "Connected, presence off" }
-        if !discordName.isEmpty { return "Sharing as @\(discordName)" }
-        return "Sharing your listens"
+        if discordToken.isEmpty { return String(localized: "Tap to connect") }
+        if !discordRpc { return String(localized: "Connected, presence off") }
+        if !discordName.isEmpty { return String(localized: "Sharing as @\(discordName)") }
+        return String(localized: "Sharing your listens")
     }
 
     @ViewBuilder

@@ -84,7 +84,7 @@ struct CachedSongsView: View {
                                 albumName: cached.entry?.albumName ?? track?.album, isLocal: false,
                                 isExplicit: cached.entry?.isExplicit, isVideo: cached.entry?.isVideo ?? false)
                         }
-                        controller.play(queue, at: selected, context: "Cached songs", contextID: "cached:songs")
+                        controller.play(queue, at: selected, context: String(localized: "Cached songs"), contextID: "cached:songs")
                     } label: { row(entry) }
                         .buttonStyle(.plain)
                         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
@@ -99,7 +99,7 @@ struct CachedSongsView: View {
                         }
                 }
             } footer: {
-                Text("\(entries.count) \(entries.count == 1 ? "song" : "songs") · \(totalSize)")
+                Text(String(localized: "\(entries.count) songs") + " · \(totalSize)")
             }
         }
         .listStyle(.plain)

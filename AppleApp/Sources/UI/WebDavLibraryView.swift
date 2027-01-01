@@ -151,7 +151,7 @@ struct WebDavLibraryView: View {
     }
 
     private var conflictTitle: String {
-        conflicts.count == 1 ? "1 track in two places" : "\(conflicts.count) tracks in two places"
+        String(localized: "\(conflicts.count) tracks in two places")
     }
 
     /// Which share this is, and how much of it there is.
@@ -177,9 +177,7 @@ struct WebDavLibraryView: View {
     private var countLabel: String {
         let albums = store.albums.count
         let tracks = store.trackCount
-        let albumWord = albums == 1 ? "album" : "albums"
-        let trackWord = tracks == 1 ? "track" : "tracks"
-        return "\(albums) \(albumWord) · \(tracks) \(trackWord)"
+        return String(localized: "\(albums) albums") + " · " + String(localized: "\(tracks) tracks")
     }
 
     private func entry(for song: Song) -> QueueEntry { QueueEntry.from(song) }
@@ -215,7 +213,7 @@ private struct AlbumHeader: View {
             )
             .clipShape(.rect(cornerRadius: DS.Metrics.artRadius, style: .continuous))
             VStack(alignment: .leading, spacing: 1) {
-                Text(album.name ?? "Unknown album")
+                Text(album.name ?? String(localized: "Unknown album"))
                     .scaledFont(size: 15, weight: .semibold)
                     .foregroundStyle(DS.Palette.textPrimary)
                     .lineLimit(1)
@@ -343,7 +341,7 @@ struct WebDavConflictAlert: View {
                 }
                 Spacer(minLength: 8)
                 Button("Keep Both") {
-                    toast.show("Kept both copies of “\(conflict.title)”")
+                    toast.show(String(localized: "Kept both copies of “\(conflict.title)”"))
                     advance(deletingLocal: false, applyEverywhere: true)
                 }
                 .buttonStyle(LibraryPillButtonStyle())
@@ -377,11 +375,11 @@ struct WebDavConflictAlert: View {
         if let modified = conflict.localModified {
             parts.append(modified.formatted(date: .abbreviated, time: .omitted))
         }
-        return parts.isEmpty ? "Downloaded file" : parts.joined(separator: " · ")
+        return parts.isEmpty ? String(localized: "Downloaded file") : parts.joined(separator: " · ")
     }
 
     private var remoteDetail: String {
-        conflict.remoteAlbum ?? "On the share"
+        conflict.remoteAlbum ?? String(localized: "On the share")
     }
 
     /// Resolve this conflict and, when asked, the rest behind it.
@@ -401,8 +399,8 @@ struct WebDavConflictAlert: View {
             }
             DownloadStore.shared.refresh()
             toast.show(removed == 1
-                ? "Deleted the local copy of “\(conflict.title)”"
-                : "Deleted \(removed) local copies")
+                ? String(localized: "Deleted the local copy of “\(conflict.title)”")
+                : String(localized: "Deleted \(removed) local copies"))
         }
         if applyEverywhere {
             onDone(nil)

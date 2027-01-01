@@ -1183,7 +1183,7 @@ struct SongRow: View {
             if preferPlayNext {
                 Button {
                     (self.playNext ?? { controller.playNext(entry) })()
-                    toast.queueNotice("Playing next: \(entry.title)")
+                    toast.queueNotice(String(localized: "Playing next: \(entry.title)"))
                 } label: {
                     Label("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward")
                 }
@@ -1191,7 +1191,7 @@ struct SongRow: View {
             } else {
                 Button {
                     (self.addToQueue ?? { controller.addToQueue(entry) })()
-                    toast.queueNotice("Added to queue: \(entry.title)")
+                    toast.queueNotice(String(localized: "Added to queue: \(entry.title)"))
                 } label: {
                     Label("Queue", systemImage: "text.badge.plus")
                 }
@@ -1215,11 +1215,11 @@ struct SongRow: View {
                 Button {
                     switch DownloadStore.shared.download(entry) {
                     case .started:
-                        toast.show("Downloading \(entry.title)")
+                        toast.show(String(localized: "Downloading \(entry.title)"))
                     case .blockedByWifiOnly:
-                        toast.show("Downloads are limited to Wi-Fi. Turn that off in Settings to use mobile data.", kind: .failure)
+                        toast.show(String(localized: "Downloads are limited to Wi-Fi. Turn that off in Settings to use mobile data."), kind: .failure)
                     case .alreadyExists:
-                        toast.show("\(entry.title) is already downloading or downloaded", kind: .info)
+                        toast.show(String(localized: "\(entry.title) is already downloading or downloaded"), kind: .info)
                     case .ignoredLocalTrack:
                         break
                     }
@@ -1257,11 +1257,11 @@ struct SongRow: View {
             .accessibilityAction(named: "Play") { play() }
             .accessibilityAction(named: "Play Next") {
                 (playNext ?? { controller.playNext(entry) })()
-                toast.queueNotice("Playing next: \(entry.title)")
+                toast.queueNotice(String(localized: "Playing next: \(entry.title)"))
             }
             .accessibilityAction(named: "Add to Queue") {
                 (addToQueue ?? { controller.addToQueue(entry) })()
-                toast.queueNotice("Added to queue: \(entry.title)")
+                toast.queueNotice(String(localized: "Added to queue: \(entry.title)"))
             }
     }
 
@@ -1354,7 +1354,7 @@ struct SongRow: View {
             HStack(spacing: 4) {
                 Button {
                     (playNext ?? { controller.playNext(entry) })()
-                    toast.queueNotice("Playing next: \(entry.title)")
+                    toast.queueNotice(String(localized: "Playing next: \(entry.title)"))
                 } label: {
                     Image(systemName: "text.line.first.and.arrowtriangle.forward")
                         .frame(width: 32, height: 32)
@@ -1365,7 +1365,7 @@ struct SongRow: View {
                 .accessibilityLabel("Play Next")
                 Button {
                     (addToQueue ?? { controller.addToQueue(entry) })()
-                    toast.queueNotice("Added to queue: \(entry.title)")
+                    toast.queueNotice(String(localized: "Added to queue: \(entry.title)"))
                 } label: {
                     Image(systemName: "text.badge.plus")
                         .frame(width: 32, height: 32)
@@ -1473,9 +1473,9 @@ struct SongRow: View {
         if !entry.artist.isEmpty { parts.append(entry.artist) }
         if let duration = entry.durationText, !duration.isEmpty { parts.append(duration) }
         #if os(iOS)
-        if isStarred { parts.append("Starred") }
+        if isStarred { parts.append(String(localized: "Starred")) }
         #endif
-        if buffering { parts.append("Buffering") }
+        if buffering { parts.append(String(localized: "Buffering")) }
         if let activity = DownloadStore.shared.activity(for: entry) { parts.append(activity.label) }
         return parts.joined(separator: ", ")
     }
@@ -1566,7 +1566,7 @@ struct AutomixGlyph: View {
 struct ThinSlider: View {
     let value: Double
     let maximum: Double
-    var label: String = "Playback position"
+    var label: String = String(localized: "Playback position")
     var mixing: Bool = false
     var transitionWindow: ClosedRange<Double>? = nil
     var bestPartFraction: Double? = nil

@@ -99,34 +99,34 @@ enum FindYourMood: String, CaseIterable, Codable, Hashable, Identifiable {
 
     var displayName: String {
         switch self {
-        case .energy:        return "Energy"
-        case .relax:         return "Relax"
-        case .feelingBlue:   return "Feeling Blue"
-        case .feelGood:      return "Feel Good"
-        case .focus:         return "Focus"
-        case .heartbreak:    return "Heartbreak"
-        case .love:          return "Love"
-        case .afterHours:    return "After Hours"
-        case .aloneTime:     return "Alone Time"
-        case .chill:         return "Chill"
-        case .commuting:     return "Commuting"
-        case .eatingCooking: return "Eating & Cooking"
-        case .evening:       return "Evening"
-        case .fitness:       return "Fitness"
-        case .gaming:        return "Gaming"
-        case .home:          return "Home"
-        case .morning:       return "Morning"
-        case .motivation:    return "Motivation"
-        case .outdoors:      return "Outdoors"
-        case .party:         return "Party"
-        case .sleep:         return "Sleep"
-        case .social:        return "Social"
-        case .sports:        return "Sports"
-        case .summertime:    return "Summertime Sounds"
-        case .holiday:       return "Holiday"
-        case .weekend:       return "Weekend"
-        case .wellbeing:     return "Wellbeing"
-        case .work:          return "Work"
+        case .energy:        return String(localized: "Energy")
+        case .relax:         return String(localized: "Relax")
+        case .feelingBlue:   return String(localized: "Feeling Blue")
+        case .feelGood:      return String(localized: "Feel Good")
+        case .focus:         return String(localized: "Focus")
+        case .heartbreak:    return String(localized: "Heartbreak")
+        case .love:          return String(localized: "Love")
+        case .afterHours:    return String(localized: "After Hours")
+        case .aloneTime:     return String(localized: "Alone Time")
+        case .chill:         return String(localized: "Chill")
+        case .commuting:     return String(localized: "Commuting")
+        case .eatingCooking: return String(localized: "Eating & Cooking")
+        case .evening:       return String(localized: "Evening")
+        case .fitness:       return String(localized: "Fitness")
+        case .gaming:        return String(localized: "Gaming")
+        case .home:          return String(localized: "Home")
+        case .morning:       return String(localized: "Morning")
+        case .motivation:    return String(localized: "Motivation")
+        case .outdoors:      return String(localized: "Outdoors")
+        case .party:         return String(localized: "Party")
+        case .sleep:         return String(localized: "Sleep")
+        case .social:        return String(localized: "Social")
+        case .sports:        return String(localized: "Sports")
+        case .summertime:    return String(localized: "Summertime Sounds")
+        case .holiday:       return String(localized: "Holiday")
+        case .weekend:       return String(localized: "Weekend")
+        case .wellbeing:     return String(localized: "Wellbeing")
+        case .work:          return String(localized: "Work")
         }
     }
 

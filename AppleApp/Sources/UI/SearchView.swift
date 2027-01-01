@@ -31,11 +31,11 @@ struct RecentSearchEntity: Codable, Identifiable, Hashable {
 
     var typeLabel: String {
         switch entityType.uppercased() {
-        case "TRACK": return "Song"
-        case "ALBUM": return "Album"
-        case "ARTIST": return "Artist"
-        case "PLAYLIST": return "Playlist"
-        default: return subtitle.isEmpty ? "Search" : subtitle
+        case "TRACK": return String(localized: "Song")
+        case "ALBUM": return String(localized: "Album")
+        case "ARTIST": return String(localized: "Artist")
+        case "PLAYLIST": return String(localized: "Playlist")
+        default: return subtitle.isEmpty ? String(localized: "Search") : subtitle
         }
     }
 }
@@ -415,8 +415,8 @@ struct SearchView: View {
 
         var label: String {
             switch self {
-            case .all: return "All"
-            case .videos: return "Videos"
+            case .all: return String(localized: "All")
+            case .videos: return String(localized: "Videos")
             default: return rawValue.capitalized
             }
         }
@@ -438,7 +438,7 @@ struct SearchView: View {
 
         var label: String {
             switch self {
-            case .all: return "All"
+            case .all: return String(localized: "All")
             default: return rawValue.capitalized
             }
         }
@@ -1101,7 +1101,7 @@ struct SearchView: View {
                         }
                     }
                     if !matches.songs.isEmpty {
-                        librarySection("Songs") {
+                        librarySection(String(localized: "Songs")) {
                             let entries = matches.songs.map(Self.libraryEntry)
                             ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
                                 librarySongRow(entry) {
@@ -1111,7 +1111,7 @@ struct SearchView: View {
                         }
                     }
                     if !matches.device.isEmpty {
-                        librarySection("On This Device") {
+                        librarySection(String(localized: "On This Device")) {
                             let entries = matches.device.map(QueueEntry.from)
                             ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
                                 librarySongRow(entry) {
@@ -1121,13 +1121,13 @@ struct SearchView: View {
                         }
                     }
                     if !matches.artists.isEmpty {
-                        librarySection("Artists") { ForEach(matches.artists) { searchHitRow($0) } }
+                        librarySection(String(localized: "Artists")) { ForEach(matches.artists) { searchHitRow($0) } }
                     }
                     if !matches.albums.isEmpty {
-                        librarySection("Albums") { ForEach(matches.albums) { searchHitRow($0) } }
+                        librarySection(String(localized: "Albums")) { ForEach(matches.albums) { searchHitRow($0) } }
                     }
                     if !matches.playlists.isEmpty {
-                        librarySection("Playlists") { ForEach(matches.playlists) { searchHitRow($0) } }
+                        librarySection(String(localized: "Playlists")) { ForEach(matches.playlists) { searchHitRow($0) } }
                     }
                 }
                 .listStyle(.plain)
@@ -1379,11 +1379,11 @@ struct SearchView: View {
         let more = listHits.filter { $0.isBrowse && !["ARTIST", "ALBUM", "PLAYLIST"].contains($0.browseType?.uppercased() ?? "") }
 
         var list: [SearchSectionModel] = []
-        if !songs.isEmpty { list.append(SearchSectionModel(title: "Songs", hits: songs)) }
-        if !artists.isEmpty { list.append(SearchSectionModel(title: "Artists", hits: artists)) }
-        if !albums.isEmpty { list.append(SearchSectionModel(title: "Albums", hits: albums)) }
-        if !playlists.isEmpty { list.append(SearchSectionModel(title: "Playlists", hits: playlists)) }
-        if !more.isEmpty { list.append(SearchSectionModel(title: "More", hits: more)) }
+        if !songs.isEmpty { list.append(SearchSectionModel(title: String(localized: "Songs"), hits: songs)) }
+        if !artists.isEmpty { list.append(SearchSectionModel(title: String(localized: "Artists"), hits: artists)) }
+        if !albums.isEmpty { list.append(SearchSectionModel(title: String(localized: "Albums"), hits: albums)) }
+        if !playlists.isEmpty { list.append(SearchSectionModel(title: String(localized: "Playlists"), hits: playlists)) }
+        if !more.isEmpty { list.append(SearchSectionModel(title: String(localized: "More"), hits: more)) }
         return list
     }
 
@@ -1743,7 +1743,7 @@ struct SearchView: View {
                             .scaledFont(size: 15, weight: .semibold, relativeTo: .subheadline)
                             .foregroundStyle(DS.Palette.textPrimary)
                             .lineLimit(1)
-                        Text(isQuery ? "Search" : (entity.subtitle.isEmpty ? entity.typeLabel : "\(entity.subtitle) · \(entity.typeLabel)"))
+                        Text(isQuery ? String(localized: "Search") : (entity.subtitle.isEmpty ? entity.typeLabel : "\(entity.subtitle) · \(entity.typeLabel)"))
                             .scaledFont(size: 13, relativeTo: .footnote)
                             .foregroundStyle(DS.Palette.textSubdued)
                             .lineLimit(1)
@@ -2024,7 +2024,7 @@ struct SearchView: View {
             } catch {
                 guard !Task.isCancelled else { return }
                 AuthController.reportIfSessionExpired(error)
-                searchError = "Couldn't reach the music service. Check your connection and try again."
+                searchError = String(localized: "Couldn't reach the music service. Check your connection and try again.")
                 hits = []
                 searchContinuationToken = nil
                 loadMoreFailed = false
@@ -2061,7 +2061,7 @@ struct SearchView: View {
                 addonHits = found
             } catch {
                 guard !Task.isCancelled else { return }
-                addonError = "Couldn't reach your sources. \(error.localizedDescription)"
+                addonError = String(localized: "Couldn't reach your sources. \(error.localizedDescription)")
                 addonHits = []
             }
             searchingAddons = false

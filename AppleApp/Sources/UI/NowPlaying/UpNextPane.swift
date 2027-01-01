@@ -124,7 +124,7 @@ struct UpNextPane: View {
                                 .listRowSeparator(.hidden)
                         }
                         if !filteredHistoryRows.isEmpty {
-                            sectionHeader(Text("Previously Played"), accessibilityTitle: "Previously Played", count: filteredHistoryRows.count, expanded: $historyExpanded, section: .history)
+                            sectionHeader(Text("Previously Played"), accessibilityTitle: String(localized: "Previously Played"), count: filteredHistoryRows.count, expanded: $historyExpanded, section: .history)
                             if historyExpanded {
                                 ForEach(filteredHistoryRows) { item in
                                     historyQueueRow(item)
@@ -830,18 +830,18 @@ struct UpNextPane: View {
     /// VoiceOver value for the Repeat pill: the current cycle step.
     private var repeatAccessibilityValue: String {
         switch controller.repeatMode {
-        case .off: "Off"
-        case .all: "Repeat all"
-        case .one: "Repeat one"
+        case .off: String(localized: "Off")
+        case .all: String(localized: "Repeat all")
+        case .one: String(localized: "Repeat one")
         }
     }
 
     /// macOS tooltip for the Repeat pill, naming the current cycle step.
     private var repeatHelpText: String {
         switch controller.repeatMode {
-        case .off: "Repeat off"
-        case .all: "Repeat all"
-        case .one: "Repeat one"
+        case .off: String(localized: "Repeat off")
+        case .all: String(localized: "Repeat all")
+        case .one: String(localized: "Repeat one")
         }
     }
 
@@ -1101,7 +1101,7 @@ struct UpNextPane: View {
                         if controller.current?.smartSuggestion == true {
                             SmartShuffleMark()
                         }
-                        Text(controller.current?.title ?? "Nothing playing")
+                        Text(controller.current?.title ?? String(localized: "Nothing playing"))
                             .scaledFont(size: 16, weight: .semibold)
                             // Green as text, on the dark queue surface only.
                             .foregroundStyle(controller.current == nil ? DS.Palette.textPrimary : DS.Palette.accent)
@@ -1127,7 +1127,7 @@ struct UpNextPane: View {
             GlassCircleButton(
                 system: controller.isLiked ? "heart.fill" : "heart",
                 selected: controller.isLiked,
-                label: controller.isLiked ? "Remove Like" : "Like"
+                label: controller.isLiked ? String(localized: "Remove Like") : String(localized: "Like")
             ) { controller.heartTapped(appModel: appModel) }
         }
         Menu {
@@ -1261,7 +1261,7 @@ struct QueuePlaylistPickerSheet: View {
     @State private var error: String?
 
     private var videoIDs: [String] { entries.compactMap { $0.videoId } }
-    private var entryNoun: String { entries.count == 1 ? "song" : "songs" }
+    private var entryNoun: String { String(localized: "\(entries.count) songs") }
 
     var body: some View {
         NavigationStack {
@@ -1327,14 +1327,14 @@ struct QueuePlaylistPickerSheet: View {
     /// refused, so a partial success is not reported as a whole one.
     private func addToSelected() {
         guard !videoIDs.isEmpty else {
-            error = "There are no playable songs to add."
+            error = String(localized: "There are no playable songs to add.")
             return
         }
         adding = true
         error = nil
         let ids = selected
-        let noun = ids.count == 1 ? "playlist" : "playlists"
-        let message = "Added \(entries.count) \(entryNoun) to \(ids.count) \(noun)"
+        let noun = String(localized: "\(ids.count) playlists")
+        let message = String(localized: "Added \(entryNoun) to \(noun)")
         Task {
             let failures = await add(videoIDs, to: ids)
             await finish(failures, successMessage: message)
@@ -1346,21 +1346,21 @@ struct QueuePlaylistPickerSheet: View {
     private func createPlaylist() {
         let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, !videoIDs.isEmpty else {
-            error = "There are no playable songs to add."
+            error = String(localized: "There are no playable songs to add.")
             return
         }
         adding = true
         error = nil
         let selectedPrivacy = privacy
         let ids = videoIDs
-        let message = "Added \(entries.count) \(entryNoun) to \(name)"
+        let message = String(localized: "Added \(entryNoun) to \(name)")
         Task {
             guard let json = await LibraryActions.createPlaylist(
                 title: name, privacy: selectedPrivacy, videoId: ids[0]
             ), let playlistID = Self.playlistID(from: json) else {
                 adding = false
-                error = "Couldn't create \(name)."
-                toast.show(error ?? "Couldn't create playlist.", kind: .failure)
+                error = String(localized: "Couldn't create \(name).")
+                toast.show(error ?? String(localized: "Couldn't create playlist."), kind: .failure)
                 return
             }
             title = ""
@@ -1395,10 +1395,10 @@ struct QueuePlaylistPickerSheet: View {
         adding = false
         let names = playlists.filter { failures.contains($0.playlistId) }.map(\.title)
         error = names.isEmpty
-            ? "Couldn't add to the selected playlist."
-            : "Couldn't add to " + names.joined(separator: ", ")
+            ? String(localized: "Couldn't add to the selected playlist.")
+            : String(localized: "Couldn't add to ") + names.joined(separator: ", ")
         selected = Set(failures)
-        toast.show(error ?? "Couldn't add to playlist.", kind: .failure)
+        toast.show(error ?? String(localized: "Couldn't add to playlist."), kind: .failure)
     }
 
     private static func playlistID(from json: String) -> String? {

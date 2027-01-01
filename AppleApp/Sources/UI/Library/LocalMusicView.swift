@@ -17,7 +17,7 @@ struct LocalMusicView: View {
     var initialTab: Tab = .songs
     /// Navigation title. The sidebar row's name when opened from it
     /// ("Songs"/"Albums"/"Artists"); "Local Music" on the iPhone drill-down.
-    var title: String = "Local Music"
+    var title: String = String(localized: "Local Music")
     var onPickFolder: (() -> Void)? = nil
     @State private var local = LocalLibrary.shared
     @State private var selectedTab: Tab = .songs
@@ -28,9 +28,16 @@ struct LocalMusicView: View {
         case albums = "Albums"
         case artists = "Artists"
         var id: String { rawValue }
+        var title: String {
+            switch self {
+            case .songs: String(localized: "Songs")
+            case .albums: String(localized: "Albums")
+            case .artists: String(localized: "Artists")
+            }
+        }
     }
 
-    init(initialTab: Tab = .songs, title: String = "Local Music", onPickFolder: (() -> Void)? = nil) {
+    init(initialTab: Tab = .songs, title: String = String(localized: "Local Music"), onPickFolder: (() -> Void)? = nil) {
         self.initialTab = initialTab
         self.title = title
         self.onPickFolder = onPickFolder
@@ -93,7 +100,7 @@ struct LocalMusicView: View {
     private var tabPicker: some View {
         Picker("Category", selection: $selectedTab) {
             ForEach(Tab.allCases) { tab in
-                Text(tab.rawValue).tag(tab)
+                Text(tab.title).tag(tab)
             }
         }
         .pickerStyle(.segmented)
@@ -231,7 +238,7 @@ struct LocalSongsBrowser: View {
     private var playShuffleBar: some View {
         HStack(spacing: 12) {
             Button {
-                controller.togglePlaybackContext(local.visibleTracks.map(QueueEntry.from), title: "On Device", contextID: "local:songs")
+                controller.togglePlaybackContext(local.visibleTracks.map(QueueEntry.from), title: String(localized: "On Device"), contextID: "local:songs")
             } label: {
                 Label(controller.isPlaybackContextPlaying("local:songs") ? "Pause" : "Play",
                       systemImage: controller.isPlaybackContextPlaying("local:songs") ? "pause.fill" : "play.fill")

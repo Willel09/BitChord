@@ -60,8 +60,8 @@ extension SettingsView {
         qualityRow(
             &rows,
             glyph: .download,
-            title: "Download Quality",
-            subtitle: "\(AudioQualityOption.label(downloadQuality, in: AudioQualityOption.download)) per track",
+            title: String(localized: "Download Quality"),
+            subtitle: String(localized: "\(AudioQualityOption.label(downloadQuality, in: AudioQualityOption.download)) per track"),
             selection: $downloadQuality,
             options: AudioQualityOption.download,
             keywords: ["download", "bitrate", "lossless", "flac", "offline", "saved", "quality", "transcode"]
@@ -71,7 +71,7 @@ extension SettingsView {
             SettingsSubToggle(
                 title: "Download over Wi-Fi Only",
                 isOn: $wifiOnlyDownloads,
-                badge: (wifiOnlyDownloads && metered) ? "Blocking" : nil
+                badge: (wifiOnlyDownloads && metered) ? String(localized: "Blocking") : nil
             )
         }
         rows.row("Export Compatible Downloads", "export", "music folder", "shared", "visible", "download") {

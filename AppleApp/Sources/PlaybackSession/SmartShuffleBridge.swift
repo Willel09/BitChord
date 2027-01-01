@@ -61,8 +61,8 @@ enum ShuffleMode: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .fewerRepeats: return "Fewer Repeats"
-        case .standard: return "Standard"
+        case .fewerRepeats: return String(localized: "Fewer Repeats")
+        case .standard: return String(localized: "Standard")
         }
     }
 

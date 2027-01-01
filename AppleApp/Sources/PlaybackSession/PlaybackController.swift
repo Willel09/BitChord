@@ -541,7 +541,7 @@ final class PlaybackController {
             let seconds = sleepSecondsRemaining ?? Int(remaining.rounded())
             return String(format: "%d:%02d", seconds / 60, seconds % 60)
         }
-        return sleepAfterTrack ? "After this song" : nil
+        return sleepAfterTrack ? String(localized: "After this song") : nil
     }
 
     /// Last resolve/upgrade/source decisions, for a UI "Debug log" action.

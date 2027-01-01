@@ -631,7 +631,7 @@ struct LyricsPane: View {
         Task { @MainActor in
             let authorization = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
             guard authorization == .authorized else {
-                photoSaveMessage = "Allow BitChord to add photos in Settings to save this card."
+                photoSaveMessage = String(localized: "Allow BitChord to add photos in Settings to save this card.")
                 showPhotoSaveAlert = true
                 return
             }
@@ -640,9 +640,9 @@ struct LyricsPane: View {
                     let request = PHAssetCreationRequest.forAsset()
                     request.addResource(with: .photo, data: shareImageData, options: nil)
                 }
-                photoSaveMessage = "Saved to Photos."
+                photoSaveMessage = String(localized: "Saved to Photos.")
             } catch {
-                photoSaveMessage = "The share card could not be saved to Photos."
+                photoSaveMessage = String(localized: "The share card could not be saved to Photos.")
             }
             showPhotoSaveAlert = true
         }
@@ -652,10 +652,10 @@ struct LyricsPane: View {
     private var attribution: String? {
         guard let sourceLabel, !sourceLabel.isEmpty else { return nil }
         let document = cache.document(for: lines)
-        guard document.synced else { return "Lyrics by \(sourceLabel) · unsynced" }
+        guard document.synced else { return String(localized: "Lyrics by \(sourceLabel) · unsynced") }
         return document.fullyTimed
-            ? "Lyrics by \(sourceLabel)"
-            : "Lyrics by \(sourceLabel) · partially synced"
+            ? String(localized: "Lyrics by \(sourceLabel)")
+            : String(localized: "Lyrics by \(sourceLabel) · partially synced")
     }
 }
 

@@ -152,7 +152,7 @@ struct OnboardingView: View {
             .accessibilityElement(children: .combine)
             .accessibilityLabel("BitChord")
 
-            Text(step == 0 ? "What should we call you?" : greetingText)
+            Text(step == 0 ? String(localized: "What should we call you?") : greetingText)
                 .font(.largeTitle.weight(.heavy))
                 .foregroundStyle(.white)
                 .multilineTextAlignment(alignment == .center ? .center : .leading)
@@ -176,7 +176,7 @@ struct OnboardingView: View {
     /// welcome otherwise.
     private var greetingText: String {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? "Welcome to BitChord" : "Welcome, \(trimmed)"
+        return trimmed.isEmpty ? String(localized: "Welcome to BitChord") : String(localized: "Welcome, \(trimmed)")
     }
 
     // MARK: - Pages

@@ -10,7 +10,7 @@ import UniformTypeIdentifiers
 /// The Artists row: saved artists from the signed-in library, then this
 /// device's scanned artists. Same contract as Songs and Albums.
 struct UnifiedArtistsView: View {
-    var title = "Artists"
+    var title = String(localized: "Artists")
     var onPickFolder: (() -> Void)? = nil
     var hostsWindowControls: Bool = false
     @Environment(AuthController.self) private var auth
@@ -295,7 +295,7 @@ struct ArtistGroupRow: View {
         PushLink {
             LocalGroupPage(
                 title: group.name,
-                subtitle: "\(group.tracks.count) song\(group.tracks.count == 1 ? "" : "s")",
+                subtitle: String(localized: "\(group.tracks.count) songs"),
                 artwork: group.tracks.first?.artwork,
                 tracks: group.tracks,
                 contextID: "local-artist:\(group.name)",
@@ -309,7 +309,7 @@ struct ArtistGroupRow: View {
                     Text(group.name)
                         .font(DS.Typeface.rowTitle)
                         .foregroundStyle(DS.Palette.textPrimary)
-                    Text("Artist • \(group.tracks.count) song\(group.tracks.count == 1 ? "" : "s")")
+                    Text(String(localized: "Artist") + " • " + String(localized: "\(group.tracks.count) songs"))
                         .font(DS.Typeface.caption)
                         .foregroundStyle(DS.Palette.textSubdued)
                 }

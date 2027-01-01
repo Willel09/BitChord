@@ -41,11 +41,11 @@ struct MediaWidgetEntry: TimelineEntry {
 
     /// Gallery / placeholder content (the system redacts it while loading).
     static let sample = MediaWidgetEntry(
-        date: .now, title: "Song Title", artist: "Artist",
+        date: .now, title: String(localized: "Song Title"), artist: String(localized: "Artist"),
         playing: true, canNext: true, canPrevious: true,
         artwork: nil, hasSession: true, tintRGB: 0x3A6B8C,
         position: 64, positionAt: .now, duration: 212,
-        upNextTitle: "Next Song", upNextArtist: "Artist"
+        upNextTitle: String(localized: "Next Song"), upNextArtist: String(localized: "Artist")
     )
 
     /// Wall-clock span of the current track, for self-animating progress.

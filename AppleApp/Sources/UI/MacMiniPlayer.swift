@@ -24,7 +24,7 @@ struct MiniPlayerView: View {
                 artwork
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 4) {
-                        Text(controller.current?.title ?? "Not Playing")
+                        Text(controller.current?.title ?? String(localized: "Not Playing"))
                             .scaledFont(size: 14, weight: .semibold)
                             .foregroundStyle(DS.Palette.textPrimary)
                             .lineLimit(1)
@@ -85,9 +85,9 @@ struct MiniPlayerView: View {
             progress
             HStack(spacing: compact ? 6 : 12) {
                 miniMode(.shuffle)
-                transportButton("backward.fill", help: "Previous", enabled: controller.canPlayPrevious) { controller.previous() }
+                transportButton("backward.fill", help: String(localized: "Previous"), enabled: controller.canPlayPrevious) { controller.previous() }
                 playPauseButton
-                transportButton("forward.fill", help: "Next", enabled: controller.canPlayNext) { controller.next() }
+                transportButton("forward.fill", help: String(localized: "Next"), enabled: controller.canPlayNext) { controller.next() }
                 miniMode(.repeatMode)
             }
             .frame(maxWidth: .infinity)
@@ -307,7 +307,7 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate {
         guard let window = notification.object as? NSWindow,
               window.canBecomeMain,
               !(window.identifier?.rawValue.contains(MiniPlayerWindow.id) ?? false),
-              !window.title.localizedCaseInsensitiveContains("Settings"),
+              !window.title.localizedCaseInsensitiveContains(String(localized: "Settings")),
               PlatformSettings.shared.getBoolean(key: "stop_music_on_close", default: false),
               let controller = Self.controller,
               controller.isPlaying || controller.isBuffering else { return }
@@ -321,7 +321,7 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate {
         guard let window = sender.windows.first(where: {
             $0.canBecomeMain
                 && !($0.identifier?.rawValue.contains(MiniPlayerWindow.id) ?? false)
-                && !$0.title.localizedCaseInsensitiveContains("Settings")
+                && !$0.title.localizedCaseInsensitiveContains(String(localized: "Settings"))
         }) else { return true }
         sender.activate(ignoringOtherApps: true)
         window.deminiaturize(nil)

@@ -17,8 +17,8 @@ extension SettingsView {
             } label: {
                 SettingsLine(
                     glyph: .folder,
-                    title: "Folder",
-                    subtitle: localFolderName ?? "No folder chosen"
+                    title: String(localized: "Folder"),
+                    subtitle: localFolderName ?? String(localized: "No folder chosen")
                 ) {
                     Image(systemName: "chevron.right")
                         .scaledFont(size: 12, weight: .semibold)
@@ -47,8 +47,8 @@ extension SettingsView {
         rows.row("Filter Non-Music Audio", "filter", "non-music", "podcast", "recording", "ringtone", "clips") {
             SettingsToggleLine(
                 glyph: .filter,
-                title: "Filter Non-Music Audio",
-                subtitle: "Hides clips, ringtones and podcasts",
+                title: String(localized: "Filter Non-Music Audio"),
+                subtitle: String(localized: "Hides clips, ringtones and podcasts"),
                 isOn: $filterNonMusic
             )
         }
@@ -95,7 +95,7 @@ extension SettingsView {
                     : cacheLimitMB > 2048
                         ? "Up to \(Self.formatCache(cacheLimitMB)) of stream cache"
                         : "Played audio kept for instant seeking",
-                valueText: cacheUnlimited ? "Unlimited" : Self.formatCache(cacheLimitMB),
+                valueText: cacheUnlimited ? String(localized: "Unlimited") : Self.formatCache(cacheLimitMB),
                 value: Binding(
                     get: { Double(cacheLimitMB) },
                     set: { cacheLimitMB = Int($0.rounded()) }
@@ -123,8 +123,8 @@ extension SettingsView {
         rows.row("Show Cached Songs in Library", "cache", "cached songs", "library", "folder", "show") {
             SettingsToggleLine(
                 glyph: .showCached,
-                title: "Show Cached Songs in Library",
-                subtitle: "Adds the stream cache to the Library's folders",
+                title: String(localized: "Show Cached Songs in Library"),
+                subtitle: String(localized: "Adds the stream cache to the Library's folders"),
                 isOn: $showCachedSongs
             )
         }
@@ -134,8 +134,8 @@ extension SettingsView {
             } label: {
                 SettingsLine(
                     glyph: .clearSongs,
-                    title: "Clear Song Cache",
-                    subtitle: songCacheNote ?? "Frees space used by downloaded audio"
+                    title: String(localized: "Clear Song Cache"),
+                    subtitle: songCacheNote ?? String(localized: "Frees space used by downloaded audio")
                 ) {
                     EmptyView()
                 }
@@ -148,8 +148,8 @@ extension SettingsView {
             } label: {
                 SettingsLine(
                     glyph: .clearImages,
-                    title: "Clear Image Cache",
-                    subtitle: imageCacheNote ?? "Frees space used by album artwork"
+                    title: String(localized: "Clear Image Cache"),
+                    subtitle: imageCacheNote ?? String(localized: "Frees space used by album artwork")
                 ) {
                     EmptyView()
                 }

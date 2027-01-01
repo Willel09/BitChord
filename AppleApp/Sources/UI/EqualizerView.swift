@@ -66,6 +66,12 @@ struct EqualizerView: View {
     enum Mode: String, CaseIterable {
         case dynamic = "Dynamic"
         case manual = "Manual"
+        var title: String {
+            switch self {
+            case .dynamic: String(localized: "Dynamic")
+            case .manual: String(localized: "Manual")
+            }
+        }
     }
 
     @Environment(PlaybackController.self) private var controller
@@ -95,7 +101,7 @@ struct EqualizerView: View {
                     .font(.footnote).foregroundStyle(.secondary).padding(.horizontal).padding(.bottom, 8)
             }
             Picker("Mode", selection: $mode) {
-                ForEach(Mode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                ForEach(Mode.allCases, id: \.self) { Text($0.title).tag($0) }
             }
             .pickerStyle(.segmented)
             .padding(.horizontal)
@@ -150,7 +156,7 @@ struct EqualizerView: View {
                             bands = preset.gains
                             persistManual(presetName: preset.name)
                         } label: {
-                            Text(preset.name)
+                            Text(EQPresets.title(preset.name))
                                 .font(.subheadline)
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 7)
@@ -385,6 +391,30 @@ enum EQPresets {
         Preset(name: "Small Speakers", gains: [5, 4, 2, 0.5, 0, -1, -2]),
         Preset(name: "Late Night", gains: [3, 1, 0, 1.5, 1, -1, -3]),
     ]
+
+    /// What the screen shows for a stored preset name.
+    static func title(_ name: String) -> String {
+        switch name {
+        case "Flat": String(localized: "Flat")
+        case "Acoustic": String(localized: "Acoustic")
+        case "Bass Boost": String(localized: "Bass Boost")
+        case "Bass Cut": String(localized: "Bass Cut")
+        case "Vocal": String(localized: "Vocal")
+        case "Treble Boost": String(localized: "Treble Boost")
+        case "Treble Cut": String(localized: "Treble Cut")
+        case "Loudness": String(localized: "Loudness")
+        case "Spoken Word": String(localized: "Spoken Word")
+        case "Electronic": String(localized: "Electronic")
+        case "Rock": String(localized: "Rock")
+        case "Hip Hop": String(localized: "Hip Hop")
+        case "Jazz": String(localized: "Jazz")
+        case "Classical": String(localized: "Classical")
+        case "Small Speakers": String(localized: "Small Speakers")
+        case "Late Night": String(localized: "Late Night")
+        case "Custom": String(localized: "Custom")
+        default: name
+        }
+    }
 
     static func matching(_ bands: [Double]) -> String {
         all.first { preset in

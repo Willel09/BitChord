@@ -165,7 +165,7 @@ struct BackupSettingsView: View {
         ) { result in
             if case .success = result {
                 BackupSettingsStore.shared.recordExport()
-                note = "Snapshot saved"
+                note = String(localized: "Snapshot saved")
                 errorNote = nil
                 refresh()
             }
@@ -182,7 +182,7 @@ struct BackupSettingsView: View {
             let access = url.startAccessingSecurityScopedResource()
             defer { if access { url.stopAccessingSecurityScopedResource() } }
             guard let data = try? Data(contentsOf: url) else {
-                errorNote = "That file could not be read."
+                errorNote = String(localized: "That file could not be read.")
                 return
             }
             do {
@@ -219,7 +219,7 @@ struct BackupSettingsView: View {
 
     private func openPreview(_ snapshot: BackupSnapshotInfo) {
         guard let parsed = BackupStore.loadPreview(for: snapshot) else {
-            errorNote = "That snapshot could not be read."
+            errorNote = String(localized: "That snapshot could not be read.")
             return
         }
         preview = parsed
@@ -238,8 +238,8 @@ struct BackupSettingsView: View {
         } else {
             let secrets = report.ignoredSecretKeys.isEmpty
                 ? ""
-                : " \(report.ignoredSecretKeys.count) credential entries were ignored."
-            note = "Restored \(report.months) months and \(report.settings) settings from \(report.deviceName).\(secrets) Reopen Settings to see them."
+                : String(localized: " \(report.ignoredSecretKeys.count) credential entries were ignored.")
+            note = String(localized: "Restored \(report.months) months and \(report.settings) settings from \(report.deviceName).\(secrets) Reopen Settings to see them.")
             errorNote = nil
         }
         refresh()
@@ -251,7 +251,7 @@ struct BackupSettingsView: View {
             errorNote = error
             note = nil
         } else {
-            note = "Rolled back \(report.months) months and \(report.settings) settings. Reopen Settings to see them."
+            note = String(localized: "Rolled back \(report.months) months and \(report.settings) settings. Reopen Settings to see them.")
             errorNote = nil
         }
         refresh()
@@ -262,7 +262,7 @@ struct BackupSettingsView: View {
     private func refresh() {
         let store = BackupSettingsStore.shared
         deviceName = store.deviceName
-        lastExport = store.lastExportAt.map { "Last snapshot: \(BackupSnapshotCodec.dateText($0))" }
+        lastExport = store.lastExportAt.map { String(localized: "Last snapshot: \(BackupSnapshotCodec.dateText($0))") }
         lastRestore = store.lastImportSummary
         if errorNote == nil { errorNote = store.lastError }
         rollbackSummary = BackupStore.rollbackSummary()
@@ -311,7 +311,7 @@ struct BackupPreviewSheet: View {
                         LabeledContent("Exported") { Text(exportedAtText) }
                     }
                     LabeledContent("Written by") {
-                        Text(preview.sourceVersion.isEmpty ? "Unknown version" : preview.sourceVersion)
+                        Text(preview.sourceVersion.isEmpty ? String(localized: "Unknown version") : preview.sourceVersion)
                     }
                     LabeledContent("Format") {
                         Text(preview.isLegacy

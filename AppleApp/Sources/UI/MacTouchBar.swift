@@ -291,26 +291,26 @@ final class MacTouchBarController: NSObject, NSTouchBarDelegate {
             ])
             item.visibilityPriority = .high
             item.view = container
-            item.customizationLabel = "Now Playing"
+            item.customizationLabel = String(localized: "Now Playing")
             updateOpenLabel()
             return item
         case Self.previousID:
-            return button(identifier, symbol: "backward.fill", label: "Previous", action: #selector(previous))
+            return button(identifier, symbol: "backward.fill", label: String(localized: "Previous"), action: #selector(previous))
         case Self.playPauseID:
-            return button(identifier, symbol: "play.fill", label: "Play or Pause", action: #selector(playPause))
+            return button(identifier, symbol: "play.fill", label: String(localized: "Play or Pause"), action: #selector(playPause))
         case Self.nextID:
-            return button(identifier, symbol: "forward.fill", label: "Next", action: #selector(next))
+            return button(identifier, symbol: "forward.fill", label: String(localized: "Next"), action: #selector(next))
         case Self.likeID:
-            return button(identifier, symbol: "heart", label: "Like", action: #selector(like))
+            return button(identifier, symbol: "heart", label: String(localized: "Like"), action: #selector(like))
         case Self.scrubberID:
             scrubber.slider.minValue = 0
             scrubber.slider.trackFillColor = Self.green
             scrubber.target = self
             scrubber.action = #selector(scrubbed)
-            scrubber.customizationLabel = "Scrubber"
+            scrubber.customizationLabel = String(localized: "Scrubber")
             scrubber.maximumSliderWidth = 200
             scrubber.visibilityPriority = .normal
-            scrubber.slider.setAccessibilityLabel("Playback position")
+            scrubber.slider.setAccessibilityLabel(String(localized: "Playback position"))
             return scrubber
         case Self.volumeSliderID:
             volumeSlider.slider.minValue = 0
@@ -318,18 +318,18 @@ final class MacTouchBarController: NSObject, NSTouchBarDelegate {
             volumeSlider.slider.trackFillColor = Self.green
             volumeSlider.target = self
             volumeSlider.action = #selector(volumeChanged)
-            volumeSlider.slider.setAccessibilityLabel("Volume")
+            volumeSlider.slider.setAccessibilityLabel(String(localized: "Volume"))
             return volumeSlider
         case Self.volumeID:
             let item = NSPopoverTouchBarItem(identifier: identifier)
             item.collapsedRepresentationImage = NSImage(systemSymbolName: "speaker.wave.2.fill",
-                                                        accessibilityDescription: "Volume")
+                                                        accessibilityDescription: String(localized: "Volume"))
             let popBar = NSTouchBar()
             popBar.delegate = self
             popBar.defaultItemIdentifiers = [Self.volumeSliderID]
             item.popoverTouchBar = popBar
             item.showsCloseButton = true
-            item.customizationLabel = "Volume"
+            item.customizationLabel = String(localized: "Volume")
             item.visibilityPriority = .low
             volumePopover = item
             return item

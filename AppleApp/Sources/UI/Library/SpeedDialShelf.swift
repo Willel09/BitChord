@@ -70,7 +70,7 @@ private func speedDialTileWidth(available: CGFloat, columns: Int) -> CGFloat {
 struct SpeedDialShelf: View {
     let shelf: FeedShelf
     /// The heading, "Speed Dial"; `shelf` is still titled as YouTube sent it.
-    var title: String = "Speed Dial"
+    var title: String = String(localized: "Speed Dial")
     var preferTrack: Bool = true
     /// The side padding of the page the shelf sits in.
     var inset: CGFloat = 24

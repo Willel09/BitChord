@@ -18,14 +18,14 @@ checks = {
     "album and playlist cards share music.youtube.com release links":
         'music.youtube.com/playlist?list=' in menus and 'music.youtube.com/browse/' in menus,
     "collection download deletion keeps its modal confirmation":
-        'toast.requestConfirmation(ConfirmationRequest(' in menus and 'confirm: "Delete Download"' in menus,
+        'toast.requestConfirmation(ConfirmationRequest(' in menus and 'confirm: String(localized: "Delete Download")' in menus,
     "partial collection downloads remain deletable when idle and not failed":
         'if let owner, !downloading, owner.requests.allSatisfy' in menus
         and '?.status != .failed' in menus,
     "owned playlist deletion keeps its modal confirmation":
         'Button("Delete Playlist", role: .destructive)' in detail
         and 'confirmDelete(page)' in detail
-        and 'title: "Delete this playlist?"' in detail,
+        and 'title: String(localized: "Delete this playlist?")' in detail,
     "release overflow contains queue and download actions":
         'releaseMoreMenu(page)' in detail and 'Button("Play Next")' in detail
         and 'Button("Add to Queue")' in detail and 'CollectionDownloadActions(browseId: browseId' in detail,

@@ -19,12 +19,12 @@ struct ShortcutsEntry: TimelineEntry {
 
     static let sample = ShortcutsEntry(
         date: .now,
-        pins: ["Daily Mix", "Road Trip", "Focus", "Liked Songs"].map {
-            ShortcutTile(item: WidgetShortcut(id: $0, kind: .pin, title: $0, subtitle: "Playlist",
+        pins: [String(localized: "Daily Mix"), String(localized: "Road Trip"), String(localized: "Focus"), String(localized: "Liked Songs")].map {
+            ShortcutTile(item: WidgetShortcut(id: $0, kind: .pin, title: $0, subtitle: String(localized: "Playlist"),
                                               artworkFile: nil, link: "bitchord://open-player"), artwork: nil)
         },
-        recents: ["Song One", "Song Two", "Song Three", "Song Four"].map {
-            ShortcutTile(item: WidgetShortcut(id: $0, kind: .recent, title: $0, subtitle: "Artist",
+        recents: [String(localized: "Song One"), String(localized: "Song Two"), String(localized: "Song Three"), String(localized: "Song Four")].map {
+            ShortcutTile(item: WidgetShortcut(id: $0, kind: .recent, title: $0, subtitle: String(localized: "Artist"),
                                               artworkFile: nil, link: "bitchord://open-player"), artwork: nil)
         }
     )

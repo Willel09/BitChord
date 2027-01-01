@@ -49,9 +49,9 @@ struct AutomixPerformancePage: View {
     @Binding var selection: String
 
     private let modes = [
-        ("EFFICIENT", "Efficient", "1 inference worker · skips vocal analysis"),
-        ("BALANCED", "Balanced", "Up to 2 inference workers · the default"),
-        ("PERFORMANCE", "Performance", "Up to 4 inference workers · higher CPU use"),
+        ("EFFICIENT", String(localized: "Efficient"), String(localized: "1 inference worker · skips vocal analysis")),
+        ("BALANCED", String(localized: "Balanced"), String(localized: "Up to 2 inference workers · the default")),
+        ("PERFORMANCE", String(localized: "Performance"), String(localized: "Up to 4 inference workers · higher CPU use")),
     ]
 
     var body: some View {
@@ -119,15 +119,15 @@ struct AudioQualityOption: Identifiable {
     let detail: String
 
     static let stream: [AudioQualityOption] = [
-        .init(id: "LOW", title: "Low", detail: String(localized: "Up to 64 kbps · about 29 MB per hour")),
-        .init(id: "MEDIUM", title: "Medium", detail: String(localized: "Up to 128 kbps · about 58 MB per hour")),
-        .init(id: "HIGH", title: "High", detail: String(localized: "Best compressed audio from enabled sources · YouTube fallback")),
+        .init(id: "LOW", title: String(localized: "Low"), detail: String(localized: "Up to 64 kbps · about 29 MB per hour")),
+        .init(id: "MEDIUM", title: String(localized: "Medium"), detail: String(localized: "Up to 128 kbps · about 58 MB per hour")),
+        .init(id: "HIGH", title: String(localized: "High"), detail: String(localized: "Best compressed audio from enabled sources · YouTube fallback")),
         .init(id: "LOSSLESS", title: String(localized: "Highest Available"), detail: String(localized: "Prefer lossless and Hi-Res · fall back to available audio")),
     ]
 
     static let download: [AudioQualityOption] = [
-        .init(id: "STANDARD", title: "Standard", detail: "128 kbps AAC"),
-        .init(id: "HIGH", title: "High", detail: "Best AAC the source will give"),
+        .init(id: "STANDARD", title: String(localized: "Standard"), detail: String(localized: "128 kbps AAC")),
+        .init(id: "HIGH", title: String(localized: "High"), detail: String(localized: "Best AAC the source will give")),
         .init(id: "LOSSLESS", title: String(localized: "Highest Available"), detail: String(localized: "Keeps lossless when available · otherwise saves the available format")),
     ]
 

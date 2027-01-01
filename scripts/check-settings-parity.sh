@@ -19,7 +19,7 @@ require AppleApp/Sources/App/SettingsDeepLink.swift 'url.host?.lowercased() == "
 require AppleApp/Sources/App/SettingsDeepLink.swift '?? SettingsView.SettingsSection.account.rawValue'
 require AppleApp/Sources/App/SettingsDeepLink.swift 'openSettings()'
 require AppleApp/Sources/UI/Settings/SettingsView.swift 'proxy.scrollTo(section, anchor: .top)'
-require AppleApp/Sources/UI/Settings/AudioSettingsCatalog.swift 'return "Loudness Normalization"'
+require AppleApp/Sources/UI/Settings/AudioSettingsCatalog.swift 'return String(localized: "Loudness Normalization")'
 require AppleApp/Sources/UI/Settings/AudioSettingsPageView.swift 'SettingsSubToggle(title: "Off on iPhone Speaker"'
 require AppleApp/Sources/UI/Settings/AudioSettingsPageView.swift 'Text("Track").tag("TRACK")'
 require AppleApp/Sources/UI/Settings/AudioSettingsPageView.swift 'Text("Album").tag("ALBUM")'

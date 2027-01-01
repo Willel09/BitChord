@@ -45,7 +45,7 @@ extension NowPlayingView {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         Marquee(enabled: scrolls, onOverflowChange: { titleCrawls = $0 }) {
-                            Text(current?.title ?? "Nothing playing")
+                            Text(current?.title ?? String(localized: "Nothing playing"))
                                 .scaledFont(size: Self.creditsTitleSize, weight: .bold)
                                 .tracking(-0.3)
                                 .foregroundStyle(DS.Palette.textPrimary)
@@ -56,7 +56,7 @@ extension NowPlayingView {
                         .contentShape(Rectangle())
                         .onTapGesture {
                             guard let albumId = current?.albumId else { return }
-                            appModel.openPage(browseId: albumId, title: current?.albumName ?? "Album")
+                            appModel.openPage(browseId: albumId, title: current?.albumName ?? String(localized: "Album"))
                         }
                         .accessibilityAddTraits(current?.albumId != nil ? .isButton : [])
                         // Explicit badge trails the title, matching Apple Music and
@@ -89,7 +89,7 @@ extension NowPlayingView {
                 GlassCircleButton(
                     system: controller.isLiked ? "heart.fill" : "heart",
                     selected: controller.isLiked,
-                    label: controller.isLiked ? "Remove from Liked" : "Like",
+                    label: controller.isLiked ? String(localized: "Remove from Liked") : String(localized: "Like"),
                     glyphSize: 24
                 ) {
                     Haptics.play(.tap)
@@ -98,7 +98,7 @@ extension NowPlayingView {
                 .help(controller.isLiked ? "Remove from Liked Music" : "Like")
             }
             if auth.signedIn, let vid = current?.videoId {
-                GlassCircleButton(system: "plus", label: "Add to Playlist", glyphSize: 24) {
+                GlassCircleButton(system: "plus", label: String(localized: "Add to Playlist"), glyphSize: 24) {
                     Haptics.play(.tap)
                     appModel.playlistPicker = PlaylistPickerRequest(videoId: vid, title: current?.title ?? "")
                 }
@@ -170,7 +170,7 @@ extension NowPlayingView {
                 // The device in use, green once it is not this one.
                 Text(outputCaption)
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(outputCaption == "Default Device"
+                    .foregroundStyle(outputCaption == String(localized: "Default Device")
                         ? DS.Palette.textSubdued
                         : DS.Palette.accent)
                     .lineLimit(1)
@@ -201,11 +201,12 @@ extension NowPlayingView {
     }
 
     private func userFacingPlaybackError(_ error: String) -> String {
-        if error.localizedCaseInsensitiveContains("offline playback is on") { return error }
+        // The shared module's message doubles as its catalogue key.
+        if error.localizedCaseInsensitiveContains("offline playback is on") { return String(localized: String.LocalizationValue(error)) }
         if error.localizedCaseInsensitiveContains("waiting for the network")
             || error.localizedCaseInsensitiveContains("notconnected")
-            || error.localizedCaseInsensitiveContains("network") { return "Waiting for a connection." }
-        return "Playback couldn't continue."
+            || error.localizedCaseInsensitiveContains("network") { return String(localized: "Waiting for a connection.") }
+        return String(localized: "Playback couldn't continue.")
     }
 
     /// Where the action row's two 44pt glyph buttons start in from either edge.
@@ -218,7 +219,7 @@ extension NowPlayingView {
 
     /// Lyrics, with the selected-state dot like every other toggle here.
     var lyricsActionGlyph: some View {
-        actionGlyph(.bchLyrics, selected: pane == .lyrics, label: "Lyrics") {
+        actionGlyph(.bchLyrics, selected: pane == .lyrics, label: String(localized: "Lyrics")) {
             Haptics.play(.expand)
             pane = pane == .lyrics ? .main : .lyrics
         }
@@ -268,7 +269,7 @@ extension NowPlayingView {
         let modeSymbol = repeatOn
             ? (controller.repeatMode == .one ? "repeat.1" : "repeat")
             : controller.shuffleSymbol
-        return actionGlyph(.bchQueue, selected: queueOpen, label: "Up Next") {
+        return actionGlyph(.bchQueue, selected: queueOpen, label: String(localized: "Up Next")) {
             Haptics.play(.expand)
             pane = queueOpen ? .main : .queue
         }
@@ -343,7 +344,7 @@ extension NowPlayingView {
         } label: {
             Image(systemName: AudioRouteState.shared.routeSymbol)
                 .scaledFont(size: 20, weight: .regular)
-                .foregroundStyle(outputCaption == "Default Device"
+                .foregroundStyle(outputCaption == String(localized: "Default Device")
                     ? DS.Palette.textSubdued
                     : DS.Palette.accent)
                 .frame(width: 44, height: 44)
@@ -500,8 +501,8 @@ extension NowPlayingView {
            !lowered.contains("default output") {
             return routeName
         }
-        if party.inParty { return party.state.you?.name ?? "Playing together" }
-        return "Default Device"
+        if party.inParty { return party.state.you?.name ?? String(localized: "Playing together") }
+        return String(localized: "Default Device")
     }
 }
 

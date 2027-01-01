@@ -131,14 +131,14 @@ struct WebDavSettingsSheet: View {
     }
 
     private var passwordHint: String {
-        WebDavStore.shared.hasPassword ? "Password (unchanged)" : "Password"
+        WebDavStore.shared.hasPassword ? String(localized: "Password (unchanged)") : String(localized: "Password")
     }
 
     private var footer: String {
         if WebDavStore.shared.hasPassword {
-            return "Your password is in the Keychain and is never shown. Leave the field empty to keep it."
+            return String(localized: "Your password is in the Keychain and is never shown. Leave the field empty to keep it.")
         }
-        return "Leave the password empty for a share that does not need one. It is stored in the Keychain, and never in a backup."
+        return String(localized: "Leave the password empty for a share that does not need one. It is stored in the Keychain, and never in a backup.")
     }
 
     private func test() async {
@@ -172,7 +172,7 @@ struct WebDavSettingsSheet: View {
         // trimmed — so the field is re-read rather than left showing what was typed.
         // Otherwise the screen and the settings disagree until it is reopened.
         url = WebDavStore.shared.url
-        toast.show("Saved. Your library is in Library → WebDAV.", kind: .success)
+        toast.show(String(localized: "Saved. Your library is in Library → WebDAV."), kind: .success)
         dismiss()
     }
 }

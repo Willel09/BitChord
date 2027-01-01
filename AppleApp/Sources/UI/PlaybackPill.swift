@@ -367,7 +367,7 @@ struct PlaybackPill: View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 4) {
                 if controller.current?.smartSuggestion == true { SmartShuffleMark() }
-                Text(controller.current?.title ?? "Not Playing")
+                Text(controller.current?.title ?? String(localized: "Not Playing"))
                     .scaledFont(size: 14, weight: .semibold)
                     .foregroundStyle(controller.current == nil ? DS.Palette.textSubdued : DS.Palette.textPrimary)
                     .lineLimit(1)
@@ -388,14 +388,14 @@ struct PlaybackPill: View {
         return HStack(spacing: 8) {
             barMode(.shuffle)
 
-            barButton("Previous", system: "backward.end.fill") {
+            barButton(String(localized: "Previous"), system: "backward.end.fill") {
                 controller.previous()
             }
             .disabled(!controller.canPlayPrevious || locked)
 
             macPlayButton
 
-            barButton("Next", system: "forward.end.fill") {
+            barButton(String(localized: "Next"), system: "forward.end.fill") {
                 controller.next()
             }
             .disabled(!controller.canPlayNext || locked)
@@ -420,8 +420,8 @@ struct PlaybackPill: View {
     private var macPlayButton: some View {
         let buffering = controller.isBuffering
         let label = buffering
-            ? "Pause playback while loading"
-            : (controller.isPlaying ? "Pause" : "Play")
+            ? String(localized: "Pause playback while loading")
+            : (controller.isPlaying ? String(localized: "Pause") : String(localized: "Play"))
         return Button {
             controller.togglePlayPause()
         } label: {
@@ -670,7 +670,7 @@ struct PlaybackPill: View {
         let secondary: Color = inline ? .secondary : .white.opacity(0.8)
         return VStack(alignment: .leading, spacing: 1) {
             HStack(spacing: 4) {
-                Text(controller.current?.title ?? "Not Playing")
+                Text(controller.current?.title ?? String(localized: "Not Playing"))
                     .scaledFont(size: 14, weight: .bold, relativeTo: .subheadline)
                     .foregroundStyle(controller.current == nil ? secondary : primary)
                     .lineLimit(1)
@@ -719,7 +719,7 @@ struct PlaybackPill: View {
     }
 
     private var miniPlayerAccessibilityLabel: String {
-        var parts = [controller.current?.title ?? "Not Playing", controller.current?.artist ?? ""]
+        var parts = [controller.current?.title ?? String(localized: "Not Playing"), controller.current?.artist ?? ""]
         if controller.current?.videoId != nil { parts.append(controller.isLiked ? String(localized: "Liked") : String(localized: "Not liked")) }
         return parts.filter { !$0.isEmpty }.joined(separator: ", ")
     }
@@ -777,9 +777,9 @@ struct PlaybackPill: View {
 
     /// Spoken, the count is the whole point of the control.
     private func partyHelp(_ party: PartyStore) -> String {
-        guard party.inParty else { return "Listen together" }
+        guard party.inParty else { return String(localized: "Listen together") }
         let count = party.state.members.count
-        return count > 1 ? "Listening together · \(count)" : "Listening together"
+        return count > 1 ? String(localized: "Listening together · \(count)") : String(localized: "Listening together")
     }
 
     /// Track actions open as a native menu anchored to this button. It stays tied

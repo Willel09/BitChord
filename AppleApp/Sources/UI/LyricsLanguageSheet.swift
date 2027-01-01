@@ -46,7 +46,7 @@ struct LyricsLanguageSheet: View {
     private var showsAppDefault: Bool {
         let needle = search.trimmingCharacters(in: .whitespaces)
         return mode == .translate
-            && (needle.isEmpty || "Follow App Default".localizedCaseInsensitiveContains(needle))
+            && (needle.isEmpty || String(localized: "Follow App Default").localizedCaseInsensitiveContains(needle))
     }
 
     /// Grouped by the first letter of the *displayed* name, so a localised list
@@ -240,7 +240,7 @@ struct LyricsTranslationNote: View {
 
     var body: some View {
         if case .done(let language, let fromCache) = outcome {
-            Text(name(of: language) + (fromCache ? " · already translated" : ""))
+            Text(name(of: language) + (fromCache ? String(localized: " · already translated") : ""))
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.white.opacity(0.7))
                 .padding(.horizontal, 14)

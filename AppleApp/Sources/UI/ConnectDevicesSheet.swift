@@ -181,8 +181,8 @@ struct ConnectDevicesSheet: View {
         if let artist = track.artist, !artist.isEmpty {
             parts.append(artist)
         }
-        parts.append(state.playing ? "Playing" : "Paused")
-        parts.append("\(formatMs(manager.remotePositionMs())) of \(formatMs(state.durationMs))")
+        parts.append(state.playing ? String(localized: "Playing") : String(localized: "Paused"))
+        parts.append(String(localized: "\(formatMs(manager.remotePositionMs())) of \(formatMs(state.durationMs))"))
         return parts.joined(separator: " · ")
     }
 
@@ -348,10 +348,10 @@ struct ConnectDevicesSheet: View {
             parts.append(device.platform)
         }
         if device.paired {
-            parts.append("Paired")
+            parts.append(String(localized: "Paired"))
         }
         if parts.isEmpty {
-            return "Nearby"
+            return String(localized: "Nearby")
         }
         return parts.joined(separator: " · ")
     }

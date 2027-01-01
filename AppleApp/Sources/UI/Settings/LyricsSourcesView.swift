@@ -212,7 +212,7 @@ struct LyricsSourceOption: Identifiable, Decodable {
     static func summary(_ raw: String) -> String {
         let enabled = Set(LyricsSourceNames.normalizeList(raw).split(separator: ",").map(String.init))
         let names = all.filter { enabled.contains($0.name) }.map(\.label)
-        if names.isEmpty { return "None. No lyrics will be fetched." }
+        if names.isEmpty { return String(localized: "None. No lyrics will be fetched.") }
         return names.joined(separator: ", ")
     }
 }

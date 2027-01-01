@@ -91,14 +91,14 @@ struct AutomixModelRow: View {
     private func controls(spec: AutomixModelStore.ModelSpec, status: AutomixModelStore.Status) -> some View {
         switch status {
         case .notInstalled:
-            action("Download") { store.start(id, allowMetered: AutomixModelsPolicy.allowMetered) }
+            action(String(localized: "Download")) { store.start(id, allowMetered: AutomixModelsPolicy.allowMetered) }
 
         case .paused(let bytes):
             HStack(spacing: 10) {
                 Text("Paused at \(AutomixModelStore.bytes(bytes))")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
-                action("Resume") { store.start(id, allowMetered: AutomixModelsPolicy.allowMetered) }
+                action(String(localized: "Resume")) { store.start(id, allowMetered: AutomixModelsPolicy.allowMetered) }
                 Button("Discard") { store.remove(id) }
                     .font(.footnote)
                     .buttonStyle(.plain)
@@ -146,7 +146,7 @@ struct AutomixModelRow: View {
 
         case .outdated:
             HStack(spacing: 12) {
-                action("Update") { store.start(id, allowMetered: AutomixModelsPolicy.allowMetered) }
+                action(String(localized: "Update")) { store.start(id, allowMetered: AutomixModelsPolicy.allowMetered) }
                 Button("Remove") { store.remove(id) }
                     .font(.footnote)
                     .buttonStyle(.plain)
@@ -158,7 +158,7 @@ struct AutomixModelRow: View {
                 Text("Waiting for Wi‑Fi")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
-                action("Download anyway") { store.start(id, allowMetered: true) }
+                action(String(localized: "Download anyway")) { store.start(id, allowMetered: true) }
             }
 
         case .failed(let message):
@@ -167,7 +167,7 @@ struct AutomixModelRow: View {
                     .font(.footnote)
                     .foregroundStyle(.red)
                     .fixedSize(horizontal: false, vertical: true)
-                action("Try again") { store.start(id, allowMetered: AutomixModelsPolicy.allowMetered) }
+                action(String(localized: "Try again")) { store.start(id, allowMetered: AutomixModelsPolicy.allowMetered) }
             }
         }
     }
@@ -321,16 +321,16 @@ private struct AutomixModelCard: View {
 
     private var cardTitle: String {
         switch id {
-        case .beat: return "Beat Detection"
-        case .beatCoreML: return "Accelerated Beat Detection"
-        case .vocals: return "Vocal Detection"
+        case .beat: return String(localized: "Beat Detection")
+        case .beatCoreML: return String(localized: "Accelerated Beat Detection")
+        case .vocals: return String(localized: "Vocal Detection")
         }
     }
 
     private var cardSubtitle: String {
         switch id {
-        case .beat: return "Beat This! AI"
-        case .beatCoreML: return "Core ML · Neural Engine"
+        case .beat: return String(localized: "Beat This! AI")
+        case .beatCoreML: return String(localized: "Core ML · Neural Engine")
         case .vocals: return "open-unmix umxhq"
         }
     }
@@ -338,11 +338,11 @@ private struct AutomixModelCard: View {
     private var cardDescription: String {
         switch id {
         case .beat:
-            return "Analyzes beat grids and downbeats so song transitions land perfectly in time with the music."
+            return String(localized: "Analyzes beat grids and downbeats so song transitions land perfectly in time with the music.")
         case .beatCoreML:
-            return "The same Beat This! model, compiled for the Neural Engine. It falls back to the standard beat model on short tracks or if inference fails."
+            return String(localized: "The same Beat This! model, compiled for the Neural Engine. It falls back to the standard beat model on short tracks or if inference fails.")
         case .vocals:
-            return "Finds the singing at the start and end of each track so two vocals do not overlap during a transition."
+            return String(localized: "Finds the singing at the start and end of each track so two vocals do not overlap during a transition.")
         }
     }
 
@@ -663,7 +663,7 @@ struct AutomixModelsSheet: View {
             guard was != now else { continue }
             switch now {
             case .installed:
-                toast?.show("\(spec.displayName) installed")
+                toast?.show(String(localized: "\(spec.displayName) installed"))
             case .failed(let message):
                 toast?.show(message, kind: .failure)
             default:
@@ -692,8 +692,8 @@ struct AutomixModelsPage: View {
                 if store.totalBytesOnDisk > 0 {
                     LabeledContent("On disk", value: AutomixModelStore.bytes(store.totalBytesOnDisk))
                 }
-                LabeledContent("Source", value: "GitHub releases")
-                LabeledContent("Licence", value: "MIT (beat + vocals)")
+                LabeledContent("Source", value: String(localized: "GitHub releases"))
+                LabeledContent("Licence", value: String(localized: "MIT (beat + vocals)"))
             } footer: {
                 Text("Beat This! (beat and downbeat detection, optionally accelerated by Core ML), open-unmix umxhq (vocal detection), and the Core ML compilation of the same Beat This! checkpoint. All are downloaded once and verified against a pinned checksum.")
             }

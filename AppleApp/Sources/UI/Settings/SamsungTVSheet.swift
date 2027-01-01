@@ -85,7 +85,7 @@ nonisolated enum SamsungTVNetwork {
 
     private static func probe(_ ip: String) async -> SamsungTVDevice? {
         guard await portOpen(ip, 8001, timeout: 0.8) else { return nil }
-        return SamsungTVDevice(ip: ip, name: await name(ip) ?? "Samsung TV", devMode: await developerMode(ip))
+        return SamsungTVDevice(ip: ip, name: await name(ip) ?? String(localized: "Samsung TV"), devMode: await developerMode(ip))
     }
 
     /// Samsung TVs answer on port 8001; looks through this Mac's /24.
@@ -179,10 +179,10 @@ nonisolated enum SamsungTVLink {
         case code, address, unreachable, refused
         var errorDescription: String? {
             switch self {
-            case .code: "Type the 12-character code the TV shows."
-            case .address: "Choose your TV in step 2 first."
-            case .unreachable: "The TV did not answer. On the TV, choose Link with your Mac and keep the code on screen."
-            case .refused: "The TV did not accept the code. Check it and try again."
+            case .code: String(localized: "Type the 12-character code the TV shows.")
+            case .address: String(localized: "Choose your TV in step 2 first.")
+            case .unreachable: String(localized: "The TV did not answer. On the TV, choose Link with your Mac and keep the code on screen.")
+            case .refused: String(localized: "The TV did not accept the code. Check it and try again.")
             }
         }
     }
@@ -287,7 +287,7 @@ final class SamsungTVHelpers {
     func openInstaller() {
         guard !installing, let script = folder?.appendingPathComponent("tools/tv_installer.sh") else { return }
         installing = true
-        installerStatus = "Starting…"
+        installerStatus = String(localized: "Starting…")
         var last = ""
         installer = run("/bin/sh", [script.path], line: { text in
             last = text
@@ -295,11 +295,11 @@ final class SamsungTVHelpers {
             if text.hasSuffix("…") { self.installerStatus = text }
         }, ended: { status in
             self.installing = false
-            self.installerStatus = status == 0 ? "" : "Could not open the TV installer: \(last)"
+            self.installerStatus = status == 0 ? "" : String(localized: "Could not open the TV installer: \(last)")
         })
         if installer == nil {
             installing = false
-            installerStatus = "Could not start the TV installer."
+            installerStatus = String(localized: "Could not start the TV installer.")
         }
     }
 
@@ -316,7 +316,7 @@ final class SamsungTVHelpers {
         try? tools.run()
         tools.waitUntilExit()
         guard tools.terminationStatus == 0 else {
-            companionError = "Python is missing. Open Terminal, run “xcode-select --install”, then try again."
+            companionError = String(localized: "Python is missing. Open Terminal, run “xcode-select --install”, then try again.")
             return
         }
         guard let script = folder?.appendingPathComponent("companion/bitchord_tv_server.py") else { return }
@@ -398,7 +398,7 @@ struct SamsungTVSheet: View {
                     Text("On the TV open **Apps** and press **1 2 3 4 5** on the remote. Switch **Developer mode** on and type this Mac's address as **Host PC IP**. Then turn the TV off and on again (hold the power button until the logo shows).")
                     if ips.isEmpty { Text("This Mac has no network connection.").foregroundStyle(.secondary) }
                     ForEach(ips, id: \.self) { address in
-                        copyRow("Host PC IP", address).font(.title3.bold())
+                        copyRow(String(localized: "Host PC IP"), address).font(.title3.bold())
                     }
                 }
                 Section("2. Find your TV") {
@@ -407,7 +407,7 @@ struct SamsungTVSheet: View {
                             ip = tv.ip
                             developerMode = tv.devMode
                         } label: {
-                            LabeledContent("\(tv.name) (\(tv.ip))", value: tv.devMode ? "Ready ✓" : "Developer Mode off")
+                            LabeledContent("\(tv.name) (\(tv.ip))", value: tv.devMode ? String(localized: "Ready ✓") : String(localized: "Developer Mode off"))
                         }
                     }
                     HStack {
@@ -422,7 +422,7 @@ struct SamsungTVSheet: View {
                 }
                 Section("3. Install") {
                     Text("Open the TV installer. Choose **Samsung**, type the TV's IP, pick the file **BitChord.wgt** in Downloads and press **Install**. The first time, your browser asks you to sign in to a free Samsung account.")
-                    if !ip.isEmpty { copyRow("TV address", ip) }
+                    if !ip.isEmpty { copyRow(String(localized: "TV address"), ip) }
                     Button(helpers.installing ? "Installer running…" : "Open TV Installer") { helpers.openInstaller() }
                         .disabled(helpers.installing)
                     if !helpers.installerStatus.isEmpty {
@@ -452,8 +452,8 @@ struct SamsungTVSheet: View {
                         Button("Choose…", action: chooseFolder)
                     }
                     if helpers.companionRunning {
-                        copyRow("Address", helpers.address.isEmpty ? "…" : helpers.address)
-                        copyRow("PIN (10 minutes, one use)", helpers.pin.isEmpty ? "…" : helpers.pin)
+                        copyRow(String(localized: "Address"), helpers.address.isEmpty ? "…" : helpers.address)
+                        copyRow(String(localized: "PIN (10 minutes, one use)"), helpers.pin.isEmpty ? "…" : helpers.pin)
                         HStack {
                             Button("New PIN") { helpers.startCompanion(music: music) }
                             Button("Stop sharing") { helpers.stopCompanion() }
@@ -497,7 +497,7 @@ struct SamsungTVSheet: View {
         var payload: [String: Any] = ["extras": extras]
         if signIn {
             guard let cookie = AccountStore.shared.activeAccount()?.cookie ?? AuthStore.cookie else {
-                linkResult = (false, "Sign in to YouTube Music in BitChord first.")
+                linkResult = (false, String(localized: "Sign in to YouTube Music in BitChord first."))
                 return
             }
             let identity: (String?, String?) = await withCheckedContinuation { continuation in
@@ -511,7 +511,7 @@ struct SamsungTVSheet: View {
             let data = try JSONSerialization.data(withJSONObject: payload)
             try await SamsungTVLink.send(data, code: code, to: ip)
             code = ""
-            linkResult = (true, signIn ? "Done. The TV is linked." : "Done. Pins and covers are on the TV.")
+            linkResult = (true, signIn ? String(localized: "Done. The TV is linked.") : String(localized: "Done. Pins and covers are on the TV."))
         } catch {
             linkResult = (false, error.localizedDescription)
         }

@@ -50,7 +50,7 @@ struct DiagnosticReportsView: View {
                     PlaybackDebugLog.shared.clearHistory()
                     savedReport = nil
                     problem = nil
-                    message = "Diagnostic history cleared."
+                    message = String(localized: "Diagnostic history cleared.")
                 }
                 if savedReport == nil, let message {
                     Text(message)
@@ -76,7 +76,7 @@ struct DiagnosticReportsView: View {
             let staged = try PlaybackDebugLog.shared.saveReport(snapshot: controller.diagnosticSnapshot)
             #if os(macOS)
             let panel = NSSavePanel()
-            panel.title = "Save Diagnostic Report"
+            panel.title = String(localized: "Save Diagnostic Report")
             panel.allowedContentTypes = [.plainText]
             panel.canCreateDirectories = true
             panel.nameFieldStringValue = staged.lastPathComponent
@@ -88,11 +88,11 @@ struct DiagnosticReportsView: View {
             try FileManager.default.copyItem(at: staged, to: target)
             try? FileManager.default.removeItem(at: staged)
             savedReport = target
-            message = "Saved to \(target.path)"
+            message = String(localized: "Saved to \(target.path)")
             problem = nil
             #else
             savedReport = staged
-            message = "Report ready to share."
+            message = String(localized: "Report ready to share.")
             problem = nil
             #endif
         } catch {

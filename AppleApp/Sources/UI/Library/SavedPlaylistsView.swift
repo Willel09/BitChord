@@ -12,7 +12,7 @@ import UniformTypeIdentifiers
 /// every other shelf grid.
 struct SavedShelfView: View {
     var shelfName = "Subscriptions"
-    var title = "Subscriptions"
+    var title = String(localized: "Subscriptions")
     var emptySubtitle: LocalizedStringKey = "Channels you subscribe to show up here."
     @Environment(AuthController.self) private var auth
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -122,7 +122,7 @@ struct SavedShelfView: View {
 /// and a New Playlist action in the toolbar, like the library landing's
 /// playlist row but full-page.
 struct SavedPlaylistsView: View {
-    var title = "Playlists"
+    var title = String(localized: "Playlists")
     var hostsWindowControls: Bool = false
     @Environment(AuthController.self) private var auth
     @Environment(AppModel.self) private var appModel
@@ -264,7 +264,7 @@ struct SavedPlaylistsView: View {
         }
         .sheet(item: $importDraft) { draft in
             PlaylistImportReviewView(draft: draft) { importError in
-                importMessage = importError ?? "Playlist saved to BitChord. Reimporting this file will update the same playlist."
+                importMessage = importError ?? String(localized: "Playlist saved to BitChord. Reimporting this file will update the same playlist.")
                 showImportMessage = true
             }
         }
@@ -430,9 +430,9 @@ struct SavedPlaylistsView: View {
                             // Same confirmation as a YouTube playlist delete; this one only
                             // removes the copy kept on this device.
                             toast.requestConfirmation(ConfirmationRequest(
-                                title: "Delete this playlist?",
-                                message: "“\(playlist.title)” will be removed from this device. This cannot be undone.",
-                                confirm: "Delete Playlist"
+                                title: String(localized: "Delete this playlist?"),
+                                message: String(localized: "“\(playlist.title)” will be removed from this device. This cannot be undone."),
+                                confirm: String(localized: "Delete Playlist")
                             ) {
                                 ImportedPlaylistStore.shared.remove(playlist)
                                 NotificationCenter.default.post(name: .libraryPlaylistsChanged, object: nil)

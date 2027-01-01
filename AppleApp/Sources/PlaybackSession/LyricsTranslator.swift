@@ -18,15 +18,15 @@ final class LyricsTranslator {
 
         var title: String {
             switch self {
-            case .translate: return "Translate"
-            case .romanize: return "Romanise"
+            case .translate: return String(localized: "Translate")
+            case .romanize: return String(localized: "Romanise")
             }
         }
 
         var subtitle: String {
             switch self {
-            case .translate: return "Show the words in another language"
-            case .romanize: return "Show them in Latin script, as a pronunciation"
+            case .translate: return String(localized: "Show the words in another language")
+            case .romanize: return String(localized: "Show them in Latin script, as a pronunciation")
             }
         }
 

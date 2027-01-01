@@ -53,8 +53,8 @@ final class AudioRouteState {
     }
 
     var spatialDescription: String {
-        if let systemSpatialEnabled { return systemSpatialEnabled ? "Enabled by system" : "Off" }
-        return spatialCapable ? "Available · System setting unknown" : "Not reported"
+        if let systemSpatialEnabled { return systemSpatialEnabled ? String(localized: "Enabled by system") : String(localized: "Off") }
+        return spatialCapable ? String(localized: "Available · System setting unknown") : String(localized: "Not reported")
     }
     var permitsCustomSpatial: Bool { systemSpatialEnabled != true && !monoAudioEnabled }
 
@@ -138,7 +138,7 @@ final class AudioRouteState {
     var displayName: String {
         #if os(iOS)
         if kind == AVAudioSession.Port.builtInSpeaker.rawValue || name == "Speaker" {
-            return UIDevice.current.userInterfaceIdiom == .pad ? "iPad Speaker" : "iPhone Speaker"
+            return UIDevice.current.userInterfaceIdiom == .pad ? String(localized: "iPad Speaker") : String(localized: "iPhone Speaker")
         }
         #else
         let lowered = name.lowercased()
@@ -146,7 +146,7 @@ final class AudioRouteState {
         let isBuiltIn = kindLowered.contains("built-in") || kindLowered.contains("builtin")
             || lowered.contains("macbook") || lowered.contains("imac") || lowered.contains("mac ")
         if isBuiltIn && (name.isEmpty || lowered == "speaker" || lowered == "built-in output") {
-            return "Mac Speaker"
+            return String(localized: "Mac Speaker")
         }
         #endif
         return name

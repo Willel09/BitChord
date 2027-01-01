@@ -163,7 +163,7 @@ struct SettingsView: View {
             Button("Clear Cache", role: .destructive) {
                 Task {
                     await StreamFileCache.shared.clear()
-                    await MainActor.run { songCacheNote = "Song cache cleared" }
+                    await MainActor.run { songCacheNote = String(localized: "Song cache cleared") }
                 }
             }
         } message: {
@@ -173,7 +173,7 @@ struct SettingsView: View {
             Button("Cancel", role: .cancel) {}
             Button("Clear Cache", role: .destructive) {
                 ArtworkCache.shared.clear()
-                imageCacheNote = "Image cache cleared"
+                imageCacheNote = String(localized: "Image cache cleared")
             }
         } message: {
             Text("Cached album artwork is removed and downloaded again as it is needed.")
@@ -309,15 +309,15 @@ struct SettingsView: View {
 
         var title: String {
             switch self {
-            case .sources: return "Sources"
-            case .account: return "Account & Integrations"
-            case .audioQuality: return "Sound & Quality"
-            case .downloads: return "Downloads & Storage"
-            case .playback: return "Playback"
-            case .appearance: return "Appearance"
-            case .yourData: return "Your Data & Backup"
-            case .advanced: return "Advanced Options"
-            case .about: return "About & Updates"
+            case .sources: return String(localized: "Sources")
+            case .account: return String(localized: "Account & Integrations")
+            case .audioQuality: return String(localized: "Sound & Quality")
+            case .downloads: return String(localized: "Downloads & Storage")
+            case .playback: return String(localized: "Playback")
+            case .appearance: return String(localized: "Appearance")
+            case .yourData: return String(localized: "Your Data & Backup")
+            case .advanced: return String(localized: "Advanced Options")
+            case .about: return String(localized: "About & Updates")
             }
         }
 
@@ -410,7 +410,9 @@ struct SettingsView: View {
             isChild: Bool,
             @ViewBuilder content: () -> V
         ) {
-            let terms = ([sectionTitle, title] + keywords).joined(separator: Self.separator)
+            // Literal titles are identifiers; their translation is searchable too.
+            let shown = String(localized: String.LocalizationValue(title))
+            let terms = ([sectionTitle, title, shown] + keywords).joined(separator: Self.separator)
             // The matching policy stays in the shared layer (SettingsSearchBridge),
             // where the terms and the comparison cannot drift apart.
             guard SettingsSearchBridge.shared.matches(
@@ -587,7 +589,7 @@ struct SettingsView: View {
                     Text("\(resultCount) results")
                         .font(.caption)
                         .foregroundStyle(DS.Palette.textSubdued)
-                        .accessibilityLabel(searchResultAnnouncement.isEmpty ? "\(resultCount) results" : searchResultAnnouncement)
+                        .accessibilityLabel(searchResultAnnouncement.isEmpty ? String(localized: "\(resultCount) results") : searchResultAnnouncement)
                         .accessibilityIdentifier("settings-search-result-count")
                     ForEach(sections) { built in
                         Section {
@@ -642,7 +644,7 @@ struct SettingsView: View {
                 }
                 guard !Task.isCancelled else { return }
                 let count = builtSections().reduce(0) { $0 + $1.rows.count }
-                searchResultAnnouncement = "\(count) settings search results"
+                searchResultAnnouncement = String(localized: "\(count) settings search results")
                 announceSettingsSearchResults(searchResultAnnouncement)
             }
         }

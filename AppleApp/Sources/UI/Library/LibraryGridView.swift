@@ -24,6 +24,13 @@ struct LibraryGridView: View {
         case titleAsc = "Title (A–Z)"
         case titleDesc = "Title (Z–A)"
         var id: String { rawValue }
+        var title: String {
+            switch self {
+            case .defaultOrder: String(localized: "Default")
+            case .titleAsc: String(localized: "Title (A–Z)")
+            case .titleDesc: String(localized: "Title (Z–A)")
+            }
+        }
     }
 
     private var sortedAndFilteredItems: [ShelfCard] {
@@ -78,7 +85,7 @@ struct LibraryGridView: View {
                 Menu {
                     Picker("Sort by", selection: $sortOrder) {
                         ForEach(SortOrder.allCases) { order in
-                            Text(order.rawValue).tag(order)
+                            Text(order.title).tag(order)
                         }
                     }
                 } label: {
@@ -102,7 +109,7 @@ struct LibraryGridView: View {
                 Menu {
                     Picker("Sort by", selection: $sortOrder) {
                         ForEach(SortOrder.allCases) { order in
-                            Text(order.rawValue).tag(order)
+                            Text(order.title).tag(order)
                         }
                     }
                 } label: {

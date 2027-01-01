@@ -231,9 +231,9 @@ struct LyricShareVideoExportView: View {
 
     /// The progress value as VoiceOver reads it.
     private var progressValueText: String {
-        guard let progress else { return "Starting" }
+        guard let progress else { return String(localized: "Starting") }
         let percent = Int(progress.fractionComplete * 100)
-        return "\(percent) percent, \(timestamp(progress.currentTimeSeconds)) of \(timestamp(progress.totalTimeSeconds))"
+        return String(localized: "\(percent) percent, \(timestamp(progress.currentTimeSeconds)) of \(timestamp(progress.totalTimeSeconds))")
     }
 
     // MARK: Finished
@@ -410,7 +410,7 @@ struct LyricShareVideoExportView: View {
         Task { @MainActor in
             let authorization = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
             guard authorization == .authorized else {
-                photoSaveMessage = "Allow BitChord to add photos in Settings to save this video."
+                photoSaveMessage = String(localized: "Allow BitChord to add photos in Settings to save this video.")
                 showPhotoSaveAlert = true
                 return
             }
@@ -418,9 +418,9 @@ struct LyricShareVideoExportView: View {
                 try await PHPhotoLibrary.shared().performChanges {
                     PHAssetCreationRequest.forAsset().addResource(with: .video, fileURL: url, options: nil)
                 }
-                photoSaveMessage = "Saved to Photos."
+                photoSaveMessage = String(localized: "Saved to Photos.")
             } catch {
-                photoSaveMessage = "The video could not be saved to Photos."
+                photoSaveMessage = String(localized: "The video could not be saved to Photos.")
             }
             showPhotoSaveAlert = true
         }
