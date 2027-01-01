@@ -290,6 +290,7 @@ struct DetailView: View {
             // the sleeve it just laid out.
             let headerHeight = isArtist ? artHeight : (isWide ? releaseSleeve(width) + 40 : releaseSleeve(width) + 90)
 
+            ScrollViewReader { scroller in
             ScrollView {
                 VStack(spacing: 0) {
                     if isArtist {
@@ -418,6 +419,19 @@ struct DetailView: View {
             #endif
             .background {
                 pageWash(tint: tint)
+            }
+            // Jumps to the playing track in a long list; only when it is in the loaded rows.
+            .overlay(alignment: .bottomTrailing) {
+                if !isArtist {
+                    PlayingSongJumpButton(
+                        songs: shownSongs(page),
+                        fallbackArt: page.thumbnailUrl,
+                        scroller: scroller
+                    )
+                    .padding(.trailing, pagePadding)
+                    .padding(.bottom, 16)
+                }
+            }
             }
         }
         .task(id: "\(page.thumbnailUrl ?? "")|\(PlaylistCovers.shared.revision(browseId) ?? 0)") {
@@ -1459,6 +1473,15 @@ struct DetailView: View {
         activeSort(page).apply(page.songs)
     }
 
+    /// The rows the track list shows: the sort, narrowed by the in-page search.
+    private func shownSongs(_ page: DetailPageModel) -> [DetailPageModel.SongPayload] {
+        let ordered = orderedSongs(page)
+        guard !filter.isEmpty else { return ordered }
+        return ordered.filter {
+            $0.title.localizedCaseInsensitiveContains(filter) || $0.artist.localizedCaseInsensitiveContains(filter)
+        }
+    }
+
     private func toggleSelection(_ rowID: String) {
         guard var set = selection else { return }
         if set.contains(rowID) { set.remove(rowID) } else { set.insert(rowID) }
@@ -1604,6 +1627,7 @@ struct DetailView: View {
                         }
                         .listRowInsets(EdgeInsets(top: 2, leading: 0, bottom: 2, trailing: 0))
                         .listRowBackground(Color.clear)
+                        .id(song.rowID)
                         .onAppear {
                             if song.rowID == songs.last?.rowID {
                                 requestMoreIfNeeded()
@@ -1727,6 +1751,7 @@ struct DetailView: View {
                                 row
                             }
                         }
+                        .id(song.rowID)
                         .onAppear {
                             if song.rowID == songs.last?.rowID {
                                 requestMoreIfNeeded()
