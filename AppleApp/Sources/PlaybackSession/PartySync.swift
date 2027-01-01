@@ -222,8 +222,15 @@ final class PartySync {
                 onRefused?(String(localized: "Files on this device can’t be played in a party"))
                 return true
             }
-            var list = shareable(entries)
-            if shuffled { list.shuffle() }
+            let list: [PartyTrack]
+            if shuffled {
+                // The same spread-aware shuffle as a normal Shuffle: no artist back to back when avoidable.
+                let playable = entries.filter { !$0.isLocal && $0.videoId != nil }
+                let order = PlaybackQueuePolicy.smartShuffled(Array(playable.indices), in: playable, after: -1, history: [:])
+                list = shareable(order.map { playable[$0] })
+            } else {
+                list = shareable(entries)
+            }
             let start = shuffled ? 0 : list.firstIndex { $0.videoId == chosen } ?? 0
             // A window around the chosen song: a whole library would not fit in a frame.
             let lower = max(0, start - 20)
