@@ -8,6 +8,7 @@ xcrun swiftc -module-cache-path /tmp/bitchord-swift-module-cache -o "$bin" \
 "$bin"
 python3 - "$repo" <<'PY'
 from pathlib import Path
+import re
 import sys
 
 root = Path(sys.argv[1])
@@ -74,9 +75,9 @@ checks = {
         and 'EdgeInsets(top: topPadding, leading: 0, bottom: 6, trailing: 0)' in upnext
         and upnext.count('.padding(.leading, Self.queueContentLeadingGutter)') >= 4
         and upnext.count('.padding(.trailing, Self.queueContentTrailingGutter)') >= 4
-        and upnext.count('.listRowInsets(Self.queueRowInsets)') == 2
+        and upnext.count('.listRowInsets(Self.queueRowInsets)') == 3
         and upnext.count('alignment: Self.queueTrailingGlyphAlignment') >= 2
-        and 'frame(width: 28, height: 44, alignment: Self.queueTrailingGlyphAlignment)' in row
+        and 'frame(width: PlayerHit.minimum, height: 44, alignment: Self.queueTrailingGlyphAlignment)' in row
     ),
     "Phone queue scrolling observes direct finger travel with upstream slop": (
         'static let slop = 20.0' in policy
@@ -99,7 +100,8 @@ checks = {
     ),
     "Mac inspector backdrop fills and occludes its whole column": (
         '.frame(maxWidth: .infinity, maxHeight: .infinity)' in mac_shell
-        and 'ZStack {\n                Color.black\n                MeshBackdrop(' in mac_shell
+        # Opaque base first; the artwork wash only for lyrics.
+        and re.search(r'ZStack \{\s*Color\(hex: 0x121212\)\s*if kind == \.lyrics \{\s*MeshBackdrop\(', mac_shell) is not None
     ),
     "UpNextPane tightens only the Queue-to-section gap": (
         'queueStackSpacing: CGFloat = 12' in upnext

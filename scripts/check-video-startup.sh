@@ -11,7 +11,7 @@ cleanup() {
   rm -rf "$work"
 }
 trap cleanup EXIT
-command -v ffmpeg >/dev/null || { echo 'This optional benchmark requires ffmpeg.' >&2; exit 2; }
+command -v ffmpeg >/dev/null || { echo 'SKIP: ffmpeg is not installed, so the video startup benchmark did not run (brew install ffmpeg).'; exit 0; }
 ffmpeg -hide_banner -loglevel error -f lavfi -i testsrc2=size=1920x1080:rate=30 -t 4 \
   -c:v libx264 -threads 2 -preset veryfast -crf 28 -pix_fmt yuv420p -g 30 \
   -movflags +frag_keyframe+empty_moov+default_base_moof+global_sidx -an "$work/video.mp4"

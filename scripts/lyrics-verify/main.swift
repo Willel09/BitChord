@@ -151,8 +151,9 @@ var blockedSources: [String] = []
 let sources: [(name: String, label: String, declaredWordSynced: Bool)] =
     LyricsSource.entries.map { ($0.name, $0.label, $0.wordSynced) }
 
-/// The three that need an API key this build does not have.
-let needsKey: Set<String> = ["PAXSENIX", "PAXSENIX_SPOTIFY", "PAXSENIX_MUSIXMATCH"]
+/// The four that need an API key this build does not have. SpicyLyrics sends no
+/// request at all without the listener's own key.
+let needsKey: Set<String> = ["PAXSENIX", "PAXSENIX_SPOTIFY", "PAXSENIX_MUSIXMATCH", "SPICY_LYRICS"]
 
 /// Sources whose upstream endpoint is gone, verified by hand against the endpoint
 /// itself on 26 September 2026.

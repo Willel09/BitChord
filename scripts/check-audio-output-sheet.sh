@@ -15,23 +15,28 @@ headings = [
     'Text("Audio Output")',
     'Text("Volume")',
     'Text("Audio Pipeline")',
-    'Text("Playback Diagnostics")',
 ]
 positions = [sheet.index(heading) for heading in headings]
-assert positions == sorted(positions), "output sheet sections must remain output → volume → pipeline → diagnostics"
+assert positions == sorted(positions), "output sheet sections must remain output → volume → pipeline"
 
 required = {
     "iOS route list": "AVAudioSession.sharedInstance().currentRoute.outputs",
     "macOS CoreAudio route": "MacAudioRoutes.current()",
     "AirPlay row": "AirPlayOutputRow()",
     "app volume binding": "get: { controller.volume }",
-    "pipeline navigation": "AudioPipelineSheet()",
+    "pipeline navigation": "AudioPipelineSheet(selectedDetent: selectedDetent)",
     "live negotiated format": "Text(pipelineSummary)",
     "readable USB label": 'case .usbAudio: String(localized: "USB Audio")',
     "readable CarPlay label": 'case .carAudio: String(localized: "CarPlay")',
 }
 for name, needle in required.items():
     assert needle in sheet, f"missing {name}: {needle}"
+
+# Diagnostics is reached through the pipeline sheet the output sheet pushes.
+pipeline = source[source.index("struct AudioPipelineSheet: View"):source.index("struct PlaybackDiagnosticsSheet: View")]
+for needle in ['Text("Playback Diagnostics")', "showDiagnostics = true",
+               ".sheet(isPresented: $showDiagnostics)", "PlaybackDiagnosticsSheet()"]:
+    assert needle in pipeline, f"pipeline sheet cannot open diagnostics: {needle}"
 
 airplay_start = source.index("private struct AirPlayOutputRow")
 airplay_end = source.index("#if os(iOS)", airplay_start)

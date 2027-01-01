@@ -24,7 +24,12 @@ checks = {
     "speaker normalization compares the AVAudioSession raw port value": "AVAudioSession.Port.builtInSpeaker.rawValue" in preferences,
     "bit-perfect remains opt-in and engine startup applies eligibility gating": 'bit_perfect_output", default: false' in (root / "AppleApp/Sources/PlaybackSession/PlaybackController.swift").read_text() and "let startBitPerfect = effectiveBitPerfectOutput" in (root / "AppleApp/Sources/PlaybackSession/PlaybackController.swift").read_text() and "setBitPerfectEnabled(enabled: startBitPerfect)" in (root / "AppleApp/Sources/PlaybackSession/PlaybackController.swift").read_text() and "guard bitPerfectOutput" in preferences,
     "Settings UI keeps automatic bit-perfect opt-in": 'bit_perfect_output", default: false' in (root / "AppleApp/Sources/UI/Settings/SettingsView.swift").read_text(),
-    "route changes follow source preference and re-offer after returning to wired": "qualityUpgradeTask?.cancel()" in (root / "AppleApp/Sources/PlaybackSession/PlaybackController.swift").read_text() and "returnedFromBluetooth" in (root / "AppleApp/Sources/PlaybackSession/PlaybackController.swift").read_text(),
+    "route changes keep a pending lossless upgrade and re-offer after returning to wired": (
+        lambda body: "returnedFromBluetooth" in body
+        and "QualityUpgrade.resetAutomaticAttemptForRoute(" in body and "lookForBetterCopy(" in body
+        and "qualityUpgradeTask" not in body and "QualityUpgrade.forget" not in body
+    )((root / "AppleApp/Sources/PlaybackSession/PlaybackController.swift").read_text()
+      .split("private func outputRouteChanged()", 1)[1].split("static func routeEventKeepsOutput", 1)[0]),
 }
 for label, passed in checks.items():
     print(f"{'PASS' if passed else 'FAIL'} {label}")
