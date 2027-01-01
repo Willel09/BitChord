@@ -126,6 +126,7 @@ struct SavedPlaylistsView: View {
     var hostsWindowControls: Bool = false
     @Environment(AuthController.self) private var auth
     @Environment(AppModel.self) private var appModel
+    @Environment(ToastCenter.self) private var toast
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var shelves: [FeedShelf] = []
     @State private var dataGeneration: Int64?
@@ -426,8 +427,16 @@ struct SavedPlaylistsView: View {
                     .buttonStyle(.plain)
                     .contextMenu {
                         Button("Delete Playlist", systemImage: "trash", role: .destructive) {
-                            ImportedPlaylistStore.shared.remove(playlist)
-                            NotificationCenter.default.post(name: .libraryPlaylistsChanged, object: nil)
+                            // Same confirmation as a YouTube playlist delete; this one only
+                            // removes the copy kept on this device.
+                            toast.requestConfirmation(ConfirmationRequest(
+                                title: "Delete this playlist?",
+                                message: "“\(playlist.title)” will be removed from this device. This cannot be undone.",
+                                confirm: "Delete Playlist"
+                            ) {
+                                ImportedPlaylistStore.shared.remove(playlist)
+                                NotificationCenter.default.post(name: .libraryPlaylistsChanged, object: nil)
+                            })
                         }
                     }
                 }
