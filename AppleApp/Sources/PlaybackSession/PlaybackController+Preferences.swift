@@ -71,7 +71,7 @@ extension PlaybackController {
     }
 
     func refreshPlaybackRegions() {
-        for task in regionTasks.values { task.cancel() }; regionTasks = [:]; preparedRegionSources = []
+        for task in regionTasks.values { task.cancel() }; regionTasks = [:]; preparedRegionSources = []; regionEdgesBySource = [:]
         if let source = loadedSourcePath { prepareRegions(source: source, videoId: resolvedVideoIds[source] ?? DownloadStore.shared.provenance(for: source)) }
         syncEngineQueueNext()
     }
@@ -82,23 +82,38 @@ extension PlaybackController {
         let trim = automixEnabled || PlatformSettings.shared.getBoolean(key: "trim_edge_silence", default: false)
         let skip = automixEnabled || PlatformSettings.shared.getBoolean(key: "skip_non_music", default: false)
         let engine = self.engine
-        regionTasks[source] = Task { [weak self] in
-            for _ in 0..<300 {
-                let regions = await PlaybackRegionStore.shared.regions(path: source, videoId: videoId, trimEdges: trim, skipSegments: skip)
-                guard !Task.isCancelled, let self, self.playGeneration == generation,
-                      self.loadedSourcePath == source || self.queueNextRevision == revision else { break }
-                self.regionEdgesBySource[source] = (regions.audibleStartSeconds, regions.audibleEndSeconds)
-                try? engine.setPlaybackRegions(source: source, regions: regions)
-                let complete = !FileManager.default.fileExists(atPath: source + ".grow") || FileManager.default.fileExists(atPath: source + ".complete")
-                if complete || !trim {
-                    self.preparedRegionSources.insert(source); self.regionTasks[source] = nil
-                    self.debugLog.record("playback regions start=\(regions.audibleStartSeconds) end=\(String(describing: regions.audibleEndSeconds)) excluded=\(regions.excluded.count)")
+        // Utility: nothing waits on this, and it runs beside a track change.
+        regionTasks[source] = Task(priority: .utility) { [weak self] in
+            var edges = ""
+            let finished = await PlaybackRegionStore.follow(
+                openingKnown: self?.regionEdgesBySource[source] != nil, needsWholeFile: trim, path: source,
+                duration: { [weak self] in
+                    guard let self else { return 0 }
+                    if self.loadedSourcePath == source, self.duration > 0 { return self.duration }
+                    guard let videoId else { return 0 }
+                    return [self.current, self.nextEntry].compactMap { $0 }.first { $0.videoId == videoId }?.durationSeconds ?? 0
+                },
+                // A prepared song that starts playing moves both counters, and
+                // its analysis is then wanted more, not less.
+                wanted: { [weak self] in
+                    guard let self else { return false }
+                    return self.loadedSourcePath == source || self.sourceHeadersByPath[source] != nil
+                        || (self.playGeneration == generation && self.queueNextRevision == revision)
+                },
+                detect: { await PlaybackRegionStore.shared.regions(path: source, videoId: videoId, trimEdges: trim, skipSegments: skip) },
+                apply: { [weak self] regions in
+                    self?.regionEdgesBySource[source] = (regions.audibleStartSeconds, regions.audibleEndSeconds)
                     // The mixer updates waiting plans without discarding armed voices.
-                    return
+                    try? engine.setPlaybackRegions(source: source, regions: regions)
+                    edges = "start=\(regions.audibleStartSeconds) end=\(String(describing: regions.audibleEndSeconds)) excluded=\(regions.excluded.count)"
                 }
-                try? await Task.sleep(for: .seconds(1))
-            }
-            self?.regionTasks[source] = nil
+            )
+            // Cancelled means replaced: the entry belongs to the new task.
+            guard !Task.isCancelled, let self else { return }
+            self.regionTasks[source] = nil
+            guard finished else { return }
+            self.preparedRegionSources.insert(source)
+            self.debugLog.record("playback regions \(edges)")
         }
     }
 
