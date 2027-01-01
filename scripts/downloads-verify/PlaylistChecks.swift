@@ -1,4 +1,7 @@
 import Foundation
+import CoreGraphics
+import ImageIO
+import UniformTypeIdentifiers
 import BitChordShared
 
 /// Saved playlists: order, shared songs, updates and old indexes.
@@ -78,6 +81,42 @@ enum PlaylistChecks {
         let sidecar = URL(fileURLWithPath: asset.path).deletingPathExtension().appendingPathExtension("lrc")
         assert(fetched && !again && backend.lyricLookups == 1 && (try! String(contentsOf: sidecar, encoding: .utf8)) == backend.lyrics,
                "fetched lyrics are saved beside the download and never requested again")
+
+        // Playlist covers are data fetches too: on mobile data (Wi-Fi only) only a
+        // cover already on the device is used, and the rest waits for Wi-Fi.
+        func cover() -> Data {
+            let pixels = 64
+            let context = CGContext(data: nil, width: pixels, height: pixels, bitsPerComponent: 8, bytesPerRow: 0,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+            context.setFillColor(CGColor(red: 0.8, green: 0.3, blue: 0.2, alpha: 1))
+            context.fill(CGRect(x: 0, y: 0, width: pixels, height: pixels))
+            let data = NSMutableData()
+            let destination = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil)!
+            CGImageDestinationAddImage(destination, context.makeImage()!, nil)
+            precondition(CGImageDestinationFinalize(destination))
+            return data as Data
+        }
+        let run = UUID().uuidString
+        let coverNetwork = "https://cover-policy.invalid/\(run)/network/cover=w544-h544-l90-rj"
+        let coverCached = "https://cover-policy.invalid/\(run)/cached/cover=w544-h544-l90-rj"
+        _ = await OfflineArtworkStore.shared.cache(data: cover(), url: coverCached, headers: [:])
+        func coverOwner(_ browseId: String) -> DownloadStore.Owner? { store.collections.first { $0.browseId == browseId } }
+        NetworkQuality.shared.metered = true
+        backend.artworkCalls = 0
+        InnertubeDetail.shared.pages = [TestPage(songs: [TestSong(entry: b)], continuation: nil, thumbnailUrl: coverNetwork, title: "Covers")]
+        _ = await store.downloadCollection(browseId: "covers-network")
+        assert(backend.artworkCalls == 0 && store.coverData(coverOwner("covers-network")!) == nil,
+               "on mobile data a playlist cover is not fetched")
+        InnertubeDetail.shared.pages = [TestPage(songs: [TestSong(entry: b)], continuation: nil, thumbnailUrl: coverCached, title: "Covers")]
+        _ = await store.downloadCollection(browseId: "covers-cached")
+        assert(backend.artworkCalls == 0 && store.coverData(coverOwner("covers-cached")!) != nil,
+               "on mobile data a playlist cover already on the device is used without a fetch")
+        NetworkQuality.shared.metered = false
+        store.networkPolicyChanged()
+        for _ in 0..<100 { if store.coverData(coverOwner("covers-network")!) != nil { break }; try await Task.sleep(for: .milliseconds(20)) }
+        assert(store.coverData(coverOwner("covers-network")!) != nil && backend.artworkCalls == 1,
+               "the playlist cover waiting for Wi-Fi is fetched once Wi-Fi returns")
+        try await settle()
 
         // An index from before playlists kept their own rows.
         let index = directory.appendingPathComponent("index.json")

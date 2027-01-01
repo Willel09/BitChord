@@ -72,6 +72,12 @@ final class FixtureBackend: DownloadBackend, @unchecked Sendable {
         try Data("audio fixture".utf8).write(to: path)
         return path.path
     }
+    /// Playlist cover fetches that reached the backend (the real one goes to the network).
+    var artworkCalls = 0
+    func artwork(for entry: QueueEntry) async -> Data? {
+        lock.withLock { artworkCalls += 1 }
+        return Data("fixture cover".utf8)
+    }
     var lyricLookups = 0
     var lyrics: String?
     func lookupLyrics(for entry: QueueEntry, videoId: String, completion: @escaping @Sendable (String?, String?) -> Void) {

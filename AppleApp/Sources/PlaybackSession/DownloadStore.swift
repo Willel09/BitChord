@@ -610,10 +610,27 @@ final class DownloadStore {
         owner.requests.lazy.compactMap { self.index.bindings[$0].flatMap { self.index.assets[$0]?.path } }
             .first.map { LocalArtwork.reference(path: $0) }
     }
+    /// Covers waiting for Wi-Fi, by owner. Retried on the next network change.
+    @ObservationIgnored private var coversAwaitingWiFi: [String: (url: String, title: String)] = [:]
+    /// Whether a download may fetch data now: the queue's rule, so downloads
+    /// and covers never use mobile data while Wi-Fi only is on.
+    private var mayFetchDownloads: Bool {
+        NetworkQuality.shared.connected
+            && !(NetworkQuality.shared.metered && PlatformSettings.shared.getBoolean(key: "wifi_only_downloads", default: true))
+    }
     private func saveCover(ownerId: String, url: String, title: String) async {
         var entry = QueueEntry(id: ownerId, title: title, artist: "", source: "", isLocal: false)
         entry.thumbnailUrl = url
-        guard let data = await backend.artwork(for: entry), index.owners[ownerId] != nil else { return }
+        let allowed = mayFetchDownloads
+        // Off Wi-Fi only a copy already on the device is used; nothing is fetched.
+        let fetched = allowed ? await backend.artwork(for: entry)
+            : await OfflineArtwork.data(for: entry, allowNetwork: false)
+        guard index.owners[ownerId] != nil else { return }
+        guard let data = fetched else {
+            if !allowed { coversAwaitingWiFi[ownerId] = (url, title) }
+            return
+        }
+        coversAwaitingWiFi[ownerId] = nil
         try? FileManager.default.createDirectory(at: coversDirectory, withIntermediateDirectories: true)
         try? (OfflineArtworkStore.normalized(data) ?? data).write(to: coverURL(ownerId), options: .atomic)
         coverCache[ownerId] = nil
@@ -622,6 +639,7 @@ final class DownloadStore {
     }
     private func removeCover(_ ownerId: String) {
         coverCache[ownerId] = nil
+        coversAwaitingWiFi[ownerId] = nil
         try? FileManager.default.removeItem(at: coverURL(ownerId))
     }
 
@@ -857,12 +875,21 @@ final class DownloadStore {
         if removedAsset { refreshDownloadedEntryKeys() }
         if removedAsset || jobs.count != previousJobs || index.bindings.count != previousBindings { persist() }
     }
-    func networkPolicyChanged() { pump() }
+    func networkPolicyChanged() {
+        pump()
+        // Covers that waited for Wi-Fi are fetched now that the network allows it.
+        guard mayFetchDownloads, !coversAwaitingWiFi.isEmpty else { return }
+        let waiting = coversAwaitingWiFi
+        coversAwaitingWiFi = [:]
+        for (ownerId, cover) in waiting {
+            Task { await saveCover(ownerId: ownerId, url: cover.url, title: cover.title) }
+        }
+    }
     private func pump() {
         defer { updateWorkerTimer() }
         guard writable, workersEnabled else { return }
         guard jobs.contains(where: { $0.status == .queued || $0.status == .running }) else { return }
-        let networkAllowed = NetworkQuality.shared.connected && !(NetworkQuality.shared.metered && PlatformSettings.shared.getBoolean(key: "wifi_only_downloads", default: true))
+        let networkAllowed = mayFetchDownloads
         if NetworkQuality.shared.connected && !networkAllowed {
             var changed = false
             for i in jobs.indices where jobs[i].status == .running {
