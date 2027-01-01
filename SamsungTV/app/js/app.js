@@ -45,16 +45,17 @@
     owner: function () { return mode + ':' + (mode === 'youtube' ? youtube.signedInWith() || '' : companion.base); } });
   var sleep = new BC.Sleep(player, { onChange: function (slept) {
     renderSleep();
-    if (slept) { toast('Sleep timer: the music is paused.', 6000); }
+    if (slept) { toast(BC.t('Sleep timer: the music is paused.'), 6000); }
   } });
   var lyricsSource = new BC.Lyrics(youtube);
   var covers = new BC.Canvas.View({
     canvas: new BC.Canvas({ youtube: youtube, store: settings }),
     player: player, box: $('np-art'), doc: doc, store: settings,
-    onBlocked: function () { toast('This TV cannot play animated covers with music, so they are now off.', 6000); }
+    onBlocked: function () { toast(BC.t('This TV cannot play animated covers with music, so they are now off.'), 6000); }
   });
+  var coversLabel = function () { return covers.enabled() ? BC.t('Animated covers: On') : BC.t('Animated covers: Off'); };
   var coversButton = function () {
-    return '<div class="btn focusable" data-action="canvas-toggle" data-key="set-canvas">Animated covers: ' + (covers.enabled() ? 'On' : 'Off') + '</div>';
+    return '<div class="btn focusable" data-action="canvas-toggle" data-key="set-canvas">' + coversLabel() + '</div>';
   };
   var isYouTube = function () { return mode === 'youtube'; };
 
@@ -104,8 +105,8 @@
   }
 
   function errorText(err) {
-    if (!err) { return 'Something went wrong.'; }
-    return err.message || String(err);
+    if (!err) { return BC.t('Something went wrong.'); }
+    return BC.t(err.message || String(err));
   }
 
   // ------------------------------------------------------------------
@@ -126,7 +127,7 @@
 
   function greeting() {
     var h = new Date().getHours();
-    return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
+    return h < 12 ? BC.t('Good morning') : h < 18 ? BC.t('Good afternoon') : BC.t('Good evening');
   }
 
   function playlistCard(p, i, zone) {
@@ -154,7 +155,7 @@
       '<span class="row-text"><span class="row-title">' + esc(t.title) + '</span>' +
       '<span class="row-sub">' + esc(opts.hideArtist ? t.format : byline(t)) + '</span></span>' +
       '<span class="row-dur">' + (t.duration ? BC.formatTime(t.duration) : '') + '</span></div>' +
-      '<div class="row-more focusable" data-action="more" data-list="' + list + '" data-index="' + i + '" data-key="' + list + '-m-' + i + '" title="More"><i class="ic ic-more"></i></div>' +
+      '<div class="row-more focusable" data-action="more" data-list="' + list + '" data-index="' + i + '" data-key="' + list + '-m-' + i + '" title="' + BC.t('More') + '"><i class="ic ic-more"></i></div>' +
       '</div>';
   }
 
@@ -180,7 +181,7 @@
   function shelf(title, items, builder, zone, more) {
     if (!items.length) { return ''; }
     var html = '<section class="shelf"><div class="shelf-head"><h2>' + esc(title) + '</h2>' +
-      (more ? '<div class="link focusable" data-action="nav" data-view="' + more + '" data-key="' + zone + '-all">See all</div>' : '') +
+      (more ? '<div class="link focusable" data-action="nav" data-view="' + more + '" data-key="' + zone + '-all">' + BC.t('See all') + '</div>' : '') +
       '</div><div class="shelf-row scroll-x" data-zone="' + zone + '">';
     for (var i = 0; i < items.length; i++) { html += builder(items[i], i, zone); }
     return html + '</div></section>';
@@ -201,22 +202,22 @@
     ]).then(function (r) {
       var lib = r[0];
       if (!lib.tracks) {
-        return { html: '<div class="page">' + message(lib.scanning ? 'Scanning your library' : 'No music found',
-          lib.scanning ? 'The companion is still reading your music folders. This takes a moment the first time.'
-            : 'The companion found no audio files. Check the --music folder it was started with.',
-          { action: 'reload', label: 'Refresh' }) + '</div>' };
+        return { html: '<div class="page">' + message(lib.scanning ? BC.t('Scanning your library') : BC.t('No music found'),
+          lib.scanning ? BC.t('The companion is still reading your music folders. This takes a moment the first time.')
+            : BC.t('The companion found no audio files. Check the --music folder it was started with.'),
+          { action: 'reload', label: BC.t('Refresh') }) + '</div>' };
       }
       var cur = player.current();
       var html = '<div class="page home">' +
-        '<header class="hero" data-zone="hero"><div class="hero-text"><div class="kicker">Your library</div>' +
+        '<header class="hero" data-zone="hero"><div class="hero-text"><div class="kicker">' + BC.t('Your library') + '</div>' +
         '<h1>' + esc(BC.plural(lib.tracks, 'song')) + '</h1><p>' + esc(BC.plural(lib.albums, 'album') + ' · ' + BC.plural(lib.artists, 'artist')) + '</p></div>' +
-        '<div class="hero-actions"><div class="btn primary focusable" data-action="shuffle-library" data-key="hero-shuffle"><i class="ic ic-shuffle"></i>Shuffle all</div>' +
-        (cur ? '<div class="btn focusable" data-action="now-playing" data-key="hero-np"><i class="ic ic-play"></i>Resume ' + esc(cur.title) + '</div>' : '') +
-        '<div class="btn focusable" data-action="nav" data-view="search" data-key="hero-search"><i class="ic ic-search"></i>Search</div></div></header>' +
-        shelf('Playlists', r[4].items, playlistCard, 'playlists', 'playlists') +
-        shelf('Recently added', r[1].items, albumCard, 'recent', 'albums') +
-        shelf('Albums', r[2].items, albumCard, 'albums', 'albums') +
-        shelf('Artists', r[3].items, artistCard, 'artists', 'artists') +
+        '<div class="hero-actions"><div class="btn primary focusable" data-action="shuffle-library" data-key="hero-shuffle"><i class="ic ic-shuffle"></i>' + BC.t('Shuffle all') + '</div>' +
+        (cur ? '<div class="btn focusable" data-action="now-playing" data-key="hero-np"><i class="ic ic-play"></i>' + esc(BC.t('Resume {0}', cur.title)) + '</div>' : '') +
+        '<div class="btn focusable" data-action="nav" data-view="search" data-key="hero-search"><i class="ic ic-search"></i>' + BC.t('Search') + '</div></div></header>' +
+        shelf(BC.t('Playlists'), r[4].items, playlistCard, 'playlists', 'playlists') +
+        shelf(BC.t('Recently added'), r[1].items, albumCard, 'recent', 'albums') +
+        shelf(BC.t('Albums'), r[2].items, albumCard, 'albums', 'albums') +
+        shelf(BC.t('Artists'), r[3].items, artistCard, 'artists', 'artists') +
         '</div>';
       return { html: html };
     });
@@ -229,9 +230,9 @@
         var state = { kind: kind, items: res.items, total: res.total, lists: {} };
         if (kind === 'songs') { state.lists.songs = state.items; }
         var head = '<div class="page"><header class="page-head" data-zone="head"><h1>' + esc(title) + '</h1><span class="count">' + esc(String(res.total)) + '</span>' +
-          (kind === 'songs' && res.total ? '<div class="btn primary focusable" data-action="shuffle-library" data-key="songs-shuffle"><i class="ic ic-shuffle"></i>Shuffle all</div>' : '') +
+          (kind === 'songs' && res.total ? '<div class="btn primary focusable" data-action="shuffle-library" data-key="songs-shuffle"><i class="ic ic-shuffle"></i>' + BC.t('Shuffle all') + '</div>' : '') +
           '</header>';
-        if (!res.total) { return { html: head + message('Nothing here yet', 'Add music to the companion\'s folders, then choose Rescan in Settings.') + '</div>', state: state }; }
+        if (!res.total) { return { html: head + message(BC.t('Nothing here yet'), BC.t('Add music to the companion\'s folders, then choose Rescan in Settings.')) + '</div>', state: state }; }
         var body = kind === 'songs' ? '<div class="list" id="paged" data-zone="list">' : '<div class="grid' + (kind === 'artists' ? ' artists' : '') + '" id="paged" data-zone="grid">';
         body += pageItems(state, res.items, 0);
         return { html: head + body + '</div></div>', state: state };
@@ -272,15 +273,15 @@
     }, function () { st.loading = false; });
   }
 
-  views.albums = pagedGrid('albums', 'Albums');
-  views.artists = pagedGrid('artists', 'Artists');
-  views.songs = pagedGrid('songs', 'Songs');
+  views.albums = pagedGrid('albums', BC.t('Albums'));
+  views.artists = pagedGrid('artists', BC.t('Artists'));
+  views.songs = pagedGrid('songs', BC.t('Songs'));
 
   views.playlists = function () {
     return api.playlists().then(function (res) {
-      var html = '<div class="page"><header class="page-head" data-zone="head"><h1>Playlists</h1><span class="count">' + res.items.length + '</span></header>';
+      var html = '<div class="page"><header class="page-head" data-zone="head"><h1>' + BC.t('Playlists') + '</h1><span class="count">' + res.items.length + '</span></header>';
       if (!res.items.length) {
-        return { html: html + message('No playlists yet', 'Put .m3u playlist files in your music folder, then choose Rescan in Settings.') + '</div>' };
+        return { html: html + message(BC.t('No playlists yet'), BC.t('Put .m3u playlist files in your music folder, then choose Rescan in Settings.')) + '</div>' };
       }
       html += '<div class="grid" data-zone="grid">';
       for (var i = 0; i < res.items.length; i++) { html += playlistCard(res.items[i], i, 'grid'); }
@@ -291,11 +292,11 @@
   views.playlist = function (p) {
     return api.playlist(p.id).then(function (pl) {
       var html = '<div class="page detail"><header class="detail-head" data-zone="head">' + (pl.liked ? '<div class="art square large liked"><i class="ic ic-thumb"></i></div>' : artHtml(pl.artUrl, pl.title, 'square large')) +
-        '<div class="detail-text"><div class="kicker">Playlist</div><h1>' + esc(pl.title) + '</h1>' +
+        '<div class="detail-text"><div class="kicker">' + BC.t('Playlist') + '</div><h1>' + esc(pl.title) + '</h1>' +
         '<div class="detail-sub">' + esc(BC.plural(pl.trackCount, 'song')) + '</div>' +
-        '<div class="detail-actions"><div class="btn primary focusable" data-action="play-all" data-list="tracks" data-key="pl-play"><i class="ic ic-play"></i>Play</div>' +
-        '<div class="btn focusable" data-action="shuffle-all" data-list="tracks" data-key="pl-shuffle"><i class="ic ic-shuffle"></i>Shuffle</div>' +
-        '<div class="btn focusable" data-action="queue-all" data-list="tracks" data-key="pl-queue"><i class="ic ic-queue"></i>Add to queue</div></div></div></header>' +
+        '<div class="detail-actions"><div class="btn primary focusable" data-action="play-all" data-list="tracks" data-key="pl-play"><i class="ic ic-play"></i>' + BC.t('Play') + '</div>' +
+        '<div class="btn focusable" data-action="shuffle-all" data-list="tracks" data-key="pl-shuffle"><i class="ic ic-shuffle"></i>' + BC.t('Shuffle') + '</div>' +
+        '<div class="btn focusable" data-action="queue-all" data-list="tracks" data-key="pl-queue"><i class="ic ic-queue"></i>' + BC.t('Add to queue') + '</div></div></div></header>' +
         '<div class="list" data-zone="list">';
       var rows = firstRows(pl.tracks, function () { return { art: true }; });
       html += rows.html;
@@ -307,12 +308,12 @@
     return api.album(p.id).then(function (a) {
       var html = '<div class="page detail">' +
         '<header class="detail-head" data-zone="head">' + artHtml(a.artUrl, a.title, 'square large') +
-        '<div class="detail-text"><div class="kicker">Album</div><h1>' + esc(a.title) + '</h1>' +
+        '<div class="detail-text"><div class="kicker">' + BC.t('Album') + '</div><h1>' + esc(a.title) + '</h1>' +
         '<div class="detail-sub"><span class="link focusable" data-action="artist" data-id="' + esc(a.artistId) + '" data-key="album-artist">' + esc(a.artist) + '</span>' +
         (a.year ? ' · ' + a.year : '') + ' · ' + esc(BC.plural(a.trackCount, 'song')) + ' · ' + esc(BC.formatTotal(a.duration)) + '</div>' +
-        '<div class="detail-actions"><div class="btn primary focusable" data-action="play-all" data-list="tracks" data-key="album-play"><i class="ic ic-play"></i>Play</div>' +
-        '<div class="btn focusable" data-action="shuffle-all" data-list="tracks" data-key="album-shuffle"><i class="ic ic-shuffle"></i>Shuffle</div>' +
-        '<div class="btn focusable" data-action="queue-all" data-list="tracks" data-key="album-queue"><i class="ic ic-queue"></i>Add to queue</div></div></div></header>' +
+        '<div class="detail-actions"><div class="btn primary focusable" data-action="play-all" data-list="tracks" data-key="album-play"><i class="ic ic-play"></i>' + BC.t('Play') + '</div>' +
+        '<div class="btn focusable" data-action="shuffle-all" data-list="tracks" data-key="album-shuffle"><i class="ic ic-shuffle"></i>' + BC.t('Shuffle') + '</div>' +
+        '<div class="btn focusable" data-action="queue-all" data-list="tracks" data-key="album-queue"><i class="ic ic-queue"></i>' + BC.t('Add to queue') + '</div></div></div></header>' +
         '<div class="list" data-zone="list">';
       var rows = firstRows(a.tracks, function (t) { return { number: true, hideArtist: t.artist === a.artist }; });
       html += rows.html;
@@ -325,12 +326,12 @@
     return api.artist(p.id).then(function (r) {
       var html = '<div class="page detail">' +
         '<header class="detail-head" data-zone="head">' + artHtml(r.artUrl, r.name, 'round large') +
-        '<div class="detail-text"><div class="kicker">Artist</div><h1>' + esc(r.name) + '</h1>' +
+        '<div class="detail-text"><div class="kicker">' + BC.t('Artist') + '</div><h1>' + esc(r.name) + '</h1>' +
         '<div class="detail-sub">' + esc(BC.plural(r.albumCount, 'album') + ' · ' + BC.plural(r.trackCount, 'song')) + '</div>' +
-        '<div class="detail-actions"><div class="btn primary focusable" data-action="play-all" data-list="tracks" data-key="artist-play"><i class="ic ic-play"></i>Play</div>' +
-        '<div class="btn focusable" data-action="shuffle-all" data-list="tracks" data-key="artist-shuffle"><i class="ic ic-shuffle"></i>Shuffle</div></div></div></header>' +
-        shelf('Albums', r.albums, albumCard, 'artist-albums') +
-        '<section class="shelf"><div class="shelf-head"><h2>Songs</h2></div><div class="list" data-zone="list">';
+        '<div class="detail-actions"><div class="btn primary focusable" data-action="play-all" data-list="tracks" data-key="artist-play"><i class="ic ic-play"></i>' + BC.t('Play') + '</div>' +
+        '<div class="btn focusable" data-action="shuffle-all" data-list="tracks" data-key="artist-shuffle"><i class="ic ic-shuffle"></i>' + BC.t('Shuffle') + '</div></div></div></header>' +
+        shelf(BC.t('Albums'), r.albums, albumCard, 'artist-albums') +
+        '<section class="shelf"><div class="shelf-head"><h2>' + BC.t('Songs') + '</h2></div><div class="list" data-zone="list">';
       var rows = firstRows(r.tracks, function () { return { art: true }; });
       html += rows.html;
       html += '</div></section></div>';
@@ -338,37 +339,37 @@
     });
   };
 
-  var REMOTE_HELP = '<div class="settings-card"><h2>Remote</h2><p class="help">Arrows move, OK selects, Back returns. Play/Pause, ⏮ ⏭ and ⏪ ⏩ work everywhere. ' +
-    'On a song, press Right to <i class="ic ic-more inline"></i> and OK for play next, add to queue and more.</p></div>';
+  var REMOTE_HELP = '<div class="settings-card"><h2>' + BC.t('Remote') + '</h2><p class="help">' + BC.t('Arrows move, OK selects, Back returns. Play/Pause, ⏮ ⏭ and ⏪ ⏩ work everywhere.') + ' ' +
+    BC.t('On a song, press Right to {0} and OK for play next, add to queue and more.', '<i class="ic ic-more inline"></i>') + '</p></div>';
 
   views.settings = function () {
     if (isYouTube()) {
       var inn = youtube.signedIn();
-      return Promise.resolve({ state: {}, html: '<div class="page settings"><header class="page-head"><h1>Settings</h1></header>' +
-        '<div class="settings-card"><h2>YouTube Music</h2><p class="help">' + ({ google: 'Signed in with Google. The sign-in is stored on this TV only. Home shows general YouTube Music picks, not yours.', mac: 'Linked with your Mac. The sign-in is stored on this TV only.' }[youtube.signedInWith()] || 'Not signed in: search and public music only.') + '</p><br>' +
+      return Promise.resolve({ state: {}, html: '<div class="page settings"><header class="page-head"><h1>' + BC.t('Settings') + '</h1></header>' +
+        '<div class="settings-card"><h2>YouTube Music</h2><p class="help">' + ({ google: BC.t('Signed in with Google. The sign-in is stored on this TV only. Home shows general YouTube Music picks, not yours.'), mac: BC.t('Linked with your Mac. The sign-in is stored on this TV only.') }[youtube.signedInWith()] || BC.t('Not signed in: search and public music only.')) + '</p><br>' +
         '<div class="settings-actions" data-zone="settings">' +
-        (inn ? '<div class="btn danger focusable" data-action="yt-signout" data-key="set-signout">Remove sign-in</div>'
-          : '<div class="btn primary focusable" data-action="yt-signin" data-key="set-signin">Sign in with Google</div>') +
-        (youtube.signedInWith() === 'mac' ? '' : '<div class="btn focusable" data-action="yt-link" data-key="set-link">Link with your Mac</div>') +
-        '<div class="btn focusable" data-action="change-server" data-key="set-server">Play from a computer</div>' + coversButton() + '</div></div>' +
-        (player.report() ? '<div class="settings-card"><h2>Playback check</h2><p class="help">' + esc(player.report()) + '</p></div>' : '') +
+        (inn ? '<div class="btn danger focusable" data-action="yt-signout" data-key="set-signout">' + BC.t('Remove sign-in') + '</div>'
+          : '<div class="btn primary focusable" data-action="yt-signin" data-key="set-signin">' + BC.t('Sign in with Google') + '</div>') +
+        (youtube.signedInWith() === 'mac' ? '' : '<div class="btn focusable" data-action="yt-link" data-key="set-link">' + BC.t('Link with your Mac') + '</div>') +
+        '<div class="btn focusable" data-action="change-server" data-key="set-server">' + BC.t('Play from a computer') + '</div>' + coversButton() + '</div></div>' +
+        (player.report() ? '<div class="settings-card"><h2>' + BC.t('Playback check') + '</h2><p class="help">' + esc(player.report()) + '</p></div>' : '') +
         REMOTE_HELP + '</div>' });
     }
     return api.info().then(function (info) { return info; }, function () { return null; }).then(function (info) {
       return api.library().then(function (lib) { return [info, lib]; }, function () { return [info, null]; });
     }).then(function (r) {
       var info = r[0], lib = r[1];
-      var html = '<div class="page settings"><header class="page-head"><h1>Settings</h1></header>' +
-        '<div class="settings-card"><h2>Companion</h2>' +
-        '<dl><dt>Address</dt><dd>' + esc(api.base || '') + '</dd>' +
-        '<dt>Computer</dt><dd>' + esc(info ? info.host : 'Not reachable') + '</dd>' +
-        '<dt>Version</dt><dd>' + esc(info ? info.version : '–') + '</dd>' +
-        '<dt>Library</dt><dd>' + (lib ? esc(BC.plural(lib.tracks, 'song') + ', ' + BC.plural(lib.albums, 'album')) + (lib.scanning ? ' (scanning…)' : '') : '–') + '</dd></dl>' +
+      var html = '<div class="page settings"><header class="page-head"><h1>' + BC.t('Settings') + '</h1></header>' +
+        '<div class="settings-card"><h2>' + BC.t('Companion') + '</h2>' +
+        '<dl><dt>' + BC.t('Address') + '</dt><dd>' + esc(api.base || '') + '</dd>' +
+        '<dt>' + BC.t('Computer') + '</dt><dd>' + esc(info ? info.host : BC.t('Not reachable')) + '</dd>' +
+        '<dt>' + BC.t('Version') + '</dt><dd>' + esc(info ? info.version : '–') + '</dd>' +
+        '<dt>' + BC.t('Library') + '</dt><dd>' + (lib ? esc(BC.plural(lib.tracks, 'song') + ', ' + BC.plural(lib.albums, 'album')) + (lib.scanning ? ' ' + BC.t('(scanning…)') : '') : '–') + '</dd></dl>' +
         '<div class="settings-actions" data-zone="settings">' +
-        '<div class="btn focusable" data-action="rescan" data-key="set-rescan">Rescan library</div>' +
-        '<div class="btn focusable" data-action="change-server" data-key="set-server">Change companion</div>' +
-        '<div class="btn focusable" data-action="yt-browse" data-key="set-youtube">Use YouTube Music</div>' +
-        '<div class="btn danger focusable" data-action="unpair" data-key="set-unpair">Forget this TV</div>' + coversButton() + '</div></div>' +
+        '<div class="btn focusable" data-action="rescan" data-key="set-rescan">' + BC.t('Rescan library') + '</div>' +
+        '<div class="btn focusable" data-action="change-server" data-key="set-server">' + BC.t('Change companion') + '</div>' +
+        '<div class="btn focusable" data-action="yt-browse" data-key="set-youtube">' + BC.t('Use YouTube Music') + '</div>' +
+        '<div class="btn danger focusable" data-action="unpair" data-key="set-unpair">' + BC.t('Forget this TV') + '</div>' + coversButton() + '</div></div>' +
         REMOTE_HELP + '</div>';
       return { html: html, state: {} };
     });
@@ -423,7 +424,7 @@
     }, function (err) {
       if (token !== app.navToken) { return; }
       if (err && err.status === 401) { return; }
-      main.innerHTML = '<div class="page">' + message('Cannot load this page', errorText(err), err && err.code === 'yt_music_refused' ? { action: 'yt-link', label: 'Link with your Mac' } : { action: 'reload', label: 'Try again' }) + '</div>';
+      main.innerHTML = '<div class="page">' + message(BC.t('Cannot load this page'), errorText(err), err && err.code === 'yt_music_refused' ? { action: 'yt-link', label: BC.t('Link with your Mac') } : { action: 'reload', label: BC.t('Try again') }) + '</div>';
       focus.focusFirst('[data-key="empty-act"]');
     });
   }
@@ -469,11 +470,11 @@
   }
 
   function confirmExit() {
-    openSheet('Leave BitChord?', 'The music stops.', [
-      { label: 'Stay', run: function () {} },
-      { label: 'Leave', icon: 'close', run: function () {
+    openSheet(BC.t('Leave BitChord?'), BC.t('The music stops.'), [
+      { label: BC.t('Stay'), run: function () {} },
+      { label: BC.t('Leave'), icon: 'close', run: function () {
         saved.save();
-        try { root.tizen.application.getCurrentApplication().exit(); } catch (e) { toast('Use the Home button to leave BitChord.'); }
+        try { root.tizen.application.getCurrentApplication().exit(); } catch (e) { toast(BC.t('Use the Home button to leave BitChord.')); }
       } }
     ]);
   }
@@ -506,7 +507,7 @@
   function applyMode() {
     var yt = isYouTube();
     ['albums', 'artists', 'songs'].forEach(function (v) { doc.querySelector('#rail [data-view="' + v + '"]').hidden = yt; });
-    doc.querySelector('#rail [data-view="playlists"] span').textContent = yt ? 'Library' : 'Playlists';
+    doc.querySelector('#rail [data-view="playlists"] span').textContent = yt ? BC.t('Library') : BC.t('Playlists');
       }
 
   // Linking with the Mac is provided by BC.Link (session handoff module).
@@ -550,12 +551,12 @@
   function connect() {
     var base = BC.Api.normalizeHost($('setup-host').value);
     var status = $('setup-status');
-    if (!base) { status.textContent = 'Enter the address the companion shows, like 192.168.1.20:8765. Only local network addresses work.'; return; }
-    status.textContent = 'Connecting…';
+    if (!base) { status.textContent = BC.t('Enter the address the companion shows, like 192.168.1.20:8765. Only local network addresses work.'); return; }
+    status.textContent = BC.t('Connecting…');
     var probe = new BC.Api({ base: base });
     probe.info().then(function (info) {
       if (!info || info.name !== 'BitChord TV Companion') { throw new BC.Api.ApiError(0, 'not_companion', 'That address is not a BitChord TV Companion.'); }
-      status.textContent = 'Pairing with ' + info.host + '…';
+      status.textContent = BC.t('Pairing with {0}…', info.host);
       return probe.pair($('setup-pin').value, deviceName());
     }).then(function () {
       // Another companion: the old queue's track ids mean nothing there.
@@ -597,7 +598,7 @@
   }
 
   function openPlayer() {
-    if (!player.current()) { toast('Nothing is playing.'); return; }
+    if (!player.current()) { toast(BC.t('Nothing is playing.')); return; }
     saveFocus();
     app.playerReturn = focus.current;
     setLayer('player');
@@ -622,7 +623,7 @@
     app.sheetFocus = focus.current;
     app.sheetActions = actions;
     var html = '<div class="sheet-title">' + esc(title) + '</div>' + (sub ? '<div class="sheet-sub">' + esc(sub) + '</div>' : '') +
-      (text ? '<input id="sheet-input" class="field focusable" type="text" autocomplete="off" spellcheck="false" placeholder="Name" maxlength="' + text.max +
+      (text ? '<input id="sheet-input" class="field focusable" type="text" autocomplete="off" spellcheck="false" placeholder="' + BC.t('Name') + '" maxlength="' + text.max +
         '" value="' + esc(text.value) + '" data-key="sheet-input">' : '');
     for (var i = 0; i < actions.length; i++) {
       html += '<div class="sheet-item focusable" data-action="sheet" data-index="' + i + '" data-key="sheet-' + i + '">' +
@@ -637,7 +638,7 @@
   function askText(title, value, label, max, done) {
     openSheet(title, '', [
       { label: label, run: function () { done($('sheet-input').value); } },
-      { label: 'Cancel', run: function () {} }
+      { label: BC.t('Cancel'), run: function () {} }
     ], { value: value, max: max });
   }
 
@@ -652,12 +653,12 @@
 
   function trackActions(t, list, index) {
     var acts = [
-      { label: 'Play', icon: 'play', run: function () { playFrom(list, index); } },
-      { label: 'Play next', icon: 'next', run: function () { playNext(t); } },
-      { label: 'Add to queue', icon: 'queue', run: function () { addToQueue([t]); } }
+      { label: BC.t('Play'), icon: 'play', run: function () { playFrom(list, index); } },
+      { label: BC.t('Play next'), icon: 'next', run: function () { playNext(t); } },
+      { label: BC.t('Add to queue'), icon: 'queue', run: function () { addToQueue([t]); } }
     ];
-    if (t.albumId) { acts.push({ label: 'Go to album', icon: 'album', run: function () { show('album', { id: t.albumId }); } }); }
-    if (t.artistId) { acts.push({ label: 'Go to artist', icon: 'artist', run: function () { show('artist', { id: t.artistId }); } }); }
+    if (t.albumId) { acts.push({ label: BC.t('Go to album'), icon: 'album', run: function () { show('album', { id: t.albumId }); } }); }
+    if (t.artistId) { acts.push({ label: BC.t('Go to artist'), icon: 'artist', run: function () { show('artist', { id: t.artistId }); } }); }
     openSheet(t.title, byline(t), library ? library.trackActions(t, acts) : acts);
   }
 
@@ -681,7 +682,7 @@
     queue.playNext(t);
     saved.soon();
     refreshQueueViews();
-    toast('Playing next: ' + t.title);
+    toast(BC.t('Playing next: {0}', t.title));
   }
 
   function addToQueue(tracks) {
@@ -690,13 +691,13 @@
     if (empty) { player.playAt(0); }
     saved.soon();
     refreshQueueViews();
-    toast(tracks.length === 1 ? 'Added ' + tracks[0].title : 'Added ' + BC.plural(tracks.length, 'song'));
+    toast(BC.t('Added {0}', tracks.length === 1 ? tracks[0].title : BC.plural(tracks.length, 'song')));
   }
 
   function shuffleLibrary() {
-    toast('Shuffling your library…', 1500);
+    toast(BC.t('Shuffling your library…'), 1500);
     api.shuffle(300).then(function (res) {
-      if (!res.items.length) { toast('No music to shuffle.'); return; }
+      if (!res.items.length) { toast(BC.t('No music to shuffle.')); return; }
       player.playList(res.items, 0, false); // already in random order
       openPlayer();
     }, function (err) { toast(errorText(err)); });
@@ -755,8 +756,8 @@
     }
     renderSleep();
     if (!t) {
-      $('bar-title').textContent = 'Nothing playing';
-      $('bar-sub').textContent = 'Pick something to play';
+      $('bar-title').textContent = BC.t('Nothing playing');
+      $('bar-sub').textContent = BC.t('Pick something to play');
       $('bar-art').innerHTML = '';
       lastTrackId = null;
       return;
@@ -775,14 +776,14 @@
       if (app.layer === 'player') { renderUpNext(); }
       renderLyrics();
     }
-    $('np-kicker').textContent = player.state === 'error' ? (player.error || 'Playback problem') :
-      player.state === 'loading' ? (player.error || 'Loading…') : (t.format ? 'Now playing · ' + t.format : 'Now playing');
+    $('np-kicker').textContent = player.state === 'error' ? (player.error || BC.t('Playback problem')) :
+      player.state === 'loading' ? (player.error || BC.t('Loading…')) : (t.format ? BC.t('Now playing · {0}', t.format) : BC.t('Now playing'));
     renderTime();
   }
 
   function renderSleep() {
     var left = sleep.left(), el = $('np-sleep');
-    var label = left === 'song' ? 'Sleep after this song' : left ? 'Sleep in ' + left + ' min' : 'Sleep timer';
+    var label = left === 'song' ? BC.t('Sleep after this song') : left ? BC.t('Sleep in {0} min', left) : BC.t('Sleep timer');
     if (el.textContent !== label) { el.textContent = label; }
     el.classList.toggle('set', !!left);
     return label;
@@ -791,11 +792,11 @@
   function chooseSleep() {
     var on = sleep.left();
     var acts = BC.Sleep.MINUTES.map(function (m) {
-      return { label: m + ' min', run: function () { sleep.set(m); toast('The music pauses in ' + m + ' min'); } };
+      return { label: m + ' min', run: function () { sleep.set(m); toast(BC.t('The music pauses in {0} min', m)); } };
     });
-    acts.push({ label: 'End of this song', run: function () { sleep.set('song'); toast('The music pauses after this song'); } });
-    if (on) { acts.unshift({ label: 'Turn off', icon: 'close', run: function () { sleep.set(0); toast('Sleep timer off'); } }); }
-    openSheet('Sleep timer', on ? renderSleep() : 'The music pauses by itself.', acts);
+    acts.push({ label: BC.t('End of this song'), run: function () { sleep.set('song'); toast(BC.t('The music pauses after this song')); } });
+    if (on) { acts.unshift({ label: BC.t('Turn off'), icon: 'close', run: function () { sleep.set(0); toast(BC.t('Sleep timer off')); } }); }
+    openSheet(BC.t('Sleep timer'), on ? renderSleep() : BC.t('The music pauses by itself.'), acts);
   }
 
   function renderTime() {
@@ -819,7 +820,7 @@
       html += '<div class="up-row focusable" data-action="queue-jump" data-index="' + (queue.index + 1 + i) + '" data-key="up-' + i + '">' +
         artHtml(t.artUrl, t.album || t.title, 'tiny') + '<span class="row-text"><span class="row-title">' + esc(t.title) + '</span><span class="row-sub">' + esc(t.artist) + '</span></span></div>';
     }
-    if (!up.length) { html = '<div class="up-empty">' + (queue.repeat === 'all' ? 'The queue repeats from the start.' : 'Nothing queued after this song.') + '</div>'; }
+    if (!up.length) { html = '<div class="up-empty">' + (queue.repeat === 'all' ? BC.t('The queue repeats from the start.') : BC.t('Nothing queued after this song.')) + '</div>'; }
     var box = $('np-upnext');
     var hadFocus = focus.current && box.contains(focus.current);
     var key = hadFocus ? focus.current.getAttribute('data-key') : null;
@@ -847,7 +848,7 @@
     if (lyrics && lyrics.id === t.id) { paintLyrics(); return; }
     var id = t.id;
     lyrics = null;
-    box.innerHTML = '<div class="up-empty">Loading lyrics…</div>';
+    box.innerHTML = '<div class="up-empty">' + BC.t('Loading lyrics…') + '</div>';
     // YouTube songs: lyrics.js. Files on the computer: the companion's .lrc.
     (isYouTube() ? lyricsSource.get(t) : api.lyrics(id, t)).then(function (res) {
       if (!player.current() || player.current().id !== id) { return; }
@@ -856,14 +857,14 @@
       lyricsManual = 0;
       paintLyrics();
     }, function () {
-      if (player.current() && player.current().id === id) { box.innerHTML = '<div class="up-empty">Lyrics could not be loaded.</div>'; }
+      if (player.current() && player.current().id === id) { box.innerHTML = '<div class="up-empty">' + BC.t('Lyrics could not be loaded.') + '</div>'; }
     });
   }
 
   function paintLyrics() {
     var box = $('np-lyrics');
     var lines = lyrics.lines;
-    if (!lines.length) { box.innerHTML = '<div class="up-empty">No lyrics for this song.</div>'; return; }
+    if (!lines.length) { box.innerHTML = '<div class="up-empty">' + BC.t('No lyrics for this song.') + '</div>'; return; }
     var at = -1;
     if (lyrics.synced) {
       var pos = player.position() + 0.2;
@@ -919,7 +920,7 @@
     if (kind === 'state') { syncScreenSaver(); }
     renderPlayer();
     if (kind === 'state' && player.state === 'error' && player.error) { toast(player.error); }
-    if (kind === 'state' && player.waiting && player.tries === 1) { toast('No connection. The song continues when it is back.', 5000); }
+    if (kind === 'state' && player.waiting && player.tries === 1) { toast(BC.t('No connection. The song continues when it is back.'), 5000); }
     if (kind === 'queue' && app.view && app.view.name === 'queue' && app.layer === 'shell') { refreshQueueViews(); }
   });
 
@@ -958,8 +959,8 @@
       case 'toggle': player.toggle(); break;
       case 'next': player.next(); break;
       case 'previous': player.previous(); break;
-      case 'shuffle': player.setShuffle(!queue.shuffled); toast(queue.shuffled ? 'Shuffle on' : 'Shuffle off', 1200); break;
-      case 'repeat': toast({ off: 'Repeat off', all: 'Repeat queue', one: 'Repeat this song' }[player.cycleRepeat()], 1200); break;
+      case 'shuffle': player.setShuffle(!queue.shuffled); toast(queue.shuffled ? BC.t('Shuffle on') : BC.t('Shuffle off'), 1200); break;
+      case 'repeat': toast({ off: BC.t('Repeat off'), all: BC.t('Repeat queue'), one: BC.t('Repeat this song') }[player.cycleRepeat()], 1200); break;
       case 'sleep': chooseSleep(); break;
       case 'seekbar': player.toggle(); break;
       case 'queue-jump': player.playAt(index); break;
@@ -967,12 +968,12 @@
         var t = queue.items[index];
         if (!t) { return; }
         var qa = [
-          { label: 'Play now', icon: 'play', run: function () { player.playAt(index); } },
-          { label: 'Move up', icon: 'up', run: function () { queueEdit('up', index); } },
-          { label: 'Move down', icon: 'down', run: function () { queueEdit('down', index); } },
-          { label: 'Remove from queue', icon: 'close', run: function () { queueEdit('remove', index); } }
+          { label: BC.t('Play now'), icon: 'play', run: function () { player.playAt(index); } },
+          { label: BC.t('Move up'), icon: 'up', run: function () { queueEdit('up', index); } },
+          { label: BC.t('Move down'), icon: 'down', run: function () { queueEdit('down', index); } },
+          { label: BC.t('Remove from queue'), icon: 'close', run: function () { queueEdit('remove', index); } }
         ];
-        if (t.albumId) { qa.push({ label: 'Go to album', icon: 'album', run: function () { show('album', { id: t.albumId }); } }); }
+        if (t.albumId) { qa.push({ label: BC.t('Go to album'), icon: 'album', run: function () { show('album', { id: t.albumId }); } }); }
         openSheet(t.title, t.artist, library ? library.queueActions(index, qa) : qa);
       })(); break;
       case 'clear-queue': player.clear(); show('queue', {}, { replace: true }); break;
@@ -991,41 +992,41 @@
       case 'yt-link':
         if (app.layer !== 'setup') { showSetup(); }
         stopLogin();
-        $('yt-code-lede').textContent = 'In BitChord on the Mac: Settings, Samsung TV, then type this code';
+        $('yt-code-lede').textContent = BC.t('In BitChord on the Mac: Settings, Samsung TV, then type this code');
         if (BC.Link) {
           BC.Link.start({ youtube: youtube, settings: settings, done: enterYouTube,
             status: $('yt-status'), box: $('yt-code-box'), code: $('yt-code') });
-        } else { $('yt-status').textContent = 'Linking is not available in this build.'; }
+        } else { $('yt-status').textContent = BC.t('Linking is not available in this build.'); }
         break;
       case 'yt-browse': enterYouTube(); break;
       case 'yt-signout':
-        openSheet('Remove the sign-in?', 'This TV forgets your YouTube Music account.', [
-          { label: 'Cancel', run: function () {} },
-          { label: 'Remove', icon: 'close', run: function () {
+        openSheet(BC.t('Remove the sign-in?'), BC.t('This TV forgets your YouTube Music account.'), [
+          { label: BC.t('Cancel'), run: function () {} },
+          { label: BC.t('Remove'), icon: 'close', run: function () {
             youtube.setSession(null);
             forgetListener();
             showSetup();
-            toast('Sign-in removed');
+            toast(BC.t('Sign-in removed'));
           } }
         ]);
         break;
       case 'reload': show(app.view ? app.view.name : 'home', app.view ? app.view.params : {}, { replace: true }); break;
-      case 'rescan': api.rescan().then(function () { toast('Rescanning. New music appears in a moment.'); }, function (e) { toast(errorText(e)); }); break;
+      case 'rescan': api.rescan().then(function () { toast(BC.t('Rescanning. New music appears in a moment.')); }, function (e) { toast(errorText(e)); }); break;
       case 'canvas-toggle':
         covers.setEnabled(!covers.enabled());
-        el.textContent = 'Animated covers: ' + (covers.enabled() ? 'On' : 'Off');
+        el.textContent = coversLabel();
         break;
       case 'change-server': showSetup(); break;
       case 'unpair':
-        openSheet('Forget this TV?', 'You will need a new PIN from the companion to connect again.', [
-          { label: 'Forget this TV', icon: 'close', run: function () {
+        openSheet(BC.t('Forget this TV?'), BC.t('You will need a new PIN from the companion to connect again.'), [
+          { label: BC.t('Forget this TV'), icon: 'close', run: function () {
             api.unpair().then(null, function () { return null; }).then(function () {
               forgetListener();
               settings.set('token', null); companion.token = null;
-              showSetup('This TV was removed from the companion.');
+              showSetup(BC.t('This TV was removed from the companion.'));
             });
           } },
-          { label: 'Cancel', run: function () {} }
+          { label: BC.t('Cancel'), run: function () {} }
         ]);
         break;
       default: break;
@@ -1184,6 +1185,7 @@
   });
 
   function start() {
+    BC.translatePage(doc);
     BC.VList.install($('main'), focus);
     BC.Art.install($('main'), focus);
     keys.register(root.tizen);
@@ -1200,14 +1202,14 @@
     youtube.onSignedOut = function () {
       forgetListener();
       showSetup();
-      toast('The YouTube Music sign-in has expired. Sign in again.', 6000);
+      toast(BC.t('The YouTube Music sign-in has expired. Sign in again.'), 6000);
     };
     companion.onUnauthorized = function () {
       settings.set('token', null);
       companion.token = null;
       if (isYouTube()) { return; } // the background playlist copy; nothing on screen depends on it
       forgetListener();
-      showSetup('The companion no longer knows this TV. Pair again with the PIN it shows.');
+      showSetup(BC.t('The companion no longer knows this TV. Pair again with the PIN it shows.'));
     };
     $('setup-pin').addEventListener('input', function () {
       var v = this.value.replace(/\D/g, '').slice(0, 6);

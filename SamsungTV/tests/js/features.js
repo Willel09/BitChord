@@ -1,5 +1,6 @@
 /* Queue modes and the YouTube Music pages (library.js), without a DOM. */
 load('tests/js/harness.js');
+load('app/js/i18n.js');
 load('app/js/util.js');
 load('app/js/queue.js');
 load('app/js/api.js');
@@ -216,7 +217,7 @@ test('library: like, unlike, add to and remove from a playlist call YouTube Musi
   return r.open('playlist', { id: 'PL1' }).then(function () {
     var t = r.view.state.lists.tracks[0];
     t.setVideoId = 'S1';
-    var menu = function () { return r.lib.trackActions(t, [{ label: 'Play' }, { label: 'Go to album' }]); };
+    var menu = function () { return r.lib.trackActions(t, [{ label: 'Play' }, { label: 'Go to album', icon: 'album' }]); };
     var run = function (label) { menu().filter(function (a) { return a.label === label; })[0].run(); flush(); };
     eq(menu()[menu().length - 1].label, 'Go to album');
     run('Like');

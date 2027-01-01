@@ -260,4 +260,49 @@ test('canvas view: stalled audio drops the video, twice switches covers off; off
   });
 });
 
+// ---- Swedish ---------------------------------------------------------------------
+
+/** Every text the sources hand to BC.t, directly or as an error message, plus the page's own. */
+function texts() {
+  var out = {}, add = function (re, from) {
+    var m; while ((m = re.exec(from))) { out[m[1].replace(/\\(.)/g, '$1')] = true; }
+  };
+  ['app', 'library', 'remote', 'player', 'ytm', 'google', 'api'].forEach(function (f) {
+    var js = readFile('app/js/' + f + '.js').replace(/^ *(\/\/|\*|\/\*).*$/gm, '');
+    add(/BC\.t\('((?:[^'\\]|\\.)*)'/g, js);
+    add(/(?:fail|ApiError)\((?:\d+, )?'\w+', '((?:[^'\\]|\\.)*)'/g, js);
+    add(/code: '\w+', message: '((?:[^'\\]|\\.)*)' \}\)/g, js);
+    add(/(?:\|\||REFUSED =) '([A-Z](?:[^'\\]|\\.)*)'/g, js);
+  });
+  var page = readFile('app/index.html').replace(/<!--[^]*?-->|<title>.*<\/title>/g, '');
+  add(/>\s*([A-Z0-9][^<>]*?)\s*</g, page);
+  add(/(?:placeholder|title)="([^"]+)"/g, page);
+  return Object.keys(out);
+}
+var readFile = typeof readFile === 'function' ? readFile : read;
+
+test('swedish: every text on screen has a translation, with the same blanks', function () {
+  var same = ['BitChord', 'YouTube Music', '0:00', '192.168.1.20:8765', 'Samsung TV'];
+  var all = texts(), sv = BC.SV;
+  ok(all.length > 200, all.length);
+  eq(all.filter(function (s) { return !sv.hasOwnProperty(s) && same.indexOf(s) < 0; }), []);
+  Object.keys(sv).forEach(function (en) {
+    eq((sv[en].match(/\{\d\}/g) || []).sort(), (en.match(/\{\d\}/g) || []).sort(), en);
+    ok(!/[\u00c3\ufffd]|a\u030a|[ao]\u0308/.test(sv[en]), 'broken letters: ' + en);
+  });
+  eq(['åäöÅÄÖ'.length, sv['Shuffle off']], [6, 'Blanda av']);
+});
+
+test('swedish: follows the language of the TV, everything else is English', function () {
+  var as = function (lang) {
+    var root = { navigator: lang && { language: lang }, BC: {} };
+    new Function(readFile('app/js/i18n.js').replace(/\(this\);\s*$/, '(arguments[0]);')).call(null, root);
+    return root.BC;
+  };
+  var sv = as('sv-SE');
+  eq([sv.lang, sv.t('Queue'), sv.t('Added {0}', '$& Å'), sv.t('unknown')], ['sv', 'Kö', 'Lade till $& Å', 'unknown']);
+  eq([sv.plural(1, 'song'), sv.plural(2, 'song'), sv.plural(0, 'song'), sv.plural(1, 'album'), sv.plural(3, 'album')], ['1 låt', '2 låtar', '0 låtar', '1 album', '3 album']);
+  ['en-US', 'de-DE', 'svx', undefined].forEach(function (l) { eq([as(l).lang, as(l).t('Queue'), as(l).plural(2, 'song')], ['en', 'Queue', '2 songs']); });
+});
+
 runAll();

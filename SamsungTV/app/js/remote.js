@@ -198,8 +198,8 @@
       var answered = false;
       var answer = function (ok) { return function () { answered = true; tell({ op: 'pair', token: m.token, ok: ok }); }; };
       // "No" has the focus, so a stray OK does not let anyone in.
-      pairSheet = [{ label: 'No', icon: 'close', run: answer(false) }, { label: 'Yes, the codes match', icon: 'play', run: answer(true) }];
-      ctx.openSheet('Code ' + m.code.replace(/(...)/, '$1 '), m.name + ' wants to control this TV', pairSheet);
+      pairSheet = [{ label: BC.t('No'), icon: 'close', run: answer(false) }, { label: BC.t('Yes, the codes match'), icon: 'play', run: answer(true) }];
+      ctx.openSheet(BC.t('Code {0}', m.code.replace(/(...)/, '$1 ')), BC.t('{0} wants to control this TV', m.name), pairSheet);
     }
 
     function handle(m) {
@@ -223,10 +223,11 @@
 
     function card() {
       var all = peers(), ids = Object.keys(all), esc = ctx.esc;
-      return '<div class="settings-card"><h2>Phones and computers</h2><p class="help">Play and control this TV from BitChord on your phone or computer: ' +
-        'open Connect there and choose this TV.' + (address ? ' If it is not listed, enter ' + esc(address) + '.' : '') + '</p><br>' +
+      return '<div class="settings-card"><h2>' + BC.t('Phones and computers') + '</h2><p class="help">' +
+        BC.t('Play and control this TV from BitChord on your phone or computer: open Connect there and choose this TV.') +
+        (address ? ' ' + BC.t('If it is not listed, enter {0}.', esc(address)) : '') + '</p><br>' +
         (ids.length ? '<div class="settings-actions" data-zone="settings-connect">' + ids.map(function (id, i) {
-          return '<div class="btn focusable" data-action="connect-forget" data-id="' + esc(id) + '" data-key="set-connect-' + i + '">Remove ' + esc(linked[id] || all[id].name) + '</div>';
+          return '<div class="btn focusable" data-action="connect-forget" data-id="' + esc(id) + '" data-key="set-connect-' + i + '">' + esc(BC.t('Remove {0}', linked[id] || all[id].name)) + '</div>';
         }).join('') + '</div>' : '') + '</div>';
     }
 
@@ -242,9 +243,9 @@
       if (el.getAttribute('data-action') !== 'connect-forget') { return false; }
       var id = el.getAttribute('data-id'), all = peers();
       if (!all[id]) { return true; }
-      ctx.openSheet('Remove ' + all[id].name + '?', 'It must be paired again to control this TV.', [
-        { label: 'Cancel', run: function () {} },
-        { label: 'Remove', icon: 'close', run: function () {
+      ctx.openSheet(BC.t('Remove {0}?', all[id].name), BC.t('It must be paired again to control this TV.'), [
+        { label: BC.t('Cancel'), run: function () {} },
+        { label: BC.t('Remove'), icon: 'close', run: function () {
           var now = peers();
           delete now[id];
           store.set('connectPeers', now);

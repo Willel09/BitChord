@@ -1,5 +1,6 @@
 /* Entry point for jsc: load the app modules exactly as index.html does, then the tests. */
 load('tests/js/harness.js');
+load('app/js/i18n.js');
 load('app/js/util.js');
 load('app/js/keys.js');
 load('app/js/queue.js');

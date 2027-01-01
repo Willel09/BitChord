@@ -17,7 +17,7 @@
   var RELAY = 'http://127.0.0.1:8769'; // service/service.js
   var SCOPE = 'http://gdata.youtube.com https://www.googleapis.com/auth/youtube-paid-content';
   var GRANT = 'http://oauth.net/grant_type/device/1.0';
-  var CLIENT = { clientName: 'TVHTML5', clientVersion: '7.20260707.07.00', hl: 'en' };
+  var CLIENT = { clientName: 'TVHTML5', clientVersion: '7.20260707.07.00', hl: BC.lang };
   var REFUSED = 'YouTube Music would not give this TV your library with the Google sign-in. Choose Link with your Mac instead.';
   var TABS = {
     playlists: ['FEmusic_liked_playlists'],
@@ -166,7 +166,7 @@
     });
     var bare = id.replace(/^VL/, '');
     if (bare === 'LM') { tracks.forEach(function (t) { t.like = 'LIKE'; }); }
-    return { id: id, type: 'playlist', title: bare === 'LM' ? 'Liked Music' : text(head.title), subtitle: by.join(' • '), artistId: null,
+    return { id: id, type: 'playlist', title: bare === 'LM' ? BC.t('Liked Music') : text(head.title), subtitle: by.join(' • '), artistId: null,
       description: text(head.description), artUrl: thumb(head.thumbnail) || (tracks[0] && tracks[0].artUrl) || null,
       editable: !!list.isEditable && bare !== 'LM', playlistId: list.playlistId || bare, saved: null, channelId: null, subscribed: null,
       tracks: tracks, shelves: [], continuation: nextToken(list) ? 'tv:' + nextToken(list) : null };
@@ -308,7 +308,7 @@
       var data = null;
       try { data = JSON.parse(res.body); } catch (e) { /* not JSON */ }
       if (res.status >= 400 && res.status < 500) { throw refused(); }
-      if (res.status !== 200 || !data) { throw fail('yt_http', 'YouTube Music did not answer (' + res.status + '). Try again.', res.status); }
+      if (res.status !== 200 || !data) { throw fail('yt_http', BC.t('YouTube Music did not answer ({0}). Try again.', res.status), res.status); }
       return data;
     });
   };
@@ -420,14 +420,14 @@
         say(s);
         SignIn.stop();
       };
-      say('Getting a code\u2026');
+      say(BC.t('Getting a code…'));
       o.youtube.startLogin().then(function (login) {
         if (signing !== run) { return; }
         var wait = login.interval, until = Date.now() + login.expires * 1000;
-        o.lede.textContent = 'On your phone open ' + login.url + ' and enter';
+        o.lede.textContent = BC.t('On your phone open {0} and enter', login.url);
         o.code.textContent = login.code;
         o.box.hidden = false;
-        say('Waiting for your phone\u2026');
+        say(BC.t('Waiting for your phone…'));
         var tick = function () {
           if (signing !== run) { return; }
           o.youtube.poll(login).then(function (state) {

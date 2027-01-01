@@ -10,12 +10,12 @@
   var SEARCHES = 8;        // latest searches kept
   var NAME = 150;          // YouTube's limit for a playlist name
   var TABS = [
-    { id: 'playlists', label: 'Playlists' }, { id: 'songs', label: 'Songs' }, { id: 'albums', label: 'Albums' },
-    { id: 'artists', label: 'Artists' }, { id: 'subscriptions', label: 'Subscriptions' }, { id: 'history', label: 'History' }
+    { id: 'playlists', label: BC.t('Playlists') }, { id: 'songs', label: BC.t('Songs') }, { id: 'albums', label: BC.t('Albums') },
+    { id: 'artists', label: BC.t('Artists') }, { id: 'subscriptions', label: BC.t('Subscriptions') }, { id: 'history', label: BC.t('History') }
   ];
-  var LOCAL_FILTERS = [{ id: 'all', label: 'All' }, { id: 'songs', label: 'Songs' }, { id: 'albums', label: 'Albums' }, { id: 'artists', label: 'Artists' }];
-  var SHUFFLE_LABEL = { off: 'Shuffle off', shuffle: 'Shuffle on', smart: 'Smart Shuffle on' };
-  var REPEAT_LABEL = { off: 'Repeat off', all: 'Repeat queue', one: 'Repeat this song' };
+  var LOCAL_FILTERS = [{ id: 'all', label: BC.t('All') }, { id: 'songs', label: BC.t('Songs') }, { id: 'albums', label: BC.t('Albums') }, { id: 'artists', label: BC.t('Artists') }];
+  var SHUFFLE_LABEL = { off: BC.t('Shuffle off'), shuffle: BC.t('Shuffle on'), smart: BC.t('Smart Shuffle on') };
+  var REPEAT_LABEL = { off: BC.t('Repeat off'), all: BC.t('Repeat queue'), one: BC.t('Repeat this song') };
 
   function songsOf(items) { return items.filter(function (x) { return x.kind === 'song'; }); }
 
@@ -65,7 +65,7 @@
       var songs = songsOf(items), n = 0;
       lists[zone] = songs;
       var html = '<section class="shelf"><div class="shelf-head"><h2>' + esc(title) + '</h2>' +
-        (more ? '<div class="link focusable" data-action="lib-more" data-id="' + esc(more.id) + '" data-params="' + esc(more.params || '') + '" data-title="' + esc(title) + '" data-key="' + zone + '-more">See all</div>' : '') +
+        (more ? '<div class="link focusable" data-action="lib-more" data-id="' + esc(more.id) + '" data-params="' + esc(more.params || '') + '" data-title="' + esc(title) + '" data-key="' + zone + '-more">' + BC.t('See all') + '</div>' : '') +
         '</div><div class="shelf-row scroll-x" data-zone="' + zone + '">';
       items.forEach(function (x, i) { html += card(x, zone, x.kind === 'song' ? n++ : i, zone); });
       return html + '</div></section>';
@@ -86,7 +86,7 @@
     }
 
     function signIn() {
-      return ui.message('Not signed in', 'Sign in to YouTube Music to see your library.', { action: 'yt-signin', label: 'Sign in' });
+      return ui.message(BC.t('Not signed in'), BC.t('Sign in to YouTube Music to see your library.'), { action: 'yt-signin', label: BC.t('Sign in') });
     }
 
     // ---- the latest searches ---------------------------------------------------
@@ -102,10 +102,10 @@
 
     function searchStart() {
       var list = searches();
-      return '<div class="search-hint">Press OK to type. Results appear as you type.</div>' + (list.length
-        ? '<section class="shelf recents"><div class="shelf-head"><h2>Recent searches</h2></div>' +
+      return '<div class="search-hint">' + BC.t('Press OK to type. Results appear as you type.') + '</div>' + (list.length
+        ? '<section class="shelf recents"><div class="shelf-head"><h2>' + BC.t('Recent searches') + '</h2></div>' +
           chips(list.map(function (q) { return { id: q, label: q }; }), null, 'lib-recent', 'recents') +
-          btn('lib-recents-clear', 'Clear', 'recents-clear') + '</section>' : '');
+          btn('lib-recents-clear', BC.t('Clear'), 'recents-clear') + '</section>' : '');
     }
 
     /** `account`: another account is signed in now; the searches were made on this TV and stay. */
@@ -128,7 +128,7 @@
         if (renamed[x.id]) { x.title = renamed[x.id]; }
       });
       Object.keys(made).forEach(function (id) {
-        if (!known[id] && !gone[id]) { out.splice(at, 0, { kind: 'playlist', id: id, title: renamed[id] || made[id], subtitle: 'Playlist', artUrl: null }); }
+        if (!known[id] && !gone[id]) { out.splice(at, 0, { kind: 'playlist', id: id, title: renamed[id] || made[id], subtitle: BC.t('Playlist'), artUrl: null }); }
       });
       return out;
     }
@@ -141,18 +141,18 @@
       ui.askText(heading, value, label, NAME, function (text) {
         var name = String(text || '').replace(/\s+/g, ' ').replace(/^ | $/g, '');
         if (name) { done(name); return; }
-        ui.toast('Type a name first.');
+        ui.toast(BC.t('Type a name first.'));
         askName(heading, value, label, done);
       });
     }
 
     /** A new, private playlist, with song `t` in it if there is one. */
     function createPlaylist(t) {
-      askName('New playlist', '', 'Create', function (name) {
+      askName(BC.t('New playlist'), '', BC.t('Create'), function (name) {
         yt.createPlaylist(name, t && t.id).then(function (id) {
           made[id] = name;
           ui.changed();
-          ui.toast(t ? 'Added to ' + name : 'Created ' + name);
+          ui.toast(t ? BC.t('Added to {0}', name) : BC.t('Created {0}', name));
           if (ctx.view() && ctx.view().name === 'playlists') { ui.reload(); }
         }, fail);
       });
@@ -160,12 +160,12 @@
 
     function renamePlaylist(v) {
       var pg = v.state.page;
-      askName('Rename playlist', pg.title, 'Save', function (name) {
+      askName(BC.t('Rename playlist'), pg.title, BC.t('Save'), function (name) {
         if (name === pg.title) { return; }
         yt.renamePlaylist(pg.playlistId, name).then(function () {
           renamed[pg.playlistId] = name;
           ui.changed();
-          ui.toast('Renamed to ' + name);
+          ui.toast(BC.t('Renamed to {0}', name));
           if (ctx.view() === v) { ui.reload(); }
         }, fail);
       });
@@ -173,13 +173,13 @@
 
     function deletePlaylist(v) {
       var pg = v.state.page;
-      ui.openSheet('Delete ' + pg.title + '?', 'The playlist is deleted from your YouTube Music account, on all your devices. This cannot be undone.', [
-        { label: 'Cancel', run: function () {} },
-        { label: 'Delete playlist', icon: 'close', run: function () {
+      ui.openSheet(BC.t('Delete {0}?', pg.title), BC.t('The playlist is deleted from your YouTube Music account, on all your devices. This cannot be undone.'), [
+        { label: BC.t('Cancel'), run: function () {} },
+        { label: BC.t('Delete playlist'), icon: 'close', run: function () {
           yt.deletePlaylist(pg.playlistId).then(function () {
             gone[pg.playlistId] = true;
             ui.changed();
-            ui.toast('Deleted ' + pg.title);
+            ui.toast(BC.t('Deleted {0}', pg.title));
             if (ctx.view() === v) { ui.back(); }
           }, fail);
         } }
@@ -203,7 +203,7 @@
         return true;
       }).then(function () { state.loading = false; }, function (err) {
         state.loading = false;
-        ui.toast('Not the whole list was loaded: ' + ui.errorText(err));
+        ui.toast(BC.t('Not the whole list was loaded: {0}', ui.errorText(err)));
       });
     }
 
@@ -231,9 +231,9 @@
       return Promise.all([yt.home(p.chip || undefined), mine]).then(function (r) {
         var res = r[0], quick = r[1].items.slice(0, 8);
         var lists = {};
-        var moods = [{ id: '', label: 'For you' }].concat(res.chips.map(function (c) { return { id: c.params, label: c.title }; }));
+        var moods = [{ id: '', label: BC.t('For you') }].concat(res.chips.map(function (c) { return { id: c.params, label: c.title }; }));
         var html = '<div class="page home"><header class="page-head" data-zone="head"><h1>' + ui.greeting() + '</h1><span class="count"></span>' +
-          (yt.signedIn() ? '' : btn('yt-signin', 'Sign in', 'home-signin', null, '', 'primary')) + '</header>' +
+          (yt.signedIn() ? '' : btn('yt-signin', BC.t('Sign in'), 'home-signin', null, '', 'primary')) + '</header>' +
           (res.chips.length ? chips(moods, p.chip || '', 'lib-chip', 'moods') : '') +
           (r[1].error ? '<p class="status">' + esc(r[1].error) + '</p>' : '');
         if (quick.length) {
@@ -264,18 +264,18 @@
 
     function library(p) {
       var tab = p.tab || 'playlists';
-      var head = '<div class="page"><header class="page-head" data-zone="head"><h1>Your Library</h1><span class="count"></span></header>';
+      var head = '<div class="page"><header class="page-head" data-zone="head"><h1>' + BC.t('Your Library') + '</h1><span class="count"></span></header>';
       if (!yt.signedIn()) { return Promise.resolve({ html: head + signIn() + '</div>', state: { lists: {} } }); }
       head += chips(TABS, tab, 'lib-tab', 'tabs');
       if (tab === 'playlists') {
-        head += canManage() ? '<div class="detail-actions" data-zone="lib-actions">' + btn('lib-create', 'New playlist', 'lib-create', 'add') + '</div>'
-          : '<p class="help lib-note">With the Google sign-in, playlists are created, renamed and deleted on your phone. To do it here, choose Link with your Mac in Settings.</p>';
+        head += canManage() ? '<div class="detail-actions" data-zone="lib-actions">' + btn('lib-create', BC.t('New playlist'), 'lib-create', 'add') + '</div>'
+          : '<p class="help lib-note">' + BC.t('With the Google sign-in, playlists are created, renamed and deleted on your phone. To do it here, choose Link with your Mac in Settings.') + '</p>';
       }
       return (tab === 'playlists' ? myPlaylists() : yt.library(tab)).then(function (res) {
         var songs = tab === 'songs' || tab === 'history';
         var state = { lists: {} };
         if (!res.items.length) {
-          return { html: head + ui.message('Nothing here yet', 'Save music in YouTube Music and it shows up here.') + '</div>', state: state };
+          return { html: head + ui.message(BC.t('Nothing here yet'), BC.t('Save music in YouTube Music and it shows up here.')) + '</div>', state: state };
         }
         if (songs) { return trackPage(head, state, songsOf(res.items), res.continuation, 'library-' + tab, { art: true }, null, 'tabs-0'); }
         var all = res.items.slice();
@@ -304,9 +304,9 @@
       state.drawn = Math.min(ROWS, tracks.length);
       state.decorate = state.decorate || function () {};
       var html = head +
-        (tracks.length ? '<div class="detail-actions" data-zone="song-actions">' + btn('play-all', 'Play', 'list-play', 'play', ' data-list="tracks"', 'primary') +
-          btn('shuffle-all', 'Shuffle', 'list-shuffle', 'shuffle', ' data-list="tracks"') +
-          btn('queue-all', 'Add to queue', 'list-queue', 'queue', ' data-list="tracks"') + (extra || '') + '</div>'
+        (tracks.length ? '<div class="detail-actions" data-zone="song-actions">' + btn('play-all', BC.t('Play'), 'list-play', 'play', ' data-list="tracks"', 'primary') +
+          btn('shuffle-all', BC.t('Shuffle'), 'list-shuffle', 'shuffle', ' data-list="tracks"') +
+          btn('queue-all', BC.t('Add to queue'), 'list-queue', 'queue', ' data-list="tracks"') + (extra || '') + '</div>'
           : extra ? '<div class="detail-actions" data-zone="song-actions">' + extra + '</div>' : '') +
         '<div class="list" id="lib-rows" data-zone="list">' + rows(tracks, 0, state.drawn, 'tracks', rowOpts) + '</div>';
       return { html: html + '</div>', state: state, focusKey: focusKey || 'list-play', after: function () { loadAll(state, continuation); } };
@@ -322,17 +322,17 @@
           var sub = kind === 'album' && pg.artistId
             ? '<span class="link focusable" data-action="lib-open" data-kind="artist" data-id="' + esc(pg.artistId) + '" data-key="page-artist">' + esc(pg.subtitle) + '</span>'
             : esc(pg.subtitle);
-          if (browse === 'VLLM') { pg.title = pg.title || 'Liked Music'; state.title = pg.title; }
+          if (browse === 'VLLM') { state.title = pg.title = BC.t('Liked Music'); }
           var head = '<div class="page detail"><header class="detail-head" data-zone="head">' +
             (browse === 'VLLM' ? '<div class="art square large liked"><i class="ic ic-thumb"></i></div>'
               : ui.artHtml(pg.artUrl, pg.title, (artist ? 'round' : 'square') + ' large')) +
-            '<div class="detail-text"><div class="kicker">' + (kind === 'album' ? 'Album' : artist ? 'Artist' : 'Playlist') + '</div><h1>' + esc(pg.title) + '</h1>' +
+            '<div class="detail-text"><div class="kicker">' + (kind === 'album' ? BC.t('Album') : artist ? BC.t('Artist') : BC.t('Playlist')) + '</div><h1>' + esc(pg.title) + '</h1>' +
             '<div class="detail-sub">' + sub + '</div></div></header>';
           var extra = '';
-          if (yt.signedIn() && artist && pg.channelId) { extra = btn('lib-subscribe', pg.subscribed ? 'Unsubscribe' : 'Subscribe', 'page-subscribe'); }
-          else if (yt.signedIn() && !pg.editable && pg.saved !== null && pg.playlistId) { extra = btn('lib-save', pg.saved ? 'Remove from library' : 'Save to library', 'page-save'); }
+          if (yt.signedIn() && artist && pg.channelId) { extra = btn('lib-subscribe', pg.subscribed ? BC.t('Unsubscribe') : BC.t('Subscribe'), 'page-subscribe'); }
+          else if (yt.signedIn() && !pg.editable && pg.saved !== null && pg.playlistId) { extra = btn('lib-save', pg.saved ? BC.t('Remove from library') : BC.t('Save to library'), 'page-save'); }
           if (kind === 'playlist' && pg.editable && pg.playlistId && canManage()) {
-            extra += btn('lib-rename', 'Rename', 'page-rename') + btn('lib-delete', 'Delete playlist', 'page-delete', null, '', 'danger');
+            extra += btn('lib-rename', BC.t('Rename'), 'page-rename') + btn('lib-delete', BC.t('Delete playlist'), 'page-delete', null, '', 'danger');
           }
           if (kind === 'album') {
             state.decorate = function (songs, at) {
@@ -345,7 +345,7 @@
           pg.shelves.forEach(function (s, i) {
             // The top-songs shelf is already the list above; it keeps its "See all".
             var items = artist && s.items[0] && s.items[0].kind === 'song' && !s.items[0].video ? [] : s.items;
-            if (!items.length && artist && s.more) { items = []; more += '<p>' + btn('lib-more', 'All songs', 'page-songs', null, ' data-id="' + esc(s.more.id) + '" data-params="' + esc(s.more.params || '') + '"') + '</p>'; }
+            if (!items.length && artist && s.more) { items = []; more += '<p>' + btn('lib-more', BC.t('All songs'), 'page-songs', null, ' data-id="' + esc(s.more.id) + '" data-params="' + esc(s.more.params || '') + '"') + '</p>'; }
             more += cards(s.title, items, 'p' + i, state.lists, s.more);
           });
           out.html = out.html.slice(0, -6) + more + '</div>';
@@ -360,7 +360,7 @@
         var state = { lists: {}, page: pg };
         var items = pg.tracks.slice();
         pg.shelves.forEach(function (s) { Array.prototype.push.apply(items, s.items); });
-        var head = '<div class="page"><header class="page-head" data-zone="head"><h1>' + esc(pg.title || p.title || 'All') + '</h1><span class="count"></span></header>';
+        var head = '<div class="page"><header class="page-head" data-zone="head"><h1>' + esc(pg.title || p.title || BC.t('All')) + '</h1><span class="count"></span></header>';
         if (items.length && items.every(function (x) { return x.kind === 'song'; })) {
           return trackPage(head, state, items, pg.continuation, p.id, { art: true });
         }
@@ -375,7 +375,7 @@
       var q = p.q || '', filter = p.filter || 'all';
       var html = '<div class="page search"><header class="search-head" data-zone="head"><i class="ic ic-search"></i>' +
         '<input id="search-input" class="field search-field focusable" type="search" autocomplete="off" spellcheck="false" placeholder="' +
-        (yours ? 'Search YouTube Music' : 'Songs, albums or artists') + '" value="' + esc(q) + '" data-key="search-input"></header>' +
+        (yours ? BC.t('Search YouTube Music') : BC.t('Songs, albums or artists')) + '" value="' + esc(q) + '" data-key="search-input"></header>' +
         chips(filters, filter, 'lib-filter', 'filters') + '<div id="search-results"></div></div>';
       var state = { lists: {}, q: q };
       return Promise.resolve({ html: html, state: state, focusKey: 'search-input', after: function () {
@@ -398,9 +398,9 @@
         return '<section class="shelf"><div class="shelf-head"><h2>' + title + '</h2></div><div class="list" data-zone="' + list + '">' +
           rows(state.lists[list], 0, limit, list, { art: true }) + '</div></section>';
       };
-      if (want('songs')) { html += section('Songs', 'results', res.tracks); }
+      if (want('songs')) { html += section(BC.t('Songs'), 'results', res.tracks); }
       if (ctx.isYouTube()) {
-        if (want('videos')) { html += section('Videos', 'videos', res.videos); }
+        if (want('videos')) { html += section(BC.t('Videos'), 'videos', res.videos); }
         ['albums', 'artists', 'playlists'].forEach(function (k) {
           if (!want(k)) { return; }
           var title = k.charAt(0).toUpperCase() + k.slice(1);
@@ -411,7 +411,7 @@
         ['albums', 'artists'].forEach(function (k) {
           if (!want(k) || !res[k].length) { return; }
           var build = k === 'albums' ? ui.albumCard : ui.artistCard;
-          html += '<section class="shelf"><div class="shelf-head"><h2>' + (k === 'albums' ? 'Albums' : 'Artists') + '</h2></div><div class="' +
+          html += '<section class="shelf"><div class="shelf-head"><h2>' + (k === 'albums' ? BC.t('Albums') : BC.t('Artists')) + '</h2></div><div class="' +
             (filter === 'all' ? 'shelf-row scroll-x' : 'grid') + '" data-zone="s-' + k + '">';
           res[k].forEach(function (x, i) { html += build(x, i, 's-' + k); });
           html += '</div></section>';
@@ -430,7 +430,7 @@
       return ask.then(function (res) {
         if (mine !== seq || (ctx.view() && ctx.view().state !== state)) { return; }
         var html = results(state, res, filter);
-        box.innerHTML = html || ui.message('No matches', 'Nothing matches "' + q + '".');
+        box.innerHTML = html || ui.message(BC.t('No matches'), BC.t('Nothing matches "{0}".', q));
         // A single category pages on until YouTube has no more, up to a few screens.
         var page = function (token, n) {
           if (!token || filter === 'all' || n > 4) { return; }
@@ -449,41 +449,41 @@
         };
         if (ctx.isYouTube()) { page(res.continuation, 1); }
       }, function (err) {
-        if (mine === seq) { box.innerHTML = ui.message('Search failed', ui.errorText(err)); }
+        if (mine === seq) { box.innerHTML = ui.message(BC.t('Search failed'), ui.errorText(err)); }
       });
     }
 
-    function section(t) { return t.autoplay ? 'Autoplay' : t.queued ? 'From your queue' : 'Next up'; }
+    function section(t) { return t.autoplay ? BC.t('Autoplay') : t.queued ? BC.t('From your queue') : BC.t('Next up'); }
 
     function queuePage(p) {
       var items = queue.items, state = queue.shuffleState();
-      var html = '<div class="page"><header class="page-head" data-zone="head"><h1>Queue</h1><span class="count">' + items.length + '</span></header>' +
+      var html = '<div class="page"><header class="page-head" data-zone="head"><h1>' + BC.t('Queue') + '</h1><span class="count">' + items.length + '</span></header>' +
         '<div class="detail-actions" data-zone="queue-modes">' +
         btn('shuffle', SHUFFLE_LABEL[state], 'q-shuffle', 'shuffle', '', state === 'off' ? '' : 'on') +
         btn('repeat', REPEAT_LABEL[queue.repeat], 'q-repeat', queue.repeat === 'one' ? 'repeat-one' : 'repeat', '', queue.repeat === 'off' ? '' : 'on') +
-        (ctx.isYouTube() ? btn('lib-autoplay', autoplayOn() ? 'Autoplay on' : 'Autoplay off', 'q-autoplay', null, '', autoplayOn() ? 'on' : '') : '') +
-        (items.length ? btn('clear-queue', 'Clear', 'q-clear') : '') + '</div>';
+        (ctx.isYouTube() ? btn('lib-autoplay', autoplayOn() ? BC.t('Autoplay on') : BC.t('Autoplay off'), 'q-autoplay', null, '', autoplayOn() ? 'on' : '') : '') +
+        (items.length ? btn('clear-queue', BC.t('Clear'), 'q-clear') : '') + '</div>';
       if (!items.length) {
-        return Promise.resolve({ html: html + ui.message('The queue is empty', 'Play an album, artist or song and it will show up here.') + '</div>', state: { lists: {} }, focusKey: 'q-shuffle' });
+        return Promise.resolve({ html: html + ui.message(BC.t('The queue is empty'), BC.t('Play an album, artist or song and it will show up here.')) + '</div>', state: { lists: {} }, focusKey: 'q-shuffle' });
       }
       var from = Math.max(0, queue.index - (p.back || 10)), to = Math.min(items.length, queue.index + 1 + (p.ahead || ROWS));
       html += '<div class="list queue-list" data-zone="list">';
-      if (from > 0) { html += btn('lib-queue-back', 'Show earlier', 'q-back'); }
+      if (from > 0) { html += btn('lib-queue-back', BC.t('Show earlier'), 'q-back'); }
       var last = '';
       for (var i = from; i < to; i++) {
         var t = items[i], now = i === queue.index;
-        var head = i < queue.index ? 'Played' : now ? 'Now playing' : section(t);
+        var head = i < queue.index ? BC.t('Played') : now ? BC.t('Now playing') : section(t);
         if (head !== last) { html += '<h3 class="queue-head">' + head + '</h3>'; last = head; }
         html += '<div class="row' + (now ? ' playing' : '') + (i < queue.index ? ' past' : '') + '">' +
           '<div class="row-main focusable" data-action="queue-jump" data-index="' + i + '" data-key="q-' + i + '">' +
           '<span class="row-num">' + (now ? '<i class="ic ic-eq"></i>' : i + 1) + '</span>' + ui.artHtml(t.artUrl, t.album || t.title, 'tiny') +
           '<span class="row-text"><span class="row-title">' + (t.suggestion ? '<span class="spark">✦</span> ' : '') + esc(t.title) + '</span>' +
-          '<span class="row-sub">' + (t.suggestion ? 'Smart Shuffle · ' : '') + esc(t.artist) + '</span></span>' +
+          '<span class="row-sub">' + (t.suggestion ? BC.t('Smart Shuffle') + ' · ' : '') + esc(t.artist) + '</span></span>' +
           '<span class="row-dur">' + (t.duration ? BC.formatTime(t.duration) : '') + '</span></div>' +
           '<div class="row-more focusable" data-action="queue-more" data-index="' + i + '" data-key="q-m-' + i + '"><i class="ic ic-more"></i></div></div>';
       }
-      if (to < items.length) { html += btn('lib-queue-ahead', 'Show more', 'q-ahead'); }
-      html += '</div><p class="legend"><b class="k red">A</b> Remove <b class="k yellow">C</b> Move up <b class="k blue">D</b> Move down</p></div>';
+      if (to < items.length) { html += btn('lib-queue-ahead', BC.t('Show more'), 'q-ahead'); }
+      html += '</div><p class="legend"><b class="k red">A</b> ' + BC.t('Remove') + ' <b class="k yellow">C</b> ' + BC.t('Move up') + ' <b class="k blue">D</b> ' + BC.t('Move down') + '</p></div>';
       return Promise.resolve({ html: html, state: { lists: {}, queue: true }, focusKey: 'q-' + Math.max(0, queue.index) });
     }
 
@@ -541,7 +541,7 @@
       return yt.like(t.id, on).then(function () {
         liked[t.id] = on;
         t.like = on ? 'LIKE' : 'INDIFFERENT';
-        ui.toast(on ? 'Added to Liked songs' : 'Removed from Liked songs');
+        ui.toast(on ? BC.t('Added to Liked songs') : BC.t('Removed from Liked songs'));
         paint();
       }, fail);
     }
@@ -557,11 +557,11 @@
           });
         };
         return next(res.continuation).then(function () {
-          var add = canManage() ? [{ label: 'New playlist', icon: 'add', run: function () { createPlaylist(t); } }] : [];
-          if (!lists.length && !add.length) { ui.toast('You have no playlists yet. Create one on your phone.'); return; }
-          ui.openSheet('Add to playlist', t.title, add.concat(lists.map(function (l) {
+          var add = canManage() ? [{ label: BC.t('New playlist'), icon: 'add', run: function () { createPlaylist(t); } }] : [];
+          if (!lists.length && !add.length) { ui.toast(BC.t('You have no playlists yet. Create one on your phone.')); return; }
+          ui.openSheet(BC.t('Add to playlist'), t.title, add.concat(lists.map(function (l) {
             return { label: l.title, icon: 'queue', run: function () {
-              yt.addToPlaylist(l.id, t.id).then(function () { ui.toast('Added to ' + l.title); }, fail);
+              yt.addToPlaylist(l.id, t.id).then(function () { ui.toast(BC.t('Added to {0}', l.title)); }, fail);
             } };
           })));
         });
@@ -570,7 +570,7 @@
 
     function removeFromPlaylist(t, pg) {
       return yt.removeFromPlaylist(pg.playlistId, t.setVideoId, t.id).then(function () {
-        ui.toast('Removed from ' + pg.title);
+        ui.toast(BC.t('Removed from {0}', pg.title));
         ui.reload();
       }, fail);
     }
@@ -580,34 +580,34 @@
       if (!ctx.isYouTube()) { return out; }
       if (yt.signedIn()) {
         var on = isLiked(t);
-        out.push({ label: on ? 'Remove like' : 'Like', icon: 'thumb', run: function () { setLike(t, !on); } });
-        if (!on && !t.like && !liked.hasOwnProperty(t.id)) { out.push({ label: 'Remove like', icon: 'close', run: function () { setLike(t, false); } }); }
-        out.push({ label: 'Add to playlist', icon: 'queue', run: function () { pickPlaylist(t); } });
+        out.push({ label: on ? BC.t('Remove like') : BC.t('Like'), icon: 'thumb', run: function () { setLike(t, !on); } });
+        if (!on && !t.like && !liked.hasOwnProperty(t.id)) { out.push({ label: BC.t('Remove like'), icon: 'close', run: function () { setLike(t, false); } }); }
+        out.push({ label: BC.t('Add to playlist'), icon: 'queue', run: function () { pickPlaylist(t); } });
         var pg = ctx.view() && ctx.view().state && ctx.view().state.page;
-        if (pg && pg.editable && t.setVideoId) { out.push({ label: 'Remove from this playlist', icon: 'close', run: function () { removeFromPlaylist(t, pg); } }); }
+        if (pg && pg.editable && t.setVideoId) { out.push({ label: BC.t('Remove from this playlist'), icon: 'close', run: function () { removeFromPlaylist(t, pg); } }); }
       }
-      out.push({ label: 'Start radio', icon: 'play', run: function () { radio(t); } });
+      out.push({ label: BC.t('Start radio'), icon: 'play', run: function () { radio(t); } });
       return out;
     }
 
     function radio(t) {
       return yt.radio(t.id).then(function (songs) {
         ui.play([t].concat(songs), 0, false);
-        ui.toast('Radio from ' + t.title);
+        ui.toast(BC.t('Radio from {0}', t.title));
       }, fail);
     }
 
     /** Menu for app.js's song rows and queue rows: its own entries plus these. */
     function trackActions(t, acts) {
-      var goes = acts.filter(function (a) { return /^Go to/.test(a.label); });
-      var rest = acts.filter(function (a) { return !/^Go to/.test(a.label); });
+      var goes = acts.filter(function (a) { return /^(album|artist)$/.test(a.icon); });
+      var rest = acts.filter(function (a) { return goes.indexOf(a) < 0; });
       return rest.concat(songActions(t), goes);
     }
 
     function queueActions(index, acts) {
       var t = queue.items[index];
       if (!t) { return acts; }
-      var extra = t.suggestion ? [{ label: 'Keep in queue', icon: 'queue', run: function () {
+      var extra = t.suggestion ? [{ label: BC.t('Keep in queue'), icon: 'queue', run: function () {
         queue.keep(index); player._emit('queue'); ui.reload();
       } }] : [];
       return extra.concat(trackActions(t, acts));
@@ -617,8 +617,8 @@
 
     var controls = ui.one('.np-controls');
     if (controls) {
-      controls.insertAdjacentHTML('beforeend', '<div class="ctl focusable" data-action="lib-like" data-key="np-like" title="Like" hidden><i class="ic ic-thumb"></i></div>' +
-        '<div class="ctl focusable" data-action="lib-add" data-key="np-add" title="Add to playlist" hidden><i class="ic ic-queue"></i></div>');
+      controls.insertAdjacentHTML('beforeend', '<div class="ctl focusable" data-action="lib-like" data-key="np-like" title="' + BC.t('Like') + '" hidden><i class="ic ic-thumb"></i></div>' +
+        '<div class="ctl focusable" data-action="lib-add" data-key="np-add" title="' + BC.t('Add to playlist') + '" hidden><i class="ic ic-queue"></i></div>');
     }
 
     function paint() {
@@ -684,12 +684,12 @@
           return true;
         case 'shuffle-library':
           if (!ctx.isYouTube()) { return false; }
-          if (!yt.signedIn()) { ui.toast('Sign in to shuffle your library.'); return true; }
-          ui.toast('Shuffling your liked songs…', 1500);
+          if (!yt.signedIn()) { ui.toast(BC.t('Sign in to shuffle your library.')); return true; }
+          ui.toast(BC.t('Shuffling your liked songs…'), 1500);
           yt.page('VLLM').then(function (pg) {
             var all = pg.tracks.slice();
             return yt.rest(pg.continuation, function (songs) { Array.prototype.push.apply(all, songs); }).then(function () {
-              if (all.length) { ui.play(all, undefined, true); } else { ui.toast('No liked songs yet.'); }
+              if (all.length) { ui.play(all, undefined, true); } else { ui.toast(BC.t('No liked songs yet.')); }
             });
           }).then(null, fail);
           return true;
@@ -708,7 +708,7 @@
           var pg = v.state.page;
           var on = a === 'lib-save' ? !pg.saved : !pg.subscribed;
           (a === 'lib-save' ? yt.save(pg.playlistId, on) : yt.subscribe(pg.channelId, on)).then(function () {
-            ui.toast(a === 'lib-save' ? (on ? 'Saved to library' : 'Removed from library') : (on ? 'Subscribed' : 'Unsubscribed'));
+            ui.toast(a === 'lib-save' ? (on ? BC.t('Saved to library') : BC.t('Removed from library')) : (on ? BC.t('Subscribed') : BC.t('Unsubscribed')));
             v.focusKey = el.getAttribute('data-key');
             ui.reload();
           }, fail);

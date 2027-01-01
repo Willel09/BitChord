@@ -20,12 +20,12 @@
 
   // The search chips of the Mac and iPhone apps (shared SearchFilter).
   var FILTERS = [
-    { id: 'all', label: 'All', params: null },
-    { id: 'songs', label: 'Songs', params: 'EgWKAQIIAWoKEAkQChAFEAMQBA==' },
-    { id: 'videos', label: 'Videos', params: 'EgWKAQIQAWoKEAkQChAFEAMQBA==' },
-    { id: 'albums', label: 'Albums', params: 'EgWKAQIYAWoKEAkQChAFEAMQBA==' },
-    { id: 'artists', label: 'Artists', params: 'EgWKAQIgAWoKEAkQChAFEAMQBA==' },
-    { id: 'playlists', label: 'Playlists', params: 'EgWKAQIoAWoKEAkQChAFEAMQBA==' }
+    { id: 'all', label: BC.t('All'), params: null },
+    { id: 'songs', label: BC.t('Songs'), params: 'EgWKAQIIAWoKEAkQChAFEAMQBA==' },
+    { id: 'videos', label: BC.t('Videos'), params: 'EgWKAQIQAWoKEAkQChAFEAMQBA==' },
+    { id: 'albums', label: BC.t('Albums'), params: 'EgWKAQIYAWoKEAkQChAFEAMQBA==' },
+    { id: 'artists', label: BC.t('Artists'), params: 'EgWKAQIgAWoKEAkQChAFEAMQBA==' },
+    { id: 'playlists', label: BC.t('Playlists'), params: 'EgWKAQIoAWoKEAkQChAFEAMQBA==' }
   ];
 
   var LIBRARY = {
@@ -105,7 +105,7 @@
     if (!out.artist) {
       // Uploads and videos name the artist without a link: the first part that is not a label.
       var parts = plain.join('').split('|').filter(function (p) {
-        return p && !/^(Song|Video|Album|Single|EP|Playlist|Artist)$/.test(p);
+        return p && !/^(Song|Video|Album|Single|EP|Playlist|Artist|Låt|Singel|Spellista)$/.test(p);
       });
       out.artist = parts[0] || '';
     }
@@ -414,7 +414,7 @@
     var self = this;
     var client = {}, k;
     for (k in CLIENTS[who]) { if (CLIENTS[who].hasOwnProperty(k)) { client[k] = CLIENTS[who][k]; } }
-    client.hl = 'en';
+    client.hl = BC.lang;
     if (this.visitor) { client.visitorData = this.visitor; }
     var payload = { context: { client: client } };
     for (k in body) { if (body.hasOwnProperty(k)) { payload[k] = body[k]; } }
@@ -437,7 +437,7 @@
         if (self.onSignedOut) { self.onSignedOut(); }
         throw fail('yt_signed_out', 'The YouTube Music sign-in has expired. Send it again from your Mac.', 401);
       }
-      if (res.status !== 200 || !data) { throw fail('yt_http', 'YouTube Music refused the request (' + res.status + ').', res.status); }
+      if (res.status !== 200 || !data) { throw fail('yt_http', BC.t('YouTube Music refused the request ({0}).', res.status), res.status); }
       var v = data.responseContext && data.responseContext.visitorData;
       if (v) { self.visitor = v; }
       self._keepCookies(res.setCookie);
@@ -505,7 +505,7 @@
     var byId = {}, order = [], first = [], used = {}, others = [];
     var add = function (p) { if (!byId[p.id]) { byId[p.id] = p; order.push(p.id); } };
     all.forEach(function (x) { if (x.kind === 'playlist') { add(x); } else { others.push(x); } });
-    add({ kind: 'playlist', id: 'LM', title: 'Liked Music', subtitle: 'Playlist', artUrl: null });
+    add({ kind: 'playlist', id: 'LM', title: BC.t('Liked Music'), subtitle: BC.t('Playlist'), artUrl: null });
     var put = function (id) { if (byId[id] && !used[id]) { used[id] = true; first.push(byId[id]); } };
     extras.homePins.forEach(function (pin) {
       if (pin.kind !== 'playlist') { return; }
@@ -848,17 +848,17 @@
           if (linking !== run) { return; }
           if (state === 'waiting') { run.timer = setTimeout(poll, 1500); return; }
           if (state === 'done') { linking = null; o.box.hidden = true; say(''); o.done(); return; }
-          end(state === 'failed' ? 'Too many wrong codes. Choose Link with your Mac again.'
-            : 'The code has expired. Choose Link with your Mac again.');
+          end(state === 'failed' ? BC.t('Too many wrong codes. Choose Link with your Mac again.')
+            : BC.t('The code has expired. Choose Link with your Mac again.'));
         }, function (err) { end(err.message); });
       };
-      say('Starting\u2026');
+      say(BC.t('Starting…'));
       o.youtube.startLink().then(function (link) {
         if (linking !== run) { o.youtube.stopLink(link); return; }
         run.link = link;
         o.code.textContent = link.code.replace(/(.{4})(?=.)/g, '$1 ');
         o.box.hidden = false;
-        say('Waiting for your Mac\u2026');
+        say(BC.t('Waiting for your Mac…'));
         run.timer = setTimeout(poll, 1500);
       }, function (err) { end(err.message); });
     },

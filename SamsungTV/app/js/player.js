@@ -126,8 +126,9 @@
     var t = this.current();
     if (!t || !this.source) { return null; }
     var time = function (s) { return s && isFinite(s) ? BC.formatTime(s) : '?'; };
-    return (this.stream ? 'Segmented' : 'Plain') + ' playback. Song ' + time(t.duration) + ', TV reports ' + time(this.audio.duration) +
-      (this.stream ? ', segment list ' + time(this.stream.duration) : '') + '.' + (this.problem ? ' Last problem: ' + this.problem + '.' : '');
+    return (this.stream ? BC.t('Segmented playback.') : BC.t('Plain playback.')) + ' ' +
+      BC.t('Song {0}, TV reports {1}.', time(t.duration), time(this.audio.duration)) +
+      (this.stream ? ' ' + BC.t('Segment list {0}.', time(this.stream.duration)) : '') + (this.problem ? ' ' + BC.t('Last problem: {0}.', this.problem) : '');
   };
 
   /** 'ended' long before the song is over: fetch it again once and carry on. */
@@ -135,7 +136,7 @@
     var t = this.current();
     var at = this.position();
     if (!t || !t.duration || at >= t.duration * 0.8 - 5) { return false; }
-    this.problem = (this.stream ? 'segmented' : 'plain') + ' playback stopped at ' + BC.formatTime(at) + ' of ' + BC.formatTime(t.duration);
+    this.problem = BC.t('playback stopped at {0} of {1}', BC.formatTime(at), BC.formatTime(t.duration));
     this._emit('problem');
     if (this.shortEnd === t.id) { return false; }
     this.shortEnd = t.id;
@@ -190,7 +191,7 @@
     return this.api.source(track.id).then(function (src) {
       if (token !== self.loadToken) { return null; }
       if (!self.canPlay(src.mime)) {
-        throw { code: 'unsupported', message: 'This TV cannot play ' + (src.format || src.mime) + ' files.' };
+        throw { code: 'unsupported', message: BC.t('This TV cannot play {0} files.', src.format || src.mime) };
       }
       self.fetching = false;
       self.source = src;
@@ -257,7 +258,7 @@
     var gone = trouble(err);
     if (gone && (gone === 'lost' || this.tries < BUSY_TRIES)) { return this._wait(gone); }
     this.fetching = false;
-    var message = (err && err.message) || 'This track could not be played.';
+    var message = BC.t((err && err.message) || 'This track could not be played.');
     this._set('error', message);
     // Skip ahead so a single bad file never stops the queue, but never loop forever.
     this.skipped += 1;
@@ -283,7 +284,7 @@
     this.waiting = this.wantPlay = true;
     var wait = WAITS[Math.min(this.tries, WAITS.length - 1)];
     this.tries += 1;
-    this._set('loading', 'No connection. Trying again\u2026');
+    this._set('loading', BC.t('No connection. Trying again…'));
     this.later(function () { if (token === self.loadToken) { self.retryNow(); } }, wait * 1000);
     return null;
   };

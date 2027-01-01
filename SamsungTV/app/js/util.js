@@ -14,10 +14,8 @@
   BC.formatTotal = function (seconds) {
     var m = Math.round((+seconds || 0) / 60);
     if (m < 60) { return m + ' min'; }
-    return Math.floor(m / 60) + ' hr ' + (m % 60) + ' min';
+    return Math.floor(m / 60) + (BC.lang === 'sv' ? ' tim ' : ' hr ') + (m % 60) + ' min';
   };
-
-  BC.plural = function (n, one, many) { return n + ' ' + (n === 1 ? one : (many || one + 's')); };
 
   BC.escape = function (text) {
     return String(text === undefined || text === null ? '' : text)

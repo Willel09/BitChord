@@ -8,6 +8,8 @@ const path = require('path');
 const fs = require('fs');
 
 app.commandLine.appendSwitch('mute-audio');
+app.commandLine.appendSwitch('use-mock-keychain');
+app.setPath('userData', fs.mkdtempSync(path.join(require('os').tmpdir(), 'bitchord-tv-player-')));
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 const ROOT = path.join(__dirname, '..', '..');
 const OUT = path.join(ROOT, 'build', 'chromium');
@@ -85,6 +87,36 @@ app.whenReady().then(async () => {
   a = await until((v) => v.t > before.d * 0.6 + 2 && !v.paused, 25);
   check('a refused address is replaced and the song carries on', (await js(`return window.__refused === true;`)) && a.title === before.title && a.t > before.d * 0.6 + 2 && !a.paused, a);
   const seen = await js(`return window.__seen;`);
+
+  // The network goes away in the middle of a song, longer than the buffer lasts.
+  await js(`window.__down = true; var open = XMLHttpRequest.prototype.open;
+    XMLHttpRequest.prototype.open = function (m, u) { return open.call(this, m, window.__down ? 'http://127.0.0.1:1/' : u, true); };
+    var a = document.getElementById('audio'); a.currentTime = Math.floor(a.duration * 0.25);`);
+  const here = (await audio()).t;
+  await sleep(7);
+  const away = await js(`return { title: document.getElementById('bar-title').textContent, kicker: document.getElementById('np-kicker').textContent, pos: document.getElementById('np-pos').textContent };`);
+  await shot('no-connection');
+  check('offline: stays on the song and says so', away.title === a.title && /No connection|Ingen anslutning/.test(away.kicker), away);
+  await js(`window.__down = false; window.dispatchEvent(new Event('online'));`);
+  a = await until((v) => v.t > here + 2 && !v.paused, 30);
+  check('online again: carries on from the same second', a.title === away.title && a.t > here + 2 && a.t < here + 40 && !a.paused, { from: here, t: a.t });
+
+  // Started again: the same song, paused at the same place.
+  await js(`document.querySelector('[data-key=np-toggle]').click();`);
+  const left = await audio();
+  await sleep(3);
+  const kept = await js(`return JSON.stringify(localStorage);`);
+  check('no audio address in storage', !/googlevideo|videoplayback/.test(kept));
+  await win.loadFile(path.join(ROOT, 'app', 'index.html'));
+  await sleep(4);
+  await js(`document.getElementById('audio').muted = true;`);
+  a = await audio();
+  const pos = await js(`return document.getElementById('bar-pos').textContent;`);
+  check('restart: same song, paused, nothing loaded', a.title === left.title && a.paused && !a.src, { title: a.title, pos, left: left.t });
+  await shot('restarted');
+  await js(`document.querySelector('[data-key=bar-toggle]').click();`);
+  a = await until((v) => v.t > left.t + 2 && !v.paused, 30);
+  check('restart: Play goes on from there', a.title === left.title && a.t > left.t + 1 && a.t < left.t + 40, a.t);
   check('no playback errors on the way', !seen.some((x) => /error|failed|could not/i.test(x[0] + ' ' + x[1])), seen);
   check('no script errors', errors.length === 0, errors.slice(0, 5));
   app.exit(failed ? 1 : 0);

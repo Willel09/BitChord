@@ -8,7 +8,7 @@
     this.name = 'ApiError';
     this.status = status;
     this.code = code || 'http_' + status;
-    this.message = message || 'Request failed (' + status + ')';
+    this.message = message ? BC.t(message) : BC.t('Request failed ({0})', status);
   }
   ApiError.prototype = Object.create(Error.prototype);
   ApiError.prototype.constructor = ApiError;

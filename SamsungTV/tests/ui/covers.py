@@ -104,7 +104,7 @@ def main(shots, app):
         a.click('[data-view="playlists"]')
         card = '#main .card[data-kind="playlist"]'
         c.until("!document.querySelector('#main .home')&&!!document.querySelector('%s')" % card)
-        look(c, a, "library", "#main .art", 6)
+        look(c, a, "library", "#main .art", 5)  # one whole row: the New playlist button is above it
         c.js("document.querySelectorAll('%s')[1].click()" % card)
         c.until("!!document.querySelector('#main .detail .row')")
         look(c, a, "playlist", "#main .art", 4)

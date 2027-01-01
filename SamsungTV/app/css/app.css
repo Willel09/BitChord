@@ -181,7 +181,7 @@ code { font-family: Menlo, monospace; font-size: 0.85em; background: var(--panel
 .settings-card dl { display: flex; flex-wrap: wrap; margin: 0 0 36px; }
 .settings-card dt { color: var(--muted); width: 260px; margin-bottom: 14px; }
 .settings-card dd { margin: 0 0 14px; width: calc(100% - 260px); word-break: break-all; }
-.settings-actions { display: flex; }
+.settings-actions { display: flex; flex-wrap: wrap; margin: 0 0 -16px -20px; }
 .help { color: var(--muted); margin: 0; }
 
 /* Setup */
@@ -271,7 +271,8 @@ code { font-family: Menlo, monospace; font-size: 0.85em; background: var(--panel
 .bar-track .art { margin-right: 20px; }
 .bar-controls > * + * { margin-left: 14px; }
 .bar-progress .progress { margin: 0 20px; }
-.hero-actions > * + *, .detail-actions > * + *, .settings-actions > * + * { margin-left: 20px; }
+.hero-actions > * + *, .detail-actions > * + *, .settings-actions > * { margin-left: 20px; }
+.settings-actions > * { margin-bottom: 16px; }
 .btn .ic { margin-right: 14px; }
 .shelf-row > * + * { margin-left: 32px; }
 .grid .card { margin: 0 10px 24px; }

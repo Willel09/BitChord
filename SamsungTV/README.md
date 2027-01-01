@@ -54,7 +54,12 @@ The send also carries pins, per-playlist track sorting, custom covers (as many a
 - **Lyrics:** a `.lrc` file with the same name as the song; **Lyrics** on Now Playing shows them, following the song when timed.
 - **Search:** songs, albums and artists, matching as you type, ignoring case and accents.
 - **Playback:** the TV's own audio decoder plays the actual file through HTTP range requests, so seeking works. Play, Shuffle, Add to queue, Play next, repeat off/all/one, shuffle on/off, and a Now Playing screen with Up next.
-- **Queue:** jump to a song, move it up or down, remove it, or clear the queue.
+- **Queue:** jump to a song, move it up or down, remove it, or clear the queue. It is still there after a restart, paused at the same second (`js/resume.js`; no audio addresses are stored, and signing out removes it).
+- **Lost connection:** the song stays, is retried with longer and longer pauses, and carries on from the same second. Only a song that is itself broken is skipped.
+- **Sleep timer:** in Now Playing, 15, 30, 45 or 60 minutes or the end of the song.
+- **Search** keeps the eight latest searches, with a Clear button.
+- **Own playlists:** create, rename and delete, when linked with a Mac. YouTube does not offer this to the Google sign-in, and the library says so.
+- **Language:** Swedish on a Swedish TV, otherwise English (`js/i18n.js`, one table).
 - **Remote:** arrows move focus spatially, OK selects, Back steps back (on Home it first moves focus to the menu, then two presses in a row exit). Play/Pause, Play, Pause, Stop, ⏮ ⏭ and ⏪ ⏩ (10 s) work on every screen. On the Now Playing seek bar, Left and Right move 10 s. The colour keys are shortcuts: on a song, **B** (green) plays it next and **C** (yellow) adds it to the queue; in the queue, **A** removes, **C** moves up and **D** moves down. **D** (blue) elsewhere opens Now Playing. Smart Remotes without colour keys get the same actions from the ⋯ button on each row. Pointer clicks work too.
 
 ## Easiest: install from BitChord for Mac
@@ -154,4 +159,4 @@ sh SamsungTV/tests/run-tests.sh
 - **Background:** Samsung suspends web apps that leave the foreground, so music stops when you switch to another app or input. There is no lock-screen or system media panel integration.
 - **Discovery:** you type the companion's address. There is no automatic discovery (mDNS/SSDP).
 - **What only a real TV can confirm:** that its media engine plays the segmented stream (if it cannot, the app falls back to the plain address, and Settings > Playback check says which was used), and that the relay service starts. Signed-in pages were tested with stand-in data, not a real account.
-- `tests/ui/chromium_player.js` (Electron, needs the internet) plays real YouTube audio, muted, through the TV's relay: whole length, seeking, the true end, a refused address. `tests/ui/nav_walk.py` and `tests/remote-walk/` drive every screen with only the arrows, OK and Back and fail on anything a remote cannot reach.
+- `tests/ui/chromium_player.js` (Electron, needs the internet) plays real YouTube audio, muted, through the TV's relay: whole length, seeking, the true end, a refused address. (`TV_LANG=sv-SE` runs them in Swedish.) `tests/ui/nav_walk.py` and `tests/remote-walk/` drive every screen with only the arrows, OK and Back and fail on anything a remote cannot reach.

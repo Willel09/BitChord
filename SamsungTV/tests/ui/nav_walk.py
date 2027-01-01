@@ -16,7 +16,7 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, os.path.join(ROOT, "tests", "remote-walk"))
 import walk  # noqa: E402
 
-walk.OUT = os.path.join(ROOT, "build", "nav-walk")
+walk.OUT = os.path.join(ROOT, "build", "nav-walk" + ("-" + os.environ["TV_LANG"] if "TV_LANG" in os.environ else ""))
 os.makedirs(walk.OUT, exist_ok=True)
 
 # The same fake YouTube Music as the library walk, with lists short enough to walk in full.
@@ -47,6 +47,12 @@ try:
         g = s.graph()
         every = s.js("return __w.all()")
         missing = [e["wid"] for e in every if e["wid"] not in g["nodes"]]
+        # Songs and names may end in an ellipsis; the app's own words may not, in any language (TV_LANG=sv).
+        cut = s.js("""return Array.prototype.filter.call(document.querySelectorAll(
+          '.btn, .chip, .nav span, .np-tab, .np-kicker, .kicker, .help, .lede, .status, .legend, .search-hint, .sheet-title, .sheet-sub, .sheet-item, .page-head h1, .shelf-head h2, .queue-head, label, #bar-title, #bar-sub'),
+          function (e) { var r = e.getBoundingClientRect(); return r.width && (e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline' || r.right > innerWidth && !e.closest('.scroll-x')); })
+          .map(function (e) { return e.textContent; })""")
+        check(not cut, "%s: no text cut off %s" % (name, cut[:5] or ""))
         back = {g["start"]}
         changed = True
         while changed:
