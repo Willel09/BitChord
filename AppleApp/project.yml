@@ -12,7 +12,7 @@ options:
   developmentLanguage: en
   # The locales the String Catalog ships. XcodeGen writes these into the
   # project's knownRegions so the localized .lproj folders are packaged.
-  knownRegions: [en, de, es, fr, he, hi, id, it, ja, pl, pt-BR, ru, th, tr, vi, zh-Hans, zh-Hant, zh-HK]
+  knownRegions: [en, de, es, fr, he, hi, id, it, ja, pl, pt-BR, ru, sv, th, tr, vi, zh-Hans, zh-Hant, zh-HK]
   xcodeVersion: "15.0"
   deploymentTarget:
     iOS: "18.0"
@@ -189,6 +189,8 @@ targets:
     sources:
       - Sources/Widget
       - Sources/SharedIntents
+      - path: Resources/Localization
+        buildPhase: resources
     info:
       path: BitChordWidget-Info.plist
       properties:

@@ -1,0 +1,74 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "NSLocalNetworkUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "BitChord uses the local network to find your other devices for BitChord Connect remote control and playback handoff, and to join a Listen Together party hosted on a Mac on the same Wi-Fi."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "BitChord använder det lokala nätverket för att hitta dina andra enheter för fjärrstyrning och överlämning med BitChord Connect, och för att gå med i en Lyssna tillsammans-grupp där en Mac på samma Wi-Fi är värd."
+          }
+        }
+      }
+    },
+    "NSMotionUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "BitChord uses headphone motion to keep its spatial effect anchored when you turn your head."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "BitChord använder hörlurarnas rörelser för att hålla den rumsliga effekten på plats när du vrider på huvudet."
+          }
+        }
+      }
+    },
+    "NSCameraUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "BitChord uses the camera only to scan a party's QR code when you join a Listen Together party."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "BitChord använder kameran bara för att skanna en grupps QR-kod när du går med i en Lyssna tillsammans-grupp."
+          }
+        }
+      }
+    },
+    "NSPhotoLibraryAddUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "BitChord saves the lyric share cards you choose to add to Photos."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "BitChord sparar de delningskort med låttext som du väljer att lägga till i Bilder."
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}
