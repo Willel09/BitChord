@@ -31,8 +31,24 @@ enum PlaybackQueuePolicy {
         case .autoplay:
             return String(localized: "From AutoPlay")
         case .context:
-            let name = context?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let name = displayContext(context?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "")
             return name.isEmpty ? String(localized: "From Queue") : String(localized: "From \(name)")
+        }
+    }
+
+    /// The app's own context names are stored and compared in English; translate
+    /// them for display only. Playlist, album and shelf names pass through.
+    static func displayContext(_ context: String) -> String {
+        switch context {
+        case "On Device": String(localized: "On Device")
+        case "Downloads": String(localized: "Downloads")
+        case "Songs": String(localized: "Songs")
+        case "Library": String(localized: "Library")
+        case "Recently Played": String(localized: "Recently Played")
+        case "Recents": String(localized: "Recents")
+        case "Search": String(localized: "Search")
+        case "Listen together": String(localized: "Listen together")
+        default: context
         }
     }
 

@@ -392,7 +392,7 @@ struct NowPlayingView: View {
             return source
         }
         if let context = controller.playbackContext, !context.isEmpty {
-            return context
+            return PlaybackQueuePolicy.displayContext(context)
         }
         if current.isLocal { return String(localized: "Local files") }
         if current.source.hasPrefix("yt:") { return "YouTube" }
