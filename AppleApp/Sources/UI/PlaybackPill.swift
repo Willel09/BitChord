@@ -286,7 +286,6 @@ struct PlaybackPill: View {
     @State private var volumeButtonHovering = false
     @State private var volumeContentHovering = false
     @State private var volumeDismissTask: Task<Void, Never>?
-    @State private var lastAudibleVolume: Double = 0.9
 
     /// Three columns on the black canvas: the track on the left, transport
     /// and seek bar centred, every extra control on the right.
@@ -623,16 +622,7 @@ struct PlaybackPill: View {
         }
     }
 
-    /// Mute restores the volume the slider sat at before it was muted, so
-    /// unmuting never blasts full scale.
-    private func toggleMute() {
-        if controller.volume > 0 {
-            lastAudibleVolume = controller.volume
-            controller.volume = 0
-        } else {
-            controller.volume = lastAudibleVolume > 0 ? lastAudibleVolume : 0.9
-        }
-    }
+    private func toggleMute() { MacMute.toggle(controller) }
 
     /// Keeps the popover up briefly after the pointer departs so it can be
     /// caught on the way to the slider, then dismisses unless it was pinned
@@ -1261,11 +1251,74 @@ private struct BarPlayStyle: ButtonStyle {
     }
 }
 
+/// Mute restores the volume from before it was muted, so unmuting never blasts
+/// full scale. Shared by the bar's speaker and the Controls menu.
+@MainActor
+enum MacMute {
+    private static var lastAudible = 0.9
+
+    static func toggle(_ controller: PlaybackController) {
+        if controller.volume > 0 {
+            lastAudible = controller.volume
+            controller.volume = 0
+        } else {
+            controller.volume = lastAudible
+        }
+    }
+}
+
 /// Elapsed time · seek track · remaining time, always visible. While the
 /// thumb is dragged the times follow it locally; the seek lands on release.
+///
+/// The playhead is read only in `SeekTimeText` and `SeekTrack`, so a position
+/// tick does not re-run the whole bar.
 private struct MacBarSeekBar: View {
-    @Environment(PlaybackController.self) private var controller
     @State private var dragFraction: Double?
+
+    var body: some View {
+        HStack(spacing: 8) {
+            SeekTimeText(dragFraction: dragFraction, remaining: false)
+                .frame(width: 40, alignment: .trailing)
+            SeekTrack(dragFraction: $dragFraction)
+            SeekTimeText(dragFraction: dragFraction, remaining: true)
+                .frame(width: 40, alignment: .leading)
+        }
+        .font(.system(size: 11).monospacedDigit())
+        .foregroundStyle(DS.Palette.textSubdued)
+    }
+}
+
+/// Reads the playhead, but hands on whole seconds: the label below is only
+/// rewritten when the second it shows changes.
+private struct SeekTimeText: View {
+    @Environment(PlaybackController.self) private var controller
+    let dragFraction: Double?
+    let remaining: Bool
+
+    var body: some View {
+        let duration = controller.duration
+        let played = min(max(controller.position, 0), max(duration, 0))
+        let position = dragFraction.map { $0 * duration } ?? played
+        let seconds = remaining ? max(duration - position, 0) : position
+        SecondsLabel(
+            seconds: duration > 0 && seconds.isFinite ? Int(seconds) : nil,
+            remaining: remaining
+        )
+    }
+}
+
+private struct SecondsLabel: View {
+    let seconds: Int?
+    let remaining: Bool
+
+    var body: some View {
+        Text(seconds.map { (remaining ? "-" : "") + seekClock(Double($0)) } ?? "-:--")
+    }
+}
+
+private struct SeekTrack: View {
+    @Environment(PlaybackController.self) private var controller
+    @Binding var dragFraction: Double?
 
     var body: some View {
         let duration = controller.duration
@@ -1273,36 +1326,28 @@ private struct MacBarSeekBar: View {
         let locked = PartyStore.shared.state.controlsLocked
         let played = min(max(controller.position, 0), max(duration, 0))
         let position = dragFraction.map { $0 * duration } ?? played
-        HStack(spacing: 8) {
-            Text(hasDuration ? clock(position) : "-:--")
-                .frame(width: 40, alignment: .trailing)
-            BarTrack(
-                fraction: hasDuration ? played / duration : 0,
-                window: transitionFractions,
-                mixing: controller.smartMixInProgress,
-                commitsOnRelease: true,
-                onScrub: { fraction in controller.seek(to: fraction * duration) },
-                onDragChanged: { dragFraction = $0 }
-            )
-            .disabled(!hasDuration || locked)
-            .accessibilityElement()
-            .accessibilityLabel(String(localized: "Playback position"))
-            .accessibilityValue(hasDuration
-                ? String(localized: "\(clock(position)) of \(clock(duration))")
-                : String(localized: "Not available"))
-            .accessibilityAdjustableAction { direction in
-                guard hasDuration, !PartyStore.shared.state.controlsLocked else { return }
-                switch direction {
-                case .increment: controller.seek(to: min(duration, played + 5))
-                case .decrement: controller.seek(to: max(0, played - 5))
-                default: break
-                }
+        BarTrack(
+            fraction: hasDuration ? played / duration : 0,
+            window: transitionFractions,
+            mixing: controller.smartMixInProgress,
+            commitsOnRelease: true,
+            onScrub: { fraction in controller.seek(to: fraction * duration) },
+            onDragChanged: { dragFraction = $0 }
+        )
+        .disabled(!hasDuration || locked)
+        .accessibilityElement()
+        .accessibilityLabel(String(localized: "Playback position"))
+        .accessibilityValue(hasDuration
+            ? String(localized: "\(seekClock(position)) of \(seekClock(duration))")
+            : String(localized: "Not available"))
+        .accessibilityAdjustableAction { direction in
+            guard hasDuration, !PartyStore.shared.state.controlsLocked else { return }
+            switch direction {
+            case .increment: controller.seek(to: min(duration, played + 5))
+            case .decrement: controller.seek(to: max(0, played - 5))
+            default: break
             }
-            Text(hasDuration ? clock(max(duration - position, 0), remaining: true) : "-:--")
-                .frame(width: 40, alignment: .leading)
         }
-        .font(.system(size: 11).monospacedDigit())
-        .foregroundStyle(DS.Palette.textSubdued)
     }
 
     /// The planned Automix transition, as fractions of the track.
@@ -1312,13 +1357,12 @@ private struct MacBarSeekBar: View {
         guard duration > 0, let w = controller.smartTransitionWindow, w.end > w.start else { return nil }
         return w.start...w.end
     }
+}
 
-    private func clock(_ seconds: Double, remaining: Bool = false) -> String {
-        guard seconds.isFinite, seconds >= 0 else { return remaining ? "-0:00" : "0:00" }
-        let total = Int(seconds.rounded(.down))
-        let body = "\(total / 60):\(String(format: "%02d", total % 60))"
-        return remaining ? "-\(body)" : body
-    }
+private func seekClock(_ seconds: Double) -> String {
+    guard seconds.isFinite, seconds >= 0 else { return "0:00" }
+    let total = Int(seconds.rounded(.down))
+    return "\(total / 60):\(String(format: "%02d", total % 60))"
 }
 #endif
 

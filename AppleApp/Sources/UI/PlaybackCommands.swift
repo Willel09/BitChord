@@ -1,4 +1,6 @@
+#if os(macOS)
 import SwiftUI
+import AppKit
 import BitChordShared
 
 /// Menu-bar and keyboard commands for macOS.
@@ -18,6 +20,9 @@ import BitChordShared
 ///  - ⌥⌘← ⌥⌘→ — seek back / forward ten seconds
 ///  - ⇧⌘S ⇧⌘R — shuffle / cycle repeat
 ///  - ⌘↑ ⌘↓ — volume
+///  - ⌥⌘↓ — mute, as in Music
+///  - ⌥⌘L ⌥⌘P — like, add to playlist
+///  - ⌘Z ⇧⌘Z — undo, redo (text fields; ⌘Z also undoes a queue removal)
 ///  - ⌘F — search
 ///  - ⌘L — show lyrics
 ///  - ⌘U — show the queue
@@ -37,11 +42,22 @@ struct PlaybackCommands: Commands {
     let toast: ToastCenter
 
     var body: some Commands {
-        // Replace the stock Undo/Redo group: this app has nothing to undo, and
-        // the standard entries would sit there doing nothing. The rest of the
-        // standard Edit menu is left alone — this app has text fields (search,
-        // a cookie, playlist names), and Cut/Copy/Paste belong in them.
-        CommandGroup(replacing: .undoRedo) {}
+        // Text fields keep their own undo. Anywhere else ⌘Z takes back the last
+        // queue removal, for as long as the queue's Undo notice offers it.
+        // Never disabled: the menu cannot observe which view has the cursor.
+        CommandGroup(replacing: .undoRedo) {
+            Button("Undo") {
+                if MacKeyboardInput.isEditingText {
+                    NSApp.sendAction(Selector(("undo:")), to: nil, from: nil)
+                } else if let edit = controller.queueUndoManager.pendingEdit {
+                    controller.undoQueueEdit(token: edit.token)
+                }
+            }
+            .keyboardShortcut("z", modifiers: .command)
+
+            Button("Redo") { NSApp.sendAction(Selector(("redo:")), to: nil, from: nil) }
+                .keyboardShortcut("z", modifiers: [.command, .shift])
+        }
 
         // The player's panes live in View, beside the sidebar toggle, rather than
         // in Edit where they were: none of them edits text.
@@ -135,6 +151,13 @@ struct PlaybackCommands: Commands {
 
             Button("Volume Down") { controller.volume = max(0, controller.volume - 0.05) }
                 .keyboardShortcut(.downArrow, modifiers: .command)
+
+            MuteMenuButton(controller: controller)
+                .keyboardShortcut(.downArrow, modifiers: [.command, .option])
+
+            Divider()
+
+            SleepTimerMenuItems(controller: controller)
         }
 
         // Everything that acts on the song that is playing, reachable from
@@ -162,14 +185,18 @@ struct PlaybackCommands: Commands {
                 if auth.signedIn, let videoId = entry.videoId {
                     let rating = LibraryActions.cachedLike(videoId)
                     Button(SongRatingActions.likeTitle(status: rating)) {
+                        guard !typedShortcut else { return }
                         Task { await SongRatingActions.toggleLike(videoId: videoId, controller: controller, toast: toast) }
                     }
+                    .keyboardShortcut("l", modifiers: [.command, .option])
                     Button(SongRatingActions.dislikeTitle(status: rating)) {
                         Task { await SongRatingActions.toggleDislike(videoId: videoId, controller: controller, toast: toast) }
                     }
                     Button("Add to Playlist…") {
+                        guard !typedShortcut else { return }
                         appModel.playlistPicker = PlaylistPickerRequest(videoId: videoId, title: entry.title)
                     }
+                    .keyboardShortcut("p", modifiers: [.command, .option])
 
                     Divider()
                 }
@@ -234,6 +261,12 @@ struct PlaybackCommands: Commands {
         }
     }
 
+    /// A key press while the cursor is in a text field, as opposed to a pick
+    /// from the menu, which still works there.
+    private var typedShortcut: Bool {
+        NSApp.currentEvent?.type == .keyDown && MacKeyboardInput.isEditingText
+    }
+
     /// What the repeat command says it will do next.
     ///
     /// The label names the *current* mode rather than the one a press would move
@@ -262,3 +295,36 @@ struct PlaybackCommands: Commands {
         downloadTitle(entry) == "Download"
     }
 }
+
+/// Its own view so a volume drag re-reads only this item, not the whole menu bar.
+private struct MuteMenuButton: View {
+    let controller: PlaybackController
+
+    var body: some View {
+        Button(controller.volume == 0 ? "Unmute" : "Mute") {
+            guard NSApp.currentEvent?.type != .keyDown || !MacKeyboardInput.isEditingText else { return }
+            MacMute.toggle(controller)
+        }
+    }
+}
+
+/// The song menu's sleep timer choices. No countdown in the title: it would
+/// rebuild the menu every second.
+private struct SleepTimerMenuItems: View {
+    let controller: PlaybackController
+
+    var body: some View {
+        Menu("Sleep timer") {
+            Button("Sleep 15 min") { controller.startSleep(minutes: 15) }
+            Button("Sleep 30 min") { controller.startSleep(minutes: 30) }
+            Button("Sleep 45 min") { controller.startSleep(minutes: 45) }
+            Button("Sleep 60 min") { controller.startSleep(minutes: 60) }
+            Button("Stop after this track") { controller.startSleepAfterTrack() }
+            Divider()
+            Button("Cancel timer") { controller.cancelSleep() }
+                .disabled(controller.sleepDeadline == nil && !controller.sleepAfterTrack)
+        }
+        .disabled(controller.current == nil)
+    }
+}
+#endif
