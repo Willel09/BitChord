@@ -536,4 +536,102 @@ test('player: one failed start is retried, not skipped, when both error paths re
   eq([h.player.current().id, h.player.state], ['t0', 'playing']);
 });
 
+// ---------------------------------------------------------------- network failures
+/** A player whose network, song addresses and timers the test decides on. */
+function shaky(list) {
+  var net = { up: true, status: 0, asked: [] }, later = [];
+  var api = { source: function (id) {
+    net.asked.push(id);
+    if (!net.up) { return Promise.reject(new BC.Api.ApiError(0, 'network', 'No connection.')); }
+    if (net.status) { return Promise.reject(new BC.Api.ApiError(net.status, 'yt_http', 'refused')); }
+    return Promise.resolve({ url: 'http://x/' + id + '?' + net.asked.length, mime: 'audio/mpeg' });
+  } };
+  var audio = new FakeAudio();
+  var p = new BC.Player(audio, api, new BC.Queue());
+  p.later = function (fn, ms) { later.push({ fn: fn, ms: ms }); };
+  return { p: p, audio: audio, net: net, later: later, tick: function () { later.shift().fn(); drainMicrotasks(); },
+    play: function (at) { p.playList(list, at || 0); drainMicrotasks(); } };
+}
+
+test('network: the song stays, waits longer each time and carries on from the same second', function () {
+  var h = shaky(tracks(6));
+  h.play(1);
+  h.audio.currentTime = 42;
+  h.net.up = false;
+  h.p._mediaError();
+  drainMicrotasks();
+  eq([h.p.current().id, h.p.state, h.p.waiting, h.p.position()], ['t1', 'loading', true, 42]);
+  var waits = [];
+  for (var i = 0; i < 7; i++) { waits.push(h.later[0].ms); h.tick(); }
+  eq(waits, [2000, 4000, 8000, 15000, 30000, 30000, 30000]);
+  eq(h.p.current().id, 't1', 'never skips');
+  h.net.up = true;
+  h.tick();
+  eq([h.p.current().id, h.p.state, h.audio.currentTime, h.p.startAt], ['t1', 'playing', 42, 0]);
+});
+
+test('network: a song that cannot be fetched starts at 0:00, not where the last one was', function () {
+  var h = shaky(tracks(3));
+  h.play(0);
+  h.audio.currentTime = 90;
+  h.net.up = false;
+  h.p.next();
+  drainMicrotasks();
+  eq([h.p.current().id, h.p.waiting, h.p.position()], ['t1', true, 0]);
+  h.net.up = true;
+  h.p.retryNow();
+  drainMicrotasks();
+  eq([h.p.current().id, h.p.state, h.audio.currentTime], ['t1', 'playing', 0]);
+  eq(h.net.asked.length, 3);
+  h.tick(); // the old timer finds its song already playing
+  eq(h.net.asked.length, 3);
+});
+
+test('network: pause while waiting stops the tries, Play resumes at the same second', function () {
+  var h = shaky(tracks(2));
+  h.play(0);
+  h.audio.currentTime = 30;
+  h.net.up = false;
+  h.p._mediaError();
+  drainMicrotasks();
+  h.p.toggle();
+  eq([h.p.state, h.p.position()], ['paused', 30]);
+  h.net.up = true;
+  h.tick();
+  eq([h.p.state, h.net.asked.length], ['paused', 2]);
+  h.p.seek(50);
+  h.p.resume();
+  drainMicrotasks();
+  eq([h.p.state, h.audio.currentTime], ['playing', 50]);
+});
+
+test('network: a broken song is still skipped, and a server that only says "not now" after five tries', function () {
+  var h = shaky(tracks(3));
+  h.net.status = 404;
+  h.play(0);
+  eq(h.net.asked, ['t0', 't1', 't2']);
+  h = shaky(tracks(3));
+  h.net.status = 500;
+  h.play(0);
+  for (var i = 0; i < 4; i++) { h.tick(); }
+  eq(h.p.current().id, 't0');
+  h.tick();
+  eq(h.p.current().id, 't1');
+  h = shaky(tracks(3));
+  h.net.status = 502; // the relay cannot reach YouTube
+  h.play(0);
+  for (i = 0; i < 9; i++) { h.tick(); }
+  eq(h.p.current().id, 't0');
+});
+
+test('player: pause during loading holds even when that song turns out broken', function () {
+  var h = shaky(tracks(3));
+  h.net.status = 404;
+  h.p.playList(tracks(3), 0);
+  h.p.pause();
+  h.net.status = 0;
+  drainMicrotasks();
+  eq([h.p.state, h.audio.paused], ['paused', true]);
+});
+
 runAll();

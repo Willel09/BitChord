@@ -8,6 +8,7 @@
   var BC = root.BC = root.BC || {};
   var AHEAD = 40;   // seconds buffered beyond the playhead
   var BEHIND = 30;  // seconds kept behind it
+  var HOLD = 3000;  // ms before the next try while the buffer still plays
 
   function u32(b, i) { return b[i] * 16777216 + (b[i + 1] << 16) + (b[i + 2] << 8) + b[i + 3]; }
   function u16(b, i) { return (b[i] << 8) + b[i + 1]; }
@@ -72,7 +73,7 @@
   function Stream(audio, src, onError, fetcher) {
     var self = this;
     var media = new root.MediaSource();
-    var buffer = null, list = null, busy = false, dead = false;
+    var buffer = null, list = null, busy = false, dead = false, hold = 0;
     var get = fetcher || fetchBytes;
     this.url = root.URL.createObjectURL(media);
     this.duration = 0;
@@ -96,8 +97,17 @@
       return false;
     }
 
+    /** Seconds of sound left from `time` on. */
+    function left(time) {
+      var b = buffer.buffered;
+      for (var i = 0; i < b.length; i++) { if (time >= b.start(i) - 0.1 && time <= b.end(i)) { return b.end(i) - time; } }
+      return 0;
+    }
+
+    function sought() { hold = 0; pump(); }
+
     function pump() {
-      if (dead || busy || !list || buffer.updating) { return; }
+      if (dead || busy || Date.now() < hold || !list || buffer.updating) { return; }
       var t = audio.currentTime || 0;
       var i = 0;
       while (i < list.length - 1 && list[i].end <= t) { i++; }
@@ -116,11 +126,17 @@
         busy = false;
         if (dead) { return; }
         try { buffer.appendBuffer(data); } catch (e) { fail(e); }
-      }, function (e) { busy = false; fail(e); });
+      }, function (e) {
+        busy = false;
+        // A short break in the network: play what there is and ask again.
+        if (!dead && e && /^(network|HTTP 50[234])$/.test(e.message) && left(audio.currentTime || 0) > 5) { hold = Date.now() + HOLD; return; }
+        fail(e);
+      });
     }
 
     function open() {
       media.removeEventListener('sourceopen', open);
+      clearTimeout(watchdog);
       if (dead) { return; }
       load(0, src.indexEnd, 0).then(function (data) {
         if (dead) { return; }
@@ -133,7 +149,6 @@
         buffer.addEventListener('updateend', pump);
         buffer.addEventListener('error', fail);
         buffer.appendBuffer(data.slice(0, src.initEnd + 1));
-        clearTimeout(watchdog);
       }).then(null, fail);
     }
 
@@ -142,14 +157,14 @@
 
     media.addEventListener('sourceopen', open);
     audio.addEventListener('timeupdate', pump);
-    audio.addEventListener('seeking', pump);
+    audio.addEventListener('seeking', sought);
 
     this.destroy = function () {
       if (dead) { return; }
       dead = true;
       clearTimeout(watchdog);
       audio.removeEventListener('timeupdate', pump);
-      audio.removeEventListener('seeking', pump);
+      audio.removeEventListener('seeking', sought);
       try { root.URL.revokeObjectURL(self.url); } catch (e) { /* ignore */ }
     };
   }

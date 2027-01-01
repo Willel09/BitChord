@@ -746,7 +746,7 @@
       renderLyrics();
     }
     $('np-kicker').textContent = player.state === 'error' ? (player.error || 'Playback problem') :
-      player.state === 'loading' ? 'Loading…' : (t.format ? 'Now playing · ' + t.format : 'Now playing');
+      player.state === 'loading' ? (player.error || 'Loading…') : (t.format ? 'Now playing · ' + t.format : 'Now playing');
     renderTime();
   }
 
@@ -871,6 +871,7 @@
     if (kind === 'state') { syncScreenSaver(); }
     renderPlayer();
     if (kind === 'state' && player.state === 'error' && player.error) { toast(player.error); }
+    if (kind === 'state' && player.waiting && player.tries === 1) { toast('No connection. The song continues when it is back.', 5000); }
     if (kind === 'queue' && app.view && app.view.name === 'queue' && app.layer === 'shell') { refreshQueueViews(); }
   });
 
@@ -1138,8 +1139,9 @@
     // Samsung's app rules: media pauses when the app is hidden (another app,
     // the Home screen). It stays paused on return; Play resumes.
     doc.addEventListener('visibilitychange', function () {
-      if (doc.hidden && player.state === 'playing') { player.pause(); }
+      if (doc.hidden && (player.state === 'playing' || player.state === 'loading')) { player.pause(); }
     });
+    root.addEventListener('online', function () { player.retryNow(); });
     youtube.onSignedOut = function () {
       player.clear();
       app.view = null;

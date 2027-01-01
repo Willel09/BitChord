@@ -2,6 +2,16 @@
 (function (root) {
   'use strict';
   var BC = root.BC = root.BC || {};
+  var WAITS = [2, 4, 8, 15, 30]; // seconds between tries while the network is away
+  var BUSY_TRIES = 5;            // a server that answers "not now" this often: the next song
+
+  /** 'lost': nobody answered. 'busy': a server did, but not with the song. '': the song itself is the problem. */
+  function trouble(err) {
+    var code = err && err.code, status = (err && err.status) || 0;
+    // The TV's own relay says 502 when it cannot reach YouTube.
+    if (code === 'network' || code === 'timeout' || code === 'helper' || (status >= 502 && status <= 504)) { return 'lost'; }
+    return status === 429 || status >= 500 ? 'busy' : '';
+  }
 
   /**
    * @param audio  an HTMLAudioElement (or a test double with the same surface)
@@ -23,12 +33,22 @@
     this.problem = '';    // last playback fault, shown in Settings (never an address)
     this.skipped = 0;
     this.refused = 0; // new addresses asked for after YouTube refused one
+    this.startAt = 0;     // where the song is to start once it has loaded
+    this.waiting = false; // the network is away; the song is tried again
+    this.parked = false;  // paused with nothing loaded; Play loads the song at startAt
+    this.tries = 0;
+    this.stopAtEnd = false; // sleep timer: pause when this song ends
     var self = this;
     audio.addEventListener('ended', function () { if (!self._endedEarly()) { self._ended(); } });
-    audio.addEventListener('playing', function () { self.skipped = 0; self._set('playing'); });
-    audio.addEventListener('pause', function () { if (self.state === 'playing') { self._set('paused'); } });
+    audio.addEventListener('playing', function () { self.skipped = 0; self._arrive(); self._set('playing'); });
+    audio.addEventListener('loadedmetadata', function () { self._arrive(); });
+    audio.addEventListener('pause', function () { if (self.state === 'playing') { self.wantPlay = false; self._set('paused'); } });
     audio.addEventListener('error', function () { self._mediaError(); });
-    audio.addEventListener('timeupdate', function () { self._emit('time'); self._watchEnd(); });
+    audio.addEventListener('timeupdate', function () {
+      if (self.tries && !self.startAt && audio.currentTime > self.triedAt + 5) { self.tries = 0; }
+      self._emit('time');
+      self._watchEnd();
+    });
     audio.addEventListener('durationchange', function () { self._measure(); });
     this.later = function (fn, ms) { return setTimeout(fn, ms); };
   }
@@ -49,7 +69,19 @@
 
   Player.prototype.current = function () { return this.queue.current(); };
 
-  Player.prototype.position = function () { return this.audio.currentTime || 0; };
+  /** While nothing is loaded the element still says where the previous song was. */
+  Player.prototype.position = function () {
+    return this.startAt || (this._empty() ? 0 : this.audio.currentTime || 0);
+  };
+
+  Player.prototype._empty = function () { return !!this.fetching || this.waiting || this.parked; };
+
+  /** The song is loaded: go to where it was to start, if the element is not there yet. */
+  Player.prototype._arrive = function () {
+    if (!this.startAt || this._empty()) { return; }
+    try { if (Math.abs(this.audio.currentTime - this.startAt) > 1) { this.audio.currentTime = this.startAt; } } catch (e) { return; }
+    this.startAt = 0;
+  };
 
   /**
    * The song's length. The TV's media element is not to be trusted with it: on a
@@ -135,12 +167,15 @@
     return this._load(true);
   };
 
-  /** Fetch a fresh signed URL for the current track and start it. */
-  Player.prototype._load = function (autoplay) {
+  /** Fetch a fresh signed URL for the current track and start it, `at` seconds in. */
+  Player.prototype._load = function (autoplay, at) {
     var track = this.queue.current();
     var token = ++this.loadToken;
-    if (track && track.id !== this.loaded) { this.loaded = track.id; this.refused = 0; }
+    if (track && track.id !== this.loaded) { this.loaded = track.id; this.refused = 0; this.tries = 0; }
     var self = this;
+    this.waiting = this.parked = false;
+    this.startAt = at || 0;
+    this.fetching = !!track;
     if (!track) {
       this.audio.pause();
       this._set('idle');
@@ -152,7 +187,6 @@
     this.wantPlay = !!autoplay;
     this._set('loading');
     this._emit('track');
-    this.fetching = true;
     return this.api.source(track.id).then(function (src) {
       if (token !== self.loadToken) { return null; }
       if (!self.canPlay(src.mime)) {
@@ -168,6 +202,9 @@
           if (token !== self.loadToken) { return; }
           self.problem = 'segmented playback: ' + why;
           self._emit('problem');
+          var status = /^HTTP (\d+)$/.exec(why);
+          var gone = trouble({ code: why, status: status ? +status[1] : 0 });
+          if (gone) { self._wait(gone); return; }
           // YouTube now and then hands out an address that stops after the first
           // part. A new visitor and a new address carry on from the same spot.
           if (why === 'HTTP 403' && self.refused < 3 && self.api.renew) {
@@ -185,14 +222,14 @@
         self.audio.src = src.url;
         if (self.audio.load) { self.audio.load(); }
       }
+      if (self.startAt) { try { self.audio.currentTime = self.startAt; } catch (e) { /* _arrive() does it */ } }
       // Play/Pause pressed during the fetch changes wantPlay.
       if (self.wantPlay) { return self._play(); }
       self._set('paused');
       return src;
     }).then(null, function (err) {
-      if (token !== self.loadToken) { return null; }
-      self.fetching = false;
-      return self._failed(err);
+      // Still "fetching" here: the element's clock belongs to the previous song.
+      return token === self.loadToken ? self._failed(err) : null;
     });
   };
 
@@ -208,7 +245,7 @@
         var track = self.current();
         if (track && err && err.name === 'NotSupportedError' && !self.retried[track.id]) {
           self.retried[track.id] = true;
-          return self._load(true);
+          return self._load(self.wantPlay, self.startAt);
         }
         return self._failed({ code: 'play', message: 'Playback could not start.' });
       });
@@ -217,6 +254,9 @@
   };
 
   Player.prototype._failed = function (err) {
+    var gone = trouble(err);
+    if (gone && (gone === 'lost' || this.tries < BUSY_TRIES)) { return this._wait(gone); }
+    this.fetching = false;
     var message = (err && err.message) || 'This track could not be played.';
     this._set('error', message);
     // Skip ahead so a single bad file never stops the queue, but never loop forever.
@@ -224,39 +264,80 @@
     if (this.skipped < Math.min(this.queue.items.length, 5) && this.queue.nextIndex(false) >= 0) {
       this.queue.next(false);
       this._emit('queue');
-      return this._load(true);
+      return this._load(this.wantPlay);
     }
     return null;
+  };
+
+  /** The network is away, not the song: stay on it and try again, more and more rarely. */
+  Player.prototype._wait = function (gone) {
+    var self = this, at = this.position();
+    if (!this._wanted()) { this.park(at); return null; }
+    if (gone === 'busy' && this.tries >= BUSY_TRIES) { return this._failed({ code: 'busy', message: 'This track could not be played.' }); }
+    var token = ++this.loadToken;
+    this.triedAt = at;
+    this.startAt = at;
+    this.fetching = false;
+    this._drop();
+    this.audio.pause();
+    this.waiting = this.wantPlay = true;
+    var wait = WAITS[Math.min(this.tries, WAITS.length - 1)];
+    this.tries += 1;
+    this._set('loading', 'No connection. Trying again\u2026');
+    this.later(function () { if (token === self.loadToken) { self.retryNow(); } }, wait * 1000);
+    return null;
+  };
+
+  Player.prototype.retryNow = function () {
+    return this.waiting ? this._load(true, this.startAt) : Promise.resolve(null);
+  };
+
+  Player.prototype._wanted = function () { return this.state === 'playing' || (this.state === 'loading' && this.wantPlay); };
+
+  /** Paused at `at` with nothing loaded. Only Play loads it: a saved queue, a finished sleep timer. */
+  Player.prototype.park = function (at) {
+    this.loadToken++;
+    this.fetching = this.waiting = this.wantPlay = false;
+    this.parked = true;
+    this.startAt = at || 0;
+    this._drop();
+    this.audio.pause();
+    this._set('paused');
   };
 
   Player.prototype._mediaError = function () {
     var track = this.current();
     // While a new URL is fetched, errors belong to the old one.
-    if (!track || !this.audio.src || this.fetching) { return; }
+    if (!track || !this.audio.src || this._empty()) { return; }
     // A signed URL can expire while paused for hours; refresh it once and resume.
     if (!this.retried[track.id]) {
       this.retried[track.id] = true;
       return this._resumeHere();
     }
+    // 2: the element itself says the network broke off.
+    if (this.audio.error && this.audio.error.code === 2) { return this._wait('busy'); }
     return this._failed({ code: 'media', message: 'The audio stream failed.' });
   };
 
   /** Fetch a new address for this track and continue where the playhead is. */
   Player.prototype._resumeHere = function () {
-    var at = this.audio.currentTime || 0;
-    var self = this;
     // Resume only if it was playing: an expired link noticed while paused
     // must not start the music by itself.
-    var resume = this.state === 'playing' || this.state === 'loading';
-    return this._load(resume).then(function () {
-      if (at > 1) { try { self.audio.currentTime = at; } catch (e) { /* not seekable yet */ } }
-    });
+    var at = this.position();
+    return this._load(this._wanted(), at > 1 ? at : 0);
   };
 
   Player.prototype._ended = function () {
     var track = this.current();
     if (track) { this.retried[track.id] = false; }
     this.refused = 0;
+    if (this.stopAtEnd) {
+      this.stopAtEnd = false;
+      if (this.queue.next(true)) { this.park(0); } else { this._set('idle'); }
+      this._emit('queue');
+      this._emit('sleep');
+      return null;
+    }
     if (this.queue.repeat === 'one') {
       this.audio.currentTime = 0;
       return this._play();
@@ -271,7 +352,7 @@
   };
 
   Player.prototype.toggle = function () {
-    if (this.state === 'playing') { this.pause(); return; }
+    if (this.state === 'playing' || this.waiting) { this.pause(); return; }
     if (this.state === 'loading') {
       // Decide for the track being fetched instead of the previous one.
       this.wantPlay = !this.wantPlay;
@@ -281,23 +362,32 @@
     this.resume();
   };
 
-  Player.prototype.pause = function () { this.audio.pause(); this._set('paused'); };
+  Player.prototype.pause = function () {
+    if (this.waiting) { this.park(this.startAt); return; }
+    this.wantPlay = false; // a song still being fetched stays silent too
+    this.audio.pause();
+    this._set('paused');
+  };
 
   Player.prototype.resume = function () {
     if (!this.current()) { return Promise.resolve(null); }
+    this.wantPlay = true;
+    if (this.fetching) { this._set('loading'); return Promise.resolve(null); }
+    if (this.waiting || this.parked) { return this._load(true, this.startAt); }
     if (!this.audio.src || this.state === 'error' || this.state === 'idle') { return this._load(true); }
     return this._play();
   };
 
   Player.prototype.stop = function () {
-    this.audio.pause();
-    try { this.audio.currentTime = 0; } catch (e) { /* ignore */ }
-    this._set('paused');
+    this.pause();
+    this.seek(0);
   };
 
   /** Stop and empty the queue. */
   Player.prototype.clear = function () {
     this.loadToken++;
+    this.fetching = this.waiting = this.parked = this.wantPlay = this.stopAtEnd = false;
+    this.startAt = 0;
     this.audio.pause();
     if (this.audio.removeAttribute) { this.audio.removeAttribute('src'); } else { this.audio.src = ''; }
     this.source = null;
@@ -324,7 +414,8 @@
   Player.prototype.seek = function (seconds) {
     var d = this.duration();
     var t = Math.max(0, d ? Math.min(d - 0.5, seconds) : seconds);
-    try { this.audio.currentTime = t; } catch (e) { /* not seekable yet */ }
+    if (this.startAt || this._empty()) { this.startAt = t; }
+    if (!this._empty()) { try { this.audio.currentTime = t; } catch (e) { /* not seekable yet */ } }
     this._emit('time');
   };
 
