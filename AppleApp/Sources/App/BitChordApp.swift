@@ -69,6 +69,20 @@ struct BitChordApp: App {
                 .modifier(PlaylistCoverEditorHost())
                 .modifier(ConnectNowPlayingHost())
                 .modifier(WindowMotionPolicy())
+                #if os(iOS)
+                // The phone has no Downloads tab to switch to; the quick action
+                // opens the page over whatever is showing.
+                .sheet(isPresented: Bindable(appModel).downloadsPresented) {
+                    NavigationStack {
+                        DownloadsView()
+                            .toolbar {
+                                ToolbarItem(placement: .cancellationAction) {
+                                    Button("Close") { appModel.downloadsPresented = false }
+                                }
+                            }
+                    }
+                }
+                #endif
                 .environment(controller)
                 .environment(appModel)
                 .environment(auth)
@@ -119,6 +133,9 @@ struct BitChordApp: App {
                     MacAppDelegate.controller = controller
                     MacTouchBarController.shared.install(controller: controller, appModel: appModel)
                     AppIconPicker.applySavedMacIcon()
+                    #endif
+                    #if os(iOS)
+                    QuickAction.install()
                     #endif
                     CipherUnlockWiring.install()
                     ApplePoTokenWiring.install()
@@ -512,6 +529,8 @@ final class AppModel {
     var playerPath: [BrowseDestination] = []
     var playlistPicker: PlaylistPickerRequest?
     var downloadManagerPresented = false
+    /// The Downloads page as a sheet, for the Home Screen quick action.
+    var downloadsPresented = false
     var replayPresented = false
     /// The two import flows, reachable from the Mac's File menu from any page:
     /// the command switches to Playlists and asks the page to open its sheet.
@@ -719,9 +738,7 @@ func consumeMusicLink(appModel: AppModel, controller: PlaybackController) {
     switch kind {
     case "track":
         if let id = obj["id"] as? String {
-            controller.play([
-                QueueEntry.youtube(videoId: id, title: "Loading…", artist: "", thumbnailUrl: nil)
-            ], at: 0)
+            playLinkedTrack(videoId: id, controller: controller)
         }
     case "page":
         if let id = obj["id"] as? String {
@@ -745,4 +762,41 @@ func consumeMusicLink(appModel: AppModel, controller: PlaybackController) {
     default:
         break
     }
+}
+
+@MainActor private var linkedTrackRequest = 0
+
+/// A link carries only an id, so the name, artist and cover are fetched before
+/// the song is queued: playback, autoplay and lyrics all start from them.
+@MainActor
+private func playLinkedTrack(videoId: String, controller: PlaybackController) {
+    linkedTrackRequest += 1
+    let request = linkedTrackRequest
+    let before = controller.current?.id
+    Task {
+        let entry = await linkedEntry(videoId: videoId)
+        // Another link, or another song picked while this one was looked up.
+        guard request == linkedTrackRequest, controller.current?.id == before else { return }
+        controller.play([entry], at: 0)
+    }
+}
+
+private func linkedEntry(videoId: String) async -> QueueEntry {
+    // The song's own watch queue starts with the song, with album and length.
+    if let song = await PlaylistSuggestions.radio(videoId: videoId).first(where: { $0.videoId == videoId }) {
+        return song.asEntry()
+    }
+    // Music videos are left out of that queue; oEmbed still names them.
+    struct Embed: Decodable { let title: String; let author_name: String; let thumbnail_url: String? }
+    var url = URLComponents(string: "https://www.youtube.com/oembed")!
+    url.queryItems = [URLQueryItem(name: "format", value: "json"),
+                      URLQueryItem(name: "url", value: "https://www.youtube.com/watch?v=\(videoId)")]
+    if let url = url.url,
+       let data = try? await GuardedHTTP.shared.data(for: URLRequest(url: url, timeoutInterval: 5)),
+       let embed = try? JSONDecoder().decode(Embed.self, from: data) {
+        return .youtube(videoId: videoId, title: embed.title,
+                        artist: embed.author_name.replacingOccurrences(of: " - Topic", with: ""),
+                        thumbnailUrl: embed.thumbnail_url)
+    }
+    return .youtube(videoId: videoId, title: "Loading…", artist: "", thumbnailUrl: nil)
 }
