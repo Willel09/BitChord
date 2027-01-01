@@ -24,6 +24,7 @@ import os
 import random
 import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 # Large enough that CFNetwork delivers several chunks before the cut, which is
@@ -108,6 +109,9 @@ class Handler(BaseHTTPRequestHandler):
         if name == "cut.bin" and not start:
             self.wfile.write(chunk[: len(chunk) // 4])
             self.wfile.flush()
+            # Cut at once, the system sometimes reports the lost connection
+            # without handing over the bytes it already received.
+            time.sleep(1)
             self.close_connection = True
             return
 
