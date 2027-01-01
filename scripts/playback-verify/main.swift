@@ -94,10 +94,12 @@ for (idIndex, id) in ids.enumerated() {
             let (bytes, response) = try await URLSession.shared.data(for: request)
             let http = response as? HTTPURLResponse
             let got = http?.value(forHTTPHeaderField: "Content-Type") ?? "-"
+            // An error page is also "some bytes": it has to be media, too.
             let ok = (200...299).contains(http?.statusCode ?? 0) && bytes.count > 4096
+                && (got.hasPrefix("audio/") || got.hasPrefix("video/") || got == "application/octet-stream")
             print("ok  \(id)  \(kbps)kbps  \(mime)  served \(http?.statusCode ?? 0) \(got)  \(bytes.count)B  \(took)")
             if !ok {
-                failures.append("\(id): resolved, but a 64 KiB range came back \(http?.statusCode ?? 0) with \(bytes.count)B")
+                failures.append("\(id): resolved, but a 64 KiB range came back \(http?.statusCode ?? 0) \(got) with \(bytes.count)B")
                 continue
             }
             served.append((id, mime, kbps, got))
