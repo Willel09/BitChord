@@ -1,6 +1,15 @@
 /* BitChord TV: the parts library.js draws. */
 .chips { display: flex; flex-wrap: nowrap; overflow: hidden; padding: 6px; margin-bottom: 24px; }
 .chip { flex: none; height: 64px; line-height: 64px; padding: 0 30px; margin-right: 14px; border-radius: 32px; background: var(--panel-2); font-size: 26px; font-weight: 700; white-space: nowrap; }
+.recents .chip { max-width: 520px; overflow: hidden; text-overflow: ellipsis; }
+.lib-note { margin: 0 0 28px; font-size: 24px; max-width: 1200px; }
+.np-sleep { margin: 0 0 0 auto; }
+.np-sleep.set { color: var(--accent); }
+.np-sleep.set.focused { color: #000; }
+/* A question is read in full, never cut off. */
+.sheet-title, .sheet-sub { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.sheet-sub { -webkit-line-clamp: 4; }
+#sheet-input { width: 100%; margin: 12px 0 20px; }
 .chip.on { background: var(--accent); color: #000; }
 .chip.focused { background: var(--text); color: #111; }
 .queue-head { margin: 26px 24px 8px; font-size: 24px; color: var(--muted); text-transform: uppercase; }

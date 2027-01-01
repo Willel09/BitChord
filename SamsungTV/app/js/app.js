@@ -40,6 +40,13 @@
   var mode = settings.get('mode') === 'youtube' ? 'youtube' : 'computer';
   if (mode === 'youtube') { api = youtube; }
   var player = new BC.Player($('audio'), api, queue);
+  // The queue survives a restart; the sleep timer pauses the music once.
+  var saved = BC.Resume.install({ player: player, queue: queue, storage: root.localStorage,
+    owner: function () { return mode + ':' + (mode === 'youtube' ? youtube.signedInWith() || '' : companion.base); } });
+  var sleep = new BC.Sleep(player, { onChange: function (slept) {
+    renderSleep();
+    if (slept) { toast('Sleep timer: the music is paused.', 6000); }
+  } });
   var lyricsSource = new BC.Lyrics(youtube);
   var covers = new BC.Canvas.View({
     canvas: new BC.Canvas({ youtube: youtube, store: settings }),
@@ -465,6 +472,7 @@
     openSheet('Leave BitChord?', 'The music stops.', [
       { label: 'Stay', run: function () {} },
       { label: 'Leave', icon: 'close', run: function () {
+        saved.save();
         try { root.tizen.application.getCurrentApplication().exit(); } catch (e) { toast('Use the Home button to leave BitChord.'); }
       } }
     ]);
@@ -521,6 +529,7 @@
 
   function enterYouTube() {
     stopLogin();
+    if (library) { library.forget(true); }
     setMode('youtube');
     setLayer('shell');
     show('home', {}, { replace: true });
@@ -573,6 +582,14 @@
     return 'Samsung TV';
   }
 
+  /** Signed out, or no longer paired: nothing of the listener stays on screen or on the TV. */
+  function forgetListener() {
+    player.clear();
+    if (library) { library.forget(); }
+    app.view = null;
+    app.history = [];
+  }
+
   function enterShell() {
     setLayer('shell');
     if (!app.view) { show('home', {}, { replace: true }); }
@@ -599,11 +616,14 @@
     if (prev && doc.body.contains(prev)) { focus.focus(prev); } else { focus.ensure(); }
   }
 
-  function openSheet(title, sub, actions) {
+  /** `text` ({value, max}) adds a field, read back with $('sheet-input').value. */
+  function openSheet(title, sub, actions, text) {
     app.sheetReturn = app.layer;
     app.sheetFocus = focus.current;
     app.sheetActions = actions;
-    var html = '<div class="sheet-title">' + esc(title) + '</div>' + (sub ? '<div class="sheet-sub">' + esc(sub) + '</div>' : '');
+    var html = '<div class="sheet-title">' + esc(title) + '</div>' + (sub ? '<div class="sheet-sub">' + esc(sub) + '</div>' : '') +
+      (text ? '<input id="sheet-input" class="field focusable" type="text" autocomplete="off" spellcheck="false" placeholder="Name" maxlength="' + text.max +
+        '" value="' + esc(text.value) + '" data-key="sheet-input">' : '');
     for (var i = 0; i < actions.length; i++) {
       html += '<div class="sheet-item focusable" data-action="sheet" data-index="' + i + '" data-key="sheet-' + i + '">' +
         (actions[i].icon ? '<i class="ic ic-' + actions[i].icon + '"></i>' : '') + esc(actions[i].label) + '</div>';
@@ -612,6 +632,13 @@
     setLayer('sheet');
     focus.clear();
     focus.focusFirst();
+  }
+
+  function askText(title, value, label, max, done) {
+    openSheet(title, '', [
+      { label: label, run: function () { done($('sheet-input').value); } },
+      { label: 'Cancel', run: function () {} }
+    ], { value: value, max: max });
   }
 
   function closeSheet() {
@@ -652,6 +679,7 @@
   function playNext(t) {
     if (!player.current()) { player.playList([t], 0, false); return; }
     queue.playNext(t);
+    saved.soon();
     refreshQueueViews();
     toast('Playing next: ' + t.title);
   }
@@ -660,6 +688,7 @@
     var empty = !player.current();
     queue.append(tracks);
     if (empty) { player.playAt(0); }
+    saved.soon();
     refreshQueueViews();
     toast(tracks.length === 1 ? 'Added ' + tracks[0].title : 'Added ' + BC.plural(tracks.length, 'song'));
   }
@@ -724,6 +753,7 @@
       rp[j].classList.toggle('on', queue.repeat !== 'off');
       rp[j].querySelector('.ic').className = 'ic ' + (queue.repeat === 'one' ? 'ic-repeat-one' : 'ic-repeat');
     }
+    renderSleep();
     if (!t) {
       $('bar-title').textContent = 'Nothing playing';
       $('bar-sub').textContent = 'Pick something to play';
@@ -748,6 +778,24 @@
     $('np-kicker').textContent = player.state === 'error' ? (player.error || 'Playback problem') :
       player.state === 'loading' ? (player.error || 'Loading…') : (t.format ? 'Now playing · ' + t.format : 'Now playing');
     renderTime();
+  }
+
+  function renderSleep() {
+    var left = sleep.left(), el = $('np-sleep');
+    var label = left === 'song' ? 'Sleep after this song' : left ? 'Sleep in ' + left + ' min' : 'Sleep timer';
+    if (el.textContent !== label) { el.textContent = label; }
+    el.classList.toggle('set', !!left);
+    return label;
+  }
+
+  function chooseSleep() {
+    var on = sleep.left();
+    var acts = BC.Sleep.MINUTES.map(function (m) {
+      return { label: m + ' min', run: function () { sleep.set(m); toast('The music pauses in ' + m + ' min'); } };
+    });
+    acts.push({ label: 'End of this song', run: function () { sleep.set('song'); toast('The music pauses after this song'); } });
+    if (on) { acts.unshift({ label: 'Turn off', icon: 'close', run: function () { sleep.set(0); toast('Sleep timer off'); } }); }
+    openSheet('Sleep timer', on ? renderSleep() : 'The music pauses by itself.', acts);
   }
 
   function renderTime() {
@@ -912,6 +960,7 @@
       case 'previous': player.previous(); break;
       case 'shuffle': player.setShuffle(!queue.shuffled); toast(queue.shuffled ? 'Shuffle on' : 'Shuffle off', 1200); break;
       case 'repeat': toast({ off: 'Repeat off', all: 'Repeat queue', one: 'Repeat this song' }[player.cycleRepeat()], 1200); break;
+      case 'sleep': chooseSleep(); break;
       case 'seekbar': player.toggle(); break;
       case 'queue-jump': player.playAt(index); break;
       case 'queue-more': (function () {
@@ -954,9 +1003,7 @@
           { label: 'Cancel', run: function () {} },
           { label: 'Remove', icon: 'close', run: function () {
             youtube.setSession(null);
-            player.clear();
-            app.view = null;
-            app.history = [];
+            forgetListener();
             showSetup();
             toast('Sign-in removed');
           } }
@@ -973,8 +1020,8 @@
         openSheet('Forget this TV?', 'You will need a new PIN from the companion to connect again.', [
           { label: 'Forget this TV', icon: 'close', run: function () {
             api.unpair().then(null, function () { return null; }).then(function () {
-              player.clear();
-              settings.set('token', null); companion.token = null; app.view = null; app.history = [];
+              forgetListener();
+              settings.set('token', null); companion.token = null;
               showSetup('This TV was removed from the companion.');
             });
           } },
@@ -1017,6 +1064,7 @@
       if (action === 'imeDone' || action === 'imeCancel' || action === 'enter') {
         active.blur();
         if (active.id === 'search-input') { if (library) { library.searchFor(active.value); } }
+        if (active.id === 'sheet-input' && action !== 'imeCancel') { focus.focusFirst('[data-key="sheet-0"]'); }
         if (active.id === 'setup-host' && action !== 'imeCancel') { focus.focus($('setup-pin')); }
         else if (active.id === 'setup-pin' && action !== 'imeCancel') { focus.focus(doc.querySelector('[data-key="setup-connect"]')); }
         e.preventDefault();
@@ -1047,7 +1095,7 @@
         if (focus.current) { activate(focus.current); }
         return;
       case 'back': case 'exit':
-        if (action === 'exit') { try { root.tizen.application.getCurrentApplication().exit(); } catch (err) { /* browser */ } return; }
+        if (action === 'exit') { saved.save(); try { root.tizen.application.getCurrentApplication().exit(); } catch (err) { /* browser */ } return; }
         back();
         return;
       case 'playpause': player.toggle(); return;
@@ -1089,7 +1137,13 @@
     api: function () { return api; }, view: function () { return app.view; },
     ui: {
       esc: esc, artHtml: artHtml, trackRow: trackRow, albumCard: albumCard, artistCard: artistCard, quickTile: quickTile, greeting: greeting,
-      message: message, errorText: errorText, toast: toast, openSheet: openSheet, addToQueue: addToQueue,
+      message: message, errorText: errorText, toast: toast, openSheet: openSheet, askText: askText, addToQueue: addToQueue, back: back,
+      changed: function () { if (views.home.expire) { views.home.expire(); } },
+      /** Focus a data-key or selector on the page; with `from`, only if focus is still there. */
+      focus: function (what, from) {
+        var el = $('main').querySelector(/^#/.test(what) ? what : '[data-key="' + what + '"]');
+        if (el && app.layer === 'shell' && (!from || (focus.current && focus.current.getAttribute('data-key') === from))) { focus.focus(el); }
+      },
       show: function (name, params) { show(name, params); },
       reload: function () { if (app.view) { show(app.view.name, app.view.params, { replace: true, restore: app.view, keepFocus: true }); } },
       play: function (tracks, index, shuffle) { player.playList(tracks, index, shuffle); },
@@ -1140,12 +1194,11 @@
     // the Home screen). It stays paused on return; Play resumes.
     doc.addEventListener('visibilitychange', function () {
       if (doc.hidden && (player.state === 'playing' || player.state === 'loading')) { player.pause(); }
+      if (doc.hidden) { saved.save(); } // the TV may close the app without another word
     });
     root.addEventListener('online', function () { player.retryNow(); });
     youtube.onSignedOut = function () {
-      player.clear();
-      app.view = null;
-      app.history = [];
+      forgetListener();
       showSetup();
       toast('The YouTube Music sign-in has expired. Sign in again.', 6000);
     };
@@ -1153,9 +1206,7 @@
       settings.set('token', null);
       companion.token = null;
       if (isYouTube()) { return; } // the background playlist copy; nothing on screen depends on it
-      player.clear();
-      app.view = null;
-      app.history = [];
+      forgetListener();
       showSetup('The companion no longer knows this TV. Pair again with the PIN it shows.');
     };
     $('setup-pin').addEventListener('input', function () {
@@ -1165,6 +1216,7 @@
     var vol = settings.get('volume');
     if (typeof vol === 'number') { player.setVolume(vol); }
     settings.set('youtube', null);
+    if (isYouTube() || (companion.base && companion.token)) { saved.restore(); }
     renderPlayer();
     applyMode();
     syncBitChord();

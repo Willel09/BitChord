@@ -390,9 +390,12 @@
     });
   };
 
+  /** YouTube's TV client only adds and removes songs; playlists themselves need the Mac's session. */
+  proto.canManage = function () { return this.signedInWith() === 'mac'; };
+
   proto._write = function (endpoint, body) {
     if (this.signedInWith() !== 'google') { return cookie._write.call(this, endpoint, body); }
-    if (endpoint === 'playlist/create') { return Promise.reject(fail('yt_refused', 'Create new playlists on your phone.')); }
+    if (/^playlist\//.test(endpoint)) { return Promise.reject(fail('yt_refused', 'Create and delete playlists on your phone.')); }
     return this._tv(endpoint, body).then(function (data) {
       if (data.status && data.status !== 'STATUS_SUCCEEDED') { throw fail('yt_refused', 'YouTube Music refused the change.'); }
       return data;

@@ -7,6 +7,8 @@
   var ROWS = 100;          // rows drawn at a time; the rest follow as focus nears the end
   var HOME_PAGES = 3;      // extra pages of home sections
   var HISTORY = 500;
+  var SEARCHES = 8;        // latest searches kept
+  var NAME = 150;          // YouTube's limit for a playlist name
   var TABS = [
     { id: 'playlists', label: 'Playlists' }, { id: 'songs', label: 'Songs' }, { id: 'albums', label: 'Albums' },
     { id: 'artists', label: 'Artists' }, { id: 'subscriptions', label: 'Subscriptions' }, { id: 'history', label: 'History' }
@@ -27,6 +29,8 @@
     var liked = {};      // id -> bool, changes made on this TV
     var filling = false;
     var dry = {};        // seeds that gave nothing, so they are not asked again
+    // Playlists changed on this TV. YouTube's own lists follow a little later.
+    var made = {}, renamed = {}, gone = {};
 
     queue.history = store.get('history') || {};
 
@@ -85,6 +89,103 @@
       return ui.message('Not signed in', 'Sign in to YouTube Music to see your library.', { action: 'yt-signin', label: 'Sign in' });
     }
 
+    // ---- the latest searches ---------------------------------------------------
+
+    function searches() { return store.get('searches') || []; }
+
+    function remember(q) {
+      q = String(q || '').replace(/\s+/g, ' ').replace(/^ | $/g, '');
+      if (!q) { return; }
+      var others = searches().filter(function (s) { return s.toLowerCase() !== q.toLowerCase(); });
+      store.set('searches', [q].concat(others).slice(0, SEARCHES));
+    }
+
+    function searchStart() {
+      var list = searches();
+      return '<div class="search-hint">Press OK to type. Results appear as you type.</div>' + (list.length
+        ? '<section class="shelf recents"><div class="shelf-head"><h2>Recent searches</h2></div>' +
+          chips(list.map(function (q) { return { id: q, label: q }; }), null, 'lib-recent', 'recents') +
+          btn('lib-recents-clear', 'Clear', 'recents-clear') + '</section>' : '');
+    }
+
+    /** `account`: another account is signed in now; the searches were made on this TV and stay. */
+    function forget(account) {
+      made = {}; renamed = {}; gone = {}; liked = {}; dry = {};
+      if (!account) { store.set('searches', null); }
+    }
+
+    // ---- own playlists -----------------------------------------------------------
+
+    function canManage() { return ctx.isYouTube() && !!yt.canManage && yt.canManage(); }
+
+    /** Playlists as they are after the changes made here. */
+    function settled(items) {
+      var out = items.filter(function (x) { return x.kind !== 'playlist' || !gone[x.id]; });
+      var known = {}, at = 0;
+      out.forEach(function (x, i) {
+        known[x.id] = true;
+        if (x.id === 'LM') { at = i + 1; }
+        if (renamed[x.id]) { x.title = renamed[x.id]; }
+      });
+      Object.keys(made).forEach(function (id) {
+        if (!known[id] && !gone[id]) { out.splice(at, 0, { kind: 'playlist', id: id, title: renamed[id] || made[id], subtitle: 'Playlist', artUrl: null }); }
+      });
+      return out;
+    }
+
+    function myPlaylists() {
+      return yt.library('playlists').then(function (res) { return { items: settled(res.items), continuation: res.continuation }; });
+    }
+
+    function askName(heading, value, label, done) {
+      ui.askText(heading, value, label, NAME, function (text) {
+        var name = String(text || '').replace(/\s+/g, ' ').replace(/^ | $/g, '');
+        if (name) { done(name); return; }
+        ui.toast('Type a name first.');
+        askName(heading, value, label, done);
+      });
+    }
+
+    /** A new, private playlist, with song `t` in it if there is one. */
+    function createPlaylist(t) {
+      askName('New playlist', '', 'Create', function (name) {
+        yt.createPlaylist(name, t && t.id).then(function (id) {
+          made[id] = name;
+          ui.changed();
+          ui.toast(t ? 'Added to ' + name : 'Created ' + name);
+          if (ctx.view() && ctx.view().name === 'playlists') { ui.reload(); }
+        }, fail);
+      });
+    }
+
+    function renamePlaylist(v) {
+      var pg = v.state.page;
+      askName('Rename playlist', pg.title, 'Save', function (name) {
+        if (name === pg.title) { return; }
+        yt.renamePlaylist(pg.playlistId, name).then(function () {
+          renamed[pg.playlistId] = name;
+          ui.changed();
+          ui.toast('Renamed to ' + name);
+          if (ctx.view() === v) { ui.reload(); }
+        }, fail);
+      });
+    }
+
+    function deletePlaylist(v) {
+      var pg = v.state.page;
+      ui.openSheet('Delete ' + pg.title + '?', 'The playlist is deleted from your YouTube Music account, on all your devices. This cannot be undone.', [
+        { label: 'Cancel', run: function () {} },
+        { label: 'Delete playlist', icon: 'close', run: function () {
+          yt.deletePlaylist(pg.playlistId).then(function () {
+            gone[pg.playlistId] = true;
+            ui.changed();
+            ui.toast('Deleted ' + pg.title);
+            if (ctx.view() === v) { ui.back(); }
+          }, fail);
+        } }
+      ]);
+    }
+
     // ---- long lists ----------------------------------------------------------
 
     /** Fetches every remaining page; a queue started from this list grows with it. */
@@ -126,7 +227,7 @@
     // ---- views ---------------------------------------------------------------
 
     function home(p) {
-      var mine = yt.signedIn() ? yt.library('playlists').then(null, function (err) { return { items: [], error: ui.errorText(err) }; }) : Promise.resolve({ items: [] });
+      var mine = yt.signedIn() ? myPlaylists().then(null, function (err) { return { items: [], error: ui.errorText(err) }; }) : Promise.resolve({ items: [] });
       return Promise.all([yt.home(p.chip || undefined), mine]).then(function (r) {
         var res = r[0], quick = r[1].items.slice(0, 8);
         var lists = {};
@@ -166,7 +267,11 @@
       var head = '<div class="page"><header class="page-head" data-zone="head"><h1>Your Library</h1><span class="count"></span></header>';
       if (!yt.signedIn()) { return Promise.resolve({ html: head + signIn() + '</div>', state: { lists: {} } }); }
       head += chips(TABS, tab, 'lib-tab', 'tabs');
-      return yt.library(tab).then(function (res) {
+      if (tab === 'playlists') {
+        head += canManage() ? '<div class="detail-actions" data-zone="lib-actions">' + btn('lib-create', 'New playlist', 'lib-create', 'add') + '</div>'
+          : '<p class="help lib-note">With the Google sign-in, playlists are created, renamed and deleted on your phone. To do it here, choose Link with your Mac in Settings.</p>';
+      }
+      return (tab === 'playlists' ? myPlaylists() : yt.library(tab)).then(function (res) {
         var songs = tab === 'songs' || tab === 'history';
         var state = { lists: {} };
         if (!res.items.length) {
@@ -201,7 +306,8 @@
       var html = head +
         (tracks.length ? '<div class="detail-actions" data-zone="song-actions">' + btn('play-all', 'Play', 'list-play', 'play', ' data-list="tracks"', 'primary') +
           btn('shuffle-all', 'Shuffle', 'list-shuffle', 'shuffle', ' data-list="tracks"') +
-          btn('queue-all', 'Add to queue', 'list-queue', 'queue', ' data-list="tracks"') + (extra || '') + '</div>' : (extra || '')) +
+          btn('queue-all', 'Add to queue', 'list-queue', 'queue', ' data-list="tracks"') + (extra || '') + '</div>'
+          : extra ? '<div class="detail-actions" data-zone="song-actions">' + extra + '</div>' : '') +
         '<div class="list" id="lib-rows" data-zone="list">' + rows(tracks, 0, state.drawn, 'tracks', rowOpts) + '</div>';
       return { html: html + '</div>', state: state, focusKey: focusKey || 'list-play', after: function () { loadAll(state, continuation); } };
     }
@@ -210,6 +316,7 @@
       return function (p) {
         var browse = kind === 'playlist' && !/^VL/.test(p.id) ? 'VL' + p.id : p.id;
         return yt.page(browse, p.params).then(function (pg) {
+          pg.title = renamed[pg.playlistId] || pg.title;
           var state = { lists: {}, page: pg, title: pg.title };
           var artist = kind === 'artist';
           var sub = kind === 'album' && pg.artistId
@@ -224,6 +331,9 @@
           var extra = '';
           if (yt.signedIn() && artist && pg.channelId) { extra = btn('lib-subscribe', pg.subscribed ? 'Unsubscribe' : 'Subscribe', 'page-subscribe'); }
           else if (yt.signedIn() && !pg.editable && pg.saved !== null && pg.playlistId) { extra = btn('lib-save', pg.saved ? 'Remove from library' : 'Save to library', 'page-save'); }
+          if (kind === 'playlist' && pg.editable && pg.playlistId && canManage()) {
+            extra += btn('lib-rename', 'Rename', 'page-rename') + btn('lib-delete', 'Delete playlist', 'page-delete', null, '', 'danger');
+          }
           if (kind === 'album') {
             state.decorate = function (songs, at) {
               songs.forEach(function (t, i) { t.album = pg.title; t.albumId = pg.id; t.trackNumber = at + i + 1; t.artUrl = t.artUrl || pg.artUrl; });
@@ -314,7 +424,7 @@
       var box = ui.byId('search-results');
       var q = p.q || '', filter = p.filter || 'all';
       if (!box) { return Promise.resolve(); }
-      if (!q.replace(/\s/g, '')) { seq++; box.innerHTML = '<div class="search-hint">Press OK to type. Results appear as you type.</div>'; return Promise.resolve(); }
+      if (!q.replace(/\s/g, '')) { seq++; box.innerHTML = searchStart(); return Promise.resolve(); }
       var mine = ++seq;
       var ask = ctx.isYouTube() ? yt.search(q, filter) : ctx.api().search(q);
       return ask.then(function (res) {
@@ -437,7 +547,7 @@
     }
 
     function pickPlaylist(t) {
-      return yt.library('playlists').then(function (res) {
+      return myPlaylists().then(function (res) {
         var lists = res.items.filter(function (x) { return x.kind === 'playlist' && x.id !== 'LM'; });
         var next = function (token) {
           if (!token) { return Promise.resolve(); }
@@ -447,12 +557,13 @@
           });
         };
         return next(res.continuation).then(function () {
-          if (!lists.length) { ui.toast('You have no playlists yet. Create one on your phone.'); return; }
-          ui.openSheet('Add to playlist', t.title, lists.map(function (l) {
+          var add = canManage() ? [{ label: 'New playlist', icon: 'add', run: function () { createPlaylist(t); } }] : [];
+          if (!lists.length && !add.length) { ui.toast('You have no playlists yet. Create one on your phone.'); return; }
+          ui.openSheet('Add to playlist', t.title, add.concat(lists.map(function (l) {
             return { label: l.title, icon: 'queue', run: function () {
               yt.addToPlaylist(l.id, t.id).then(function () { ui.toast('Added to ' + l.title); }, fail);
             } };
-          }));
+          })));
         });
       }).then(null, fail);
     }
@@ -536,7 +647,23 @@
       var a = el.getAttribute('data-action'), id = el.getAttribute('data-id');
       var v = ctx.view(), index = parseInt(el.getAttribute('data-index'), 10);
       var list = el.getAttribute('data-list');
+      // Opening or playing a result is what makes it a search worth keeping.
+      if (v && v.name === 'search' && /^(play|more|lib-open|album|artist)$/.test(a)) { remember(v.params.q); }
       switch (a) {
+        case 'lib-recent':
+          ui.byId('search-input').value = v.params.q = id;
+          remember(id);
+          ui.focus('search-input');
+          runSearch(v.state, v.params).then(function () { ui.focus('#search-results .focusable', 'search-input'); });
+          return true;
+        case 'lib-recents-clear':
+          store.set('searches', null);
+          ui.focus('search-input');
+          runSearch(v.state, v.params);
+          return true;
+        case 'lib-create': createPlaylist(null); return true;
+        case 'lib-rename': renamePlaylist(v); return true;
+        case 'lib-delete': deletePlaylist(v); return true;
         case 'queue-all':
           if (v && v.state && v.state.loading) { v.state.queuedAll = true; }
           return false;
@@ -612,12 +739,13 @@
       var v = ctx.view();
       if (!v || v.name !== 'search') { return false; }
       v.params.q = q;
+      remember(q);
       runSearch(v.state, v.params);
       return true;
     }
 
     return {
-      played: played, searchFor: searchFor,
+      forget: forget, played: played, searchFor: searchFor,
       activate: activate, onFocus: onFocus, paint: paint, fill: fill, trackActions: trackActions, queueActions: queueActions,
       runSearch: runSearch, isLiked: isLiked, setLike: setLike, pickPlaylist: pickPlaylist
     };

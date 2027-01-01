@@ -82,7 +82,8 @@ class Session:
             self.relay = relay
             relay.start()
         lib = open(os.path.join(HERE, "lib.js")).read()
-        seed = ""
+        # The app follows the TV's language; the walks read English unless TV_LANG says otherwise.
+        seed = "Object.defineProperty(navigator, 'language', {value: %s});\n" % json.dumps(os.environ.get("TV_LANG", "en-US"))
         if settings:
             seed += "localStorage.setItem('bitchord.tv.settings.v1', %s);\n" % json.dumps(json.dumps(settings))
         fd, path = tempfile.mkstemp(suffix=".js")

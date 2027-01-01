@@ -78,14 +78,14 @@ class MarkupTests(unittest.TestCase):
     def test_every_id_the_app_uses_exists(self):
         html = read("index.html")
         ids = set(re.findall(r'id="([^"]+)"', html))
-        dynamic = {"paged", "search-input", "search-results"}  # rendered by views
+        dynamic = {"paged", "search-input", "search-results", "sheet-input"}  # rendered by views
         used = set(re.findall(r"\$\('([^']+)'\)", read("js/app.js")))
         self.assertEqual(sorted(used - ids - dynamic), [])
 
     def test_scripts_load_in_dependency_order(self):
         html = read("index.html")
         order = re.findall(r'<script src="js/([a-z]+)\.js"', html)
-        self.assertEqual(order, ["util", "keys", "queue", "focus", "api", "ytm", "google", "stream", "player", "library", "lyrics", "canvas", "remote", "vlist", "art", "warm", "app"])
+        self.assertEqual(order, ["util", "keys", "queue", "focus", "api", "ytm", "google", "stream", "player", "resume", "sleep", "library", "lyrics", "canvas", "remote", "vlist", "art", "warm", "app"])
 
     def test_icons_used_have_css(self):
         css = read("css/icons.css")
@@ -100,7 +100,7 @@ class MarkupTests(unittest.TestCase):
         self.assertNotIn("display: grid", css)
 
     def test_js_avoids_syntax_older_tizen_engines_lack(self):
-        for name in ("util", "keys", "queue", "focus", "api", "ytm", "google", "stream", "player", "app"):
+        for name in ("util", "keys", "queue", "focus", "api", "ytm", "google", "stream", "player", "resume", "sleep", "library", "remote", "warm", "app"):
             src = read("js/%s.js" % name)
             code = re.sub(r"/\*.*?\*/", "", src, flags=re.S)
             code = re.sub(r"(?m)//.*$", "", code)

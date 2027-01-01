@@ -16,6 +16,11 @@ function songs(n, p, from) { var o=[]; for (var i=from||0;i<(from||0)+n;i++) o.p
 var al = {kind:'album', id:'MPRE1', title:'Album One', subtitle:'Album', artUrl:null}, ar = {kind:'artist', id:'UC1', title:'Artist One', subtitle:'', artUrl:null}, pl = {kind:'playlist', id:'PL1', title:'Big list', subtitle:'900 songs', artUrl:null};
 var ok = function (v) { return Promise.resolve(v); };
 P.signedIn = function () { return true; };
+P.signedInWith = function () { return 'mac'; };
+P.canManage = function () { return true; };
+P.createPlaylist = function (t, v) { log.push('create '+t+' '+v); return ok('PLnew'); };
+P.renamePlaylist = function (id, t) { log.push('rename '+id+' '+t); return ok(); };
+P.deletePlaylist = function (id) { log.push('delete '+id); return ok(); };
 P.home = function () { return ok({chips:[{title:'Relax', params:'x'}], shelves:[{title:'Quick picks', items:songs(6,'h'), more:null},{title:'Albums for you', items:[al,al], more:{id:'MPREmore', params:null}}], continuation:null}); };
 P.library = function (k) { return ok({items: k==='songs'||k==='history' ? songs(30) : k==='albums' ? [al] : k==='artists'||k==='subscriptions' ? [ar] : [pl], continuation:null}); };
 P.page = function (id) {
@@ -122,10 +127,71 @@ try:
     audit("lib-player")
     press("np-like")
     press("np-add")
-    check("Big list" in text("#sheet-card"), "add-to-playlist picker")
-    s.key("ok", 0.4)
+    check("Big list" in text("#sheet-card") and "New playlist" in text("#sheet-card"), "add-to-playlist picker")
+    s.key("down ok", 0.4)
     log = s.js("return window.__log")
     check(any(l.startswith("like ") for l in log) and any(l.startswith("add PL1") for l in log), "like and add sent: %s" % log)
+
+    # Own playlists: made-up answers, real keys.
+    def name(text):
+        s.key("ok", 0.3)
+        s.js("document.getElementById('sheet-input').value=%s; return 1" % json.dumps(text))
+        s.key("ok", 0.3)
+        check(s.state()["wid"] == "sheet-0", "name typed: focus is on the button (%s)" % s.state()["wid"])
+        s.key("ok", 0.8)
+
+    while s.state()["layer"] != "shell":
+        s.key("back", 0.5)
+    nav("nav-playlists")
+    press("tabs-0", 0.6)
+    press("lib-create")
+    s.shot("lib-create")
+    audit("lib-create")
+    name("Road trip")
+    check("Road trip" in text(), "the new playlist is listed")
+    press("lib-playlist-PL1", 1.2)
+    press("page-rename")
+    name("Bigger list")
+    check("Bigger list" in text("#main h1"), "renamed on the page")
+    press("page-delete")
+    s.shot("lib-delete")
+    audit("lib-delete")
+    check(s.state()["wid"] == "sheet-0" and "Cancel" in s.state()["text"], "delete asks, Cancel has the focus")
+    s.key("down ok", 1.0)
+    check("Bigger list" not in text() and s.state()["layer"] == "shell", "deleted and back in the library")
+    s.shot("lib-after-delete")
+    log = s.js("return window.__log.slice(-3)")
+    check(log == ["create Road trip null", "rename PL1 Bigger list", "delete PL1"], "requests: %s" % log)
+
+    # Latest searches.
+    nav("nav-search")
+    for q in ("å ä ö", "a rather long search for something that will not fit on one single chip", "x"):
+        s.focus("search-input")
+        s.key("ok", 0.3)
+        s.js("document.getElementById('search-input').value=%s; return 1" % json.dumps(q))
+        s.key("ok", 0.6)
+    nav("nav-search")
+    check(count('[data-action="lib-recent"]') == 3, "three latest searches")
+    s.shot("lib-recents")
+    audit("lib-recents")
+    press("recents-2", 1.0)
+    check("Song q0" in text("#search-results") and s.state()["wid"] == "results-t-0", "a latest search runs again, focus on its first hit (%s)" % s.state()["wid"])
+    nav("nav-search")
+    press("recents-clear")
+    check(count('[data-action="lib-recent"]') == 0 and s.state()["wid"] == "search-input", "cleared")
+
+    # Sleep timer.
+    press("bar-track", 0.8)
+    press("np-sleep")
+    s.shot("lib-sleep")
+    audit("lib-sleep")
+    s.key("down ok", 0.6)
+    check(s.js("return document.getElementById('np-sleep').textContent") == "Sleep in 30 min", "time left is shown")
+    s.shot("lib-sleep-on")
+    audit("lib-sleep-on")
+    press("np-sleep")
+    check("Turn off" in text("#sheet-card") and "Sleep in 30 min" in text("#sheet-card"), "can be switched off")
+    s.key("ok", 0.5)
     errors = s.js("return window.__errors")
     check(not errors, "no script errors: %s" % errors)
 finally:

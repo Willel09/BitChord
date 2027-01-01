@@ -238,3 +238,21 @@ test('google: a song tile takes the best cover it is given', function () {
   });
   return s.yt.page('VLPLa').then(function (pg) { eq(pg.tracks[0].artUrl, 'https://i.ytimg.com/vi/v1/hq720.jpg'); });
 });
+
+test('ytm: creating, renaming and deleting a playlist sends what the Mac sends; the Google sign-in cannot', function () {
+  var s = ytm(function () { return { json: { status: 'STATUS_SUCCEEDED', playlistId: 'PLnew' } }; }, true);
+  var sent = function () { var x = s.log[s.log.length - 1]; delete x.body.context; return [decodeURIComponent(x.url).replace(/.*v1\/|\?.*/g, ''), x.body]; };
+  ok(s.yt.canManage());
+  return s.yt.createPlaylist('Ö', 'v1').then(function (id) {
+    eq([id, sent()], ['PLnew', ['playlist/create', { title: 'Ö', description: '', privacyStatus: 'PRIVATE', videoIds: ['v1'] }]]);
+    return s.yt.renamePlaylist('PLa', 'N');
+  }).then(function () {
+    eq(sent(), ['browse/edit_playlist', { playlistId: 'PLa', actions: [{ action: 'ACTION_SET_PLAYLIST_NAME', playlistName: 'N' }] }]);
+    return s.yt.deletePlaylist('PLa');
+  }).then(function () {
+    eq(sent(), ['playlist/delete', { playlistId: 'PLa' }]);
+    var g = google(function () { return { json: {} }; });
+    eq(g.yt.canManage(), false);
+    return g.yt.deletePlaylist('PLa').then(function () { fail('should reject'); }, function (err) { eq([err.code, bearers(g)], ['yt_refused', []]); });
+  });
+});

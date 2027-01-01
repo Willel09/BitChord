@@ -30,6 +30,7 @@ PROBE = r"""
 (function () {
   if (location.protocol !== 'file:') { return; }
   var BASE = '%(base)s';
+  Object.defineProperty(navigator, 'language', { value: '%(lang)s' });
   // No media is ever loaded: play() only reports that it started.
   Object.defineProperty(HTMLMediaElement.prototype, 'src', { get: function () { return this.__src || ''; }, set: function (v) { this.__src = v; } });
   HTMLMediaElement.prototype.load = function () {};
@@ -157,7 +158,7 @@ class App:
         c.call("Emulation.setDeviceMetricsOverride", width=1920, height=1080, deviceScaleFactor=1, mobile=False)
         c.call("Emulation.setCPUThrottlingRate", rate=rate)
         seed = {"mode": "youtube", "session": {"cookie": "SAPISID=perf", "authUser": "0"}} if mode == "youtube" else {"host": base, "token": "perf"}
-        boot = PROBE % {"base": base} + "if(location.protocol==='file:'&&!localStorage.getItem('bitchord.tv.settings.v1')){localStorage.setItem('bitchord.tv.settings.v1',%s)}" % json.dumps(json.dumps(seed))
+        boot = PROBE % {"base": base, "lang": os.environ.get("TV_LANG", "en-US")} + "if(location.protocol==='file:'&&!localStorage.getItem('bitchord.tv.settings.v1')){localStorage.setItem('bitchord.tv.settings.v1',%s)}" % json.dumps(json.dumps(seed))
         c.call("Page.addScriptToEvaluateOnNewDocument", source=boot)
         self.rate = rate
         self.url = "file://" + os.path.join(os.path.abspath(folder), "index.html")

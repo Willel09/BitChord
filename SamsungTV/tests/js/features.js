@@ -6,6 +6,8 @@ load('app/js/api.js');
 load('app/js/ytm.js');
 load('app/js/google.js');
 load('app/js/player.js');
+load('app/js/resume.js');
+load('app/js/sleep.js');
 load('app/js/library.js');
 
 var setTimeout = function (f) { f(); return 0; }, clearTimeout = function () {};
@@ -130,7 +132,8 @@ function rig(yt) {
       trackRow: function (t, i, list) { return '<row ' + list + ' ' + i + ' ' + t.id + '>'; },
       toast: function (t) { r.toasts.push(t); }, openSheet: function (t, s, a) { r.sheets.push(a); },
       addToQueue: function (l) { queue.append(l); }, show: function (n, p) { r.shown.push([n, p]); },
-      reload: function () { r.reloads++; }, play: function (l, i, s) { r.player.playList(l, i, s); },
+      reload: function () { r.reloads++; }, back: function () { r.backs = (r.backs || 0) + 1; }, changed: function () { r.changed = (r.changed || 0) + 1; }, focus: function () {},
+      askText: function (title, value, label, max, done) { r.asked = { title: title, value: value, label: label, max: max, done: done }; }, play: function (l, i, s) { r.player.playList(l, i, s); },
       byId: function (id) { return id === 'lib-rows' ? r.rows : id === 'search-results' ? r.box : id === 'search-input' ? { addEventListener: function () {} } : null; }, one: function () { return null; }, all: function () { return []; }
     }
   });
@@ -264,6 +267,289 @@ test('library: search has YouTube Music filters and the library has tabs', funct
     eq((res.html.match(/data-action="lib-tab"/g) || []).length, 6);
     ok(res.html.indexOf('data-kind="album"') > 0);
     eq(asked, ['songs', 'albums']);
+  });
+});
+
+// ---- the saved queue ---------------------------------------------------------
+
+function Shelf() { this.data = {}; this.writes = []; }
+Shelf.prototype.getItem = function (k) { return this.data[k] === undefined ? null : this.data[k]; };
+Shelf.prototype.setItem = function (k, v) { this.data[k] = String(v); this.writes.push(k); };
+Shelf.prototype.removeItem = function (k) { delete this.data[k]; };
+
+/** One run of the app on `shelf`, with a clock of its own. */
+function run(shelf, owner) {
+  var r = { time: 1e6, timers: [], asked: 0 };
+  r.queue = new BC.Queue(seeded(8));
+  r.audio = new FakeAudio();
+  r.player = new BC.Player(r.audio, { source: function (id) { r.asked++; return Promise.resolve({ url: 'https://x.googlevideo.com/' + id + '?sig=SECRET', mime: 'audio/mp4' }); } }, r.queue);
+  r.saved = BC.Resume.install({ player: r.player, queue: r.queue, storage: shelf, owner: function () { return owner || 'youtube:mac'; },
+    now: function () { return r.time; }, later: function (fn) { r.timers.push(fn); return r.timers.length; }, cancel: function (id) { if (id) { r.timers[id - 1] = null; } } });
+  r.settle = function () { flush(); var all = r.timers; r.timers = []; all.forEach(function (fn) { if (fn) { fn(); } }); };
+  return r;
+}
+
+test('resume: songs, place, position and modes come back paused, without a request', function () {
+  var shelf = new Shelf(), a = run(shelf);
+  a.player.playList(many(12, 12), 4, true);
+  a.queue.playNext(tr('mine'));
+  a.player.cycleRepeat();
+  a.settle();
+  a.player.next();
+  flush();
+  a.audio.currentTime = 73.4;
+  a.player.pause();
+  a.settle();
+  ok(JSON.stringify(shelf.data).indexOf('SECRET') < 0 && JSON.stringify(shelf.data).indexOf('googlevideo') < 0, 'no audio address is stored');
+  var b = run(shelf);
+  ok(b.saved.restore());
+  flush();
+  eq([ids(b.queue.items), b.queue.index, b.queue.shuffled, b.queue.repeat], [ids(a.queue.items), 1, true, 'all']);
+  eq([b.player.current().id, b.player.state, b.player.position(), b.asked, b.audio.paused], ['mine', 'paused', 73, 0, true]);
+  b.player.toggle();
+  flush();
+  eq([b.player.state, b.audio.currentTime, b.asked], ['playing', 73, 1]);
+  a.queue.setShuffle(false);
+  b.queue.setShuffle(false);
+  eq(ids(b.queue.items), ids(a.queue.items), 'the list order is known too');
+});
+
+test('resume: writes are few: songs only when they change, the position every 15 seconds', function () {
+  var shelf = new Shelf(), a = run(shelf);
+  a.player.playList(many(3000, 300), 0, false);
+  a.settle();
+  eq(shelf.writes, [BC.Resume.SONGS, BC.Resume.PLACE]);
+  eq(JSON.parse(shelf.data[BC.Resume.SONGS]).items.length, 1000);
+  shelf.writes = [];
+  for (var i = 0; i < 240; i++) { a.time += 250; a.audio.currentTime += 0.25; a.audio.fire('timeupdate'); } // a minute
+  eq(shelf.writes.length, 4);
+  a.player.next();
+  a.settle();
+  eq(shelf.writes.slice(4), [BC.Resume.PLACE], 'the next song changes only the place');
+  a.player.playAt(1500);
+  a.settle();
+  var b = run(shelf);
+  b.saved.restore();
+  eq([b.player.current().id, b.queue.items.length], ['t1500', 1000]);
+});
+
+test('resume: signing out, another account and broken storage leave no queue', function () {
+  var shelf = new Shelf(), a = run(shelf);
+  a.player.playList(many(3), 1, false);
+  a.settle();
+  a.player.clear();
+  eq(shelf.data, {}, 'gone at once');
+  a.player.playList(many(3), 1, false);
+  a.settle();
+  eq([run(shelf, 'youtube:google').saved.restore(), shelf.data], [false, {}]);
+  shelf.data[BC.Resume.SONGS] = '{"items":[';
+  shelf.data[BC.Resume.PLACE] = '{}';
+  eq(run(shelf).saved.restore(), false);
+});
+
+// ---- sleep timer ---------------------------------------------------------------
+
+function sleeper(list) {
+  var r = { time: 5e6, timers: [], slept: 0 };
+  r.queue = new BC.Queue();
+  r.audio = new FakeAudio();
+  r.player = new BC.Player(r.audio, { source: function (id) { return Promise.resolve({ url: 'https://x/' + id, mime: 'audio/mp4' }); } }, r.queue);
+  r.sleep = new BC.Sleep(r.player, { now: function () { return r.time; },
+    later: function (fn, ms) { r.timers.push({ at: r.time + ms, fn: fn }); return r.timers[r.timers.length - 1]; },
+    cancel: function (t) { r.timers = r.timers.filter(function (x) { return x !== t; }); },
+    onChange: function (slept) { if (slept) { r.slept++; } } });
+  r.pass = function (minutes) {
+    var end = r.time + minutes * 60000;
+    for (;;) {
+      var due = r.timers.filter(function (t) { return t.at <= end; }).sort(function (a, b) { return a.at - b.at; })[0];
+      if (!due) { break; }
+      r.timers.splice(r.timers.indexOf(due), 1);
+      r.time = due.at;
+      due.fn();
+      flush();
+    }
+    r.time = end;
+  };
+  r.player.playList(list || many(3), 0, false);
+  flush();
+  return r;
+}
+
+test('sleep: 15, 30, 45 and 60 minutes count down and pause the music once', function () {
+  eq(BC.Sleep.MINUTES, [15, 30, 45, 60]);
+  BC.Sleep.MINUTES.forEach(function (m) {
+    var r = sleeper();
+    r.sleep.set(m);
+    eq([r.sleep.left(), r.timers.length], [m, 1]);
+    r.pass(m - 1);
+    eq([r.sleep.left(), r.player.state], [1, 'playing']);
+    r.pass(1);
+    eq([r.sleep.left(), r.player.state, r.audio.paused, r.slept], [0, 'paused', true, 1]);
+    r.player.resume();
+    flush();
+    r.pass(600);
+    eq([r.player.state, r.slept, r.timers.length], ['playing', 1, 0], 'only once');
+  });
+});
+
+test('sleep: choosing again or switching off replaces the timer', function () {
+  var r = sleeper();
+  r.sleep.set(15);
+  r.pass(10);
+  r.sleep.set(30);
+  r.pass(20);
+  eq([r.player.state, r.sleep.left()], ['playing', 10]);
+  r.sleep.set('song');
+  r.pass(60);
+  eq([r.player.state, r.sleep.left()], ['playing', 'song']);
+  r.sleep.set(0);
+  r.audio.currentTime = 99;
+  r.audio.fire('ended');
+  flush();
+  eq([r.sleep.left(), r.player.state, r.queue.index], [0, 'playing', 1]);
+});
+
+test('sleep: a song still loading, or waiting for the network, does not start afterwards', function () {
+  var r = sleeper();
+  r.sleep.set(15);
+  r.timers[0].at = r.time; r.time += 15 * 60000;
+  r.player.next(); // loading
+  r.timers[0].fn();
+  flush();
+  eq([r.player.state, r.audio.paused, r.queue.index], ['paused', true, 1]);
+  r = sleeper();
+  var later = [];
+  r.player.later = function (fn) { later.push(fn); };
+  r.player._wait('lost');
+  r.sleep.set(15);
+  r.pass(15);
+  later.forEach(function (fn) { fn(); });
+  flush();
+  eq([r.player.state, r.audio.paused], ['paused', true]);
+});
+
+test('sleep: end of song stops before the next one, and autoplay adds songs without starting', function () {
+  var n = 0, yt = pagedYt(2);
+  yt.radio = function () { n++; return Promise.resolve(many(12).map(function (t) { return tr('r' + n + t.id); })); };
+  var r = rig(yt);
+  r.player.playList(many(2), 0, false);
+  flush();
+  r.player.playAt(r.queue.items.length - 1); // the last one: autoplay fills up behind it
+  flush();
+  var sleep = new BC.Sleep(r.player, {}), slept = 0;
+  sleep.onChange = function (s) { if (s) { slept++; } };
+  sleep.set('song');
+  var at = r.queue.index, audio = r.player.audio;
+  audio.currentTime = 99;
+  audio.fire('ended');
+  flush();
+  eq([r.player.state, audio.paused, r.queue.index, r.player.position(), slept, sleep.left()], ['paused', true, at + 1, 0, 1, 0]);
+  r.player.resume();
+  flush();
+  eq([r.player.state, r.queue.index], ['playing', at + 1]);
+  audio.currentTime = 99;
+  audio.fire('ended');
+  flush();
+  eq([r.player.state, r.queue.index], ['playing', at + 2], 'only once');
+});
+
+// ---- latest searches -------------------------------------------------------------
+
+test('search: the eight latest are kept, without doubles, and can be cleared', function () {
+  var found = { tracks: [tr('a')], videos: [], albums: [], artists: [], playlists: [], continuation: null }, asked = [];
+  var r = rig({ search: function (q) { asked.push(q); return Promise.resolve(found); } });
+  return r.open('search', {}).then(function () {
+    ok(r.box.innerHTML.indexOf('Recent searches') < 0);
+    for (var i = 1; i <= 9; i++) { r.lib.searchFor('q' + i); }
+    r.lib.searchFor('  ');
+    r.lib.searchFor(' Q5 ');
+    flush();
+    eq(r.store.data.searches, ['Q5', 'q9', 'q8', 'q7', 'q6', 'q4', 'q3', 'q2']);
+    r.view.params.q = 'typed only';
+    r.press({ 'data-action': 'play', 'data-list': 'results', 'data-index': 0 });
+    eq(r.store.data.searches[0], 'typed only', 'playing a result counts');
+    return r.open('search', {});
+  }).then(function () {
+    eq(r.box.innerHTML.match(/data-action="lib-recent"/g).length, 8);
+    r.press({ 'data-action': 'lib-recent', 'data-id': 'q9' });
+    flush();
+    eq([asked[asked.length - 1], r.store.data.searches[0], r.box.innerHTML.indexOf('<row results 0 a>') > 0], ['q9', 'q9', true]);
+    r.press({ 'data-action': 'lib-recents-clear' });
+    eq(r.store.data.searches, null);
+    r.lib.searchFor('x');
+    r.lib.forget();
+    eq(r.store.data.searches, null, 'signing out');
+  });
+});
+
+// ---- own playlists (made-up answers only) ------------------------------------------
+
+test('playlists: create, rename and delete, shown at once although YouTube lags behind', function () {
+  var log = [], yt = pagedYt(3);
+  yt.canManage = function () { return true; };
+  yt.library = function () { return Promise.resolve({ items: [{ kind: 'playlist', id: 'LM', title: 'Liked' }, { kind: 'playlist', id: 'PL1', title: 'Big' }] }); };
+  yt.createPlaylist = function (n, v) { log.push(['create', n, v]); return Promise.resolve('PLnew'); };
+  yt.renamePlaylist = function (id, n) { log.push(['rename', id, n]); return Promise.resolve(); };
+  yt.deletePlaylist = function (id) { log.push(['delete', id]); return Promise.resolve(); };
+  var r = rig(yt);
+  var titles = function (html) { return html.match(/card-title">[^<]*/g).map(function (x) { return x.slice(12); }); };
+  return r.open('playlists', {}).then(function (res) {
+    ok(res.html.indexOf('data-action="lib-create"') > 0);
+    r.press({ 'data-action': 'lib-create' });
+    r.asked.done('   ');
+    eq(log, [], 'a name is needed');
+    eq(r.toasts.pop(), 'Type a name first.');
+    r.asked.done('  Road   trip ');
+    flush();
+    eq(log.pop(), ['create', 'Road trip', null]);
+    return r.open('playlists', {});
+  }).then(function (res) {
+    eq(titles(res.html), ['Liked', 'Road trip', 'Big']);
+    return r.open('playlist', { id: 'PL1' });
+  }).then(function (res) {
+    ok(res.html.indexOf('data-action="lib-rename"') > 0 && res.html.indexOf('data-action="lib-delete"') > 0);
+    r.press({ 'data-action': 'lib-rename' });
+    eq([r.asked.value, r.asked.max], ['Big', 150]);
+    r.asked.done('Bigger');
+    flush();
+    eq([log.pop(), r.reloads], [['rename', 'PL1', 'Bigger'], 2]);
+    return r.open('playlist', { id: 'PL1' });
+  }).then(function (res) {
+    ok(res.html.indexOf('<h1>Bigger</h1>') > 0);
+    r.press({ 'data-action': 'lib-delete' });
+    var sheet = r.sheets.pop();
+    eq([sheet[0].label, log.length], ['Cancel', 0], 'asks first, and Cancel has the focus');
+    sheet[0].run();
+    eq(log, []);
+    sheet[1].run();
+    flush();
+    eq([log.pop(), r.backs], [['delete', 'PL1'], 1]);
+    return r.open('playlists', {});
+  }).then(function (res) {
+    eq(titles(res.html), ['Liked', 'Road trip']);
+    r.lib.pickPlaylist(tr('s'));
+    flush();
+    eq(r.sheets[0].map(function (a) { return a.label; }), ['New playlist', 'Road trip']);
+    r.sheets[0][0].run();
+    r.asked.done('With a song');
+    flush();
+    eq(log.pop(), ['create', 'With a song', 's']);
+  });
+});
+
+test('playlists: the Google sign-in says so and offers no button', function () {
+  var yt = pagedYt(3);
+  yt.canManage = function () { return false; };
+  yt.library = function () { return Promise.resolve({ items: [{ kind: 'playlist', id: 'PL1', title: 'Big' }] }); };
+  var r = rig(yt);
+  return r.open('playlists', {}).then(function (res) {
+    ok(res.html.indexOf('on your phone') > 0 && res.html.indexOf('lib-create') < 0);
+    return r.open('playlist', { id: 'PL1' });
+  }).then(function (res) {
+    ok(res.html.indexOf('lib-rename') < 0 && res.html.indexOf('lib-delete') < 0);
+    r.lib.pickPlaylist(tr('s'));
+    flush();
+    eq(r.sheets[0].map(function (a) { return a.label; }), ['Big']);
   });
 });
 

@@ -40,7 +40,7 @@
       } catch (e) { /* storage full: this run still has it */ }
     }
 
-    return function (params) {
+    function show(params) {
       if (params && params.chip) { return view(params); }
       var owner = o.owner();
       var old = read(owner);
@@ -54,7 +54,11 @@
         if (o.owner() === owner) { o.swap(res, old.res); }
       }, function () { /* offline: the old page stays, and playing reports the error */ });
       return Promise.resolve(old.res);
-    };
+    }
+
+    /** Something on it has changed (a playlist renamed or deleted): load it anew. */
+    show.expire = function () { kept = null; clear(o.storage); };
+    return show;
   }
 
   /** Forget the copy, e.g. when the sign-in is removed. */

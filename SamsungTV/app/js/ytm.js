@@ -719,7 +719,22 @@
   };
 
   YouTube.prototype.createPlaylist = function (title, videoId) {
-    return this._write('playlist/create', { title: title, description: '', privacyStatus: 'PRIVATE', videoIds: videoId ? [videoId] : [] });
+    return this._write('playlist/create', { title: title, description: '', privacyStatus: 'PRIVATE', videoIds: videoId ? [videoId] : [] }).then(function (data) {
+      var id = find(data, 'playlistId');
+      if (!id) { throw fail('yt_refused', 'YouTube Music refused the change.'); }
+      return id;
+    });
+  };
+
+  /** Whether playlists can be created, renamed and deleted with this sign-in. */
+  YouTube.prototype.canManage = function () { return this.signedIn(); };
+
+  YouTube.prototype.renamePlaylist = function (playlistId, title) {
+    return this._write('browse/edit_playlist', { playlistId: playlistId, actions: [{ action: 'ACTION_SET_PLAYLIST_NAME', playlistName: title }] });
+  };
+
+  YouTube.prototype.deletePlaylist = function (playlistId) {
+    return this._write('playlist/delete', { playlistId: playlistId });
   };
 
   // ---- playing ----------------------------------------------------------------
