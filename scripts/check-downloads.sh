@@ -9,6 +9,22 @@ fixture_pid=$!
 for attempt in $(seq 1 100); do [ -f "$WORK/port" ] && break; sleep 0.05; done
 test -f "$WORK/port"
 export BITCHORD_DOWNLOAD_TEST_BASE_URL="http://127.0.0.1:$(cat "$WORK/port")"
+# "Downloads never use mobile data" also lives in BridgeDownloadBackend, which
+# needs too much of the app to compile here: pin its edges in the source.
+python3 - "$ROOT/AppleApp/Sources/PlaybackSession" <<'PY'
+import sys
+from pathlib import Path
+source = Path(sys.argv[1])
+bridge = (source/'BridgeDownloadBackend.swift').read_text()
+transport = (source/'FileDownloadTransport.swift').read_text()
+assert 'allowsCellular: !PlatformSettings.shared.getBoolean(key: "wifi_only_downloads", default: true)' in bridge, "file downloads must refuse cellular when Wi-Fi only is on"
+assert 'request.allowsCellularAccess = allowsCellular' in transport, "the transport must apply the cellular policy to its request"
+pause = bridge.split('func pause(id: String)', 1)[1].split('\n', 1)[0]
+# Ranged downloads carry no cellular flag of their own: pausing must cancel them.
+for call in ['StreamDownloadBridge.shared.cancel(downloadId: id)', 'FileDownloadTransport.shared.pause(id: id)', 'FileDownloadTransport.credentialed.pause(id: id)']:
+    assert call in pause, f"pausing for mobile data must stop every transfer: {call}"
+print("PASS mobile-data policy reaches the real download backend")
+PY
 # Compile the production queue model without pulling the entire UI into this harness.
 python3 - "$ROOT" "$WORK" <<'PY'
 import sys
