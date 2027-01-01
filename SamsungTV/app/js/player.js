@@ -174,6 +174,7 @@
     var token = ++this.loadToken;
     if (track && track.id !== this.loaded) { this.loaded = track.id; this.refused = 0; this.tries = 0; }
     var self = this;
+    var again = this.waiting && this.tries ? this.error : null; // a retry keeps saying why it is silent
     this.waiting = this.parked = false;
     this.startAt = at || 0;
     this.fetching = !!track;
@@ -186,7 +187,7 @@
     // must not resume the old one.
     this.audio.pause();
     this.wantPlay = !!autoplay;
-    this._set('loading');
+    this._set('loading', again);
     this._emit('track');
     return this.api.source(track.id).then(function (src) {
       if (token !== self.loadToken) { return null; }

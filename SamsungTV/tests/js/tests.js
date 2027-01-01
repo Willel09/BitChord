@@ -566,7 +566,10 @@ test('network: the song stays, waits longer each time and carries on from the sa
   eq(waits, [2000, 4000, 8000, 15000, 30000, 30000, 30000]);
   eq(h.p.current().id, 't1', 'never skips');
   h.net.up = true;
-  h.tick();
+  h.p.retryNow();
+  eq([h.p.state, h.p.error], ['loading', 'No connection. Trying again…'], 'says so until it plays');
+  drainMicrotasks();
+  eq(h.p.error, null);
   eq([h.p.current().id, h.p.state, h.audio.currentTime, h.p.startAt], ['t1', 'playing', 42, 0]);
 });
 
