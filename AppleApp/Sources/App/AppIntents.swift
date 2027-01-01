@@ -142,7 +142,7 @@ struct SongEntity: AppEntity {
     var displayRepresentation: DisplayRepresentation {
         artist.isEmpty
             ? DisplayRepresentation(title: "\(title)")
-            : DisplayRepresentation(title: "\(title)", subtitle: "\(artist)")
+            : DisplayRepresentation(title: "\(title)", subtitle: "\(artist.shownArtist)")
     }
 
     init(videoId: String, title: String, artist: String) {

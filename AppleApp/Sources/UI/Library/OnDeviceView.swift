@@ -496,7 +496,7 @@ struct OnDeviceView: View {
                     PushLink {
                         LocalGroupPage(
                             title: group.name,
-                            subtitle: "\(group.artist) • " + String(localized: "\(group.tracks.count) songs"),
+                            subtitle: "\(group.artist.shownArtist) • " + String(localized: "\(group.tracks.count) songs"),
                             artwork: group.tracks.first?.artwork,
                             tracks: group.tracks,
                             contextID: "local-album:\(group.artist):\(group.name)",
@@ -508,10 +508,10 @@ struct OnDeviceView: View {
                                 .aspectRatio(1, contentMode: .fit)
                                 .clipShape(.rect(cornerRadius: 10, style: .continuous))
                                 .shadow(color: .black.opacity(0.12), radius: 4, y: 2)
-                            Text(group.name)
+                            Text(group.name.shownArtist)
                                 .font(.callout.weight(.semibold))
                                 .lineLimit(1)
-                            Text(group.artist)
+                            Text(group.artist.shownArtist)
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
@@ -537,7 +537,7 @@ struct OnDeviceView: View {
                                 .aspectRatio(1, contentMode: .fit)
                                 .clipShape(Circle())
                                 .shadow(color: .black.opacity(0.12), radius: 4, y: 2)
-                            Text(group.name)
+                            Text(group.name.shownArtist)
                                 .font(.callout.weight(.semibold))
                                 .lineLimit(1)
                                 .multilineTextAlignment(.center)
@@ -590,7 +590,7 @@ struct LocalArtistDetailView: View {
                     .padding(.top, 12)
 
                 VStack(spacing: 5) {
-                    Text(group.name)
+                    Text(group.name.shownArtist)
                         .font(.largeTitle.bold())
                         .lineLimit(2)
                         .minimumScaleFactor(0.7)
@@ -689,7 +689,7 @@ struct LocalArtistDetailView: View {
                 .padding(.bottom, 24)
             }
         }
-        .navigationTitle(group.name)
+        .navigationTitle(group.name.shownArtist)
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif

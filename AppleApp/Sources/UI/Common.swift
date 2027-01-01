@@ -893,6 +893,10 @@ struct ArtistCreditText: View {
     }
 
     private var attributed: AttributedString {
+        // The stand-in for a missing artist names nobody, so it takes no links.
+        if credit != credit.shownArtist {
+            return AttributedString(credit.shownArtist + (suffix ?? ""))
+        }
         var out = AttributedString(credit)
         var start = credit.startIndex
         for (index, artist) in credits.enumerated() {
@@ -1470,7 +1474,7 @@ struct SongRow: View {
     /// One sentence for the whole row, in the order a person would say it.
     private var accessibilityLabel: String {
         var parts = [entry.title]
-        if !entry.artist.isEmpty { parts.append(entry.artist) }
+        if !entry.artist.isEmpty { parts.append(entry.artist.shownArtist) }
         if let duration = entry.durationText, !duration.isEmpty { parts.append(duration) }
         #if os(iOS)
         if isStarred { parts.append(String(localized: "Starred")) }

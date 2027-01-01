@@ -412,7 +412,9 @@ struct SettingsView: View {
         ) {
             // Literal titles are identifiers; their translation is searchable too.
             let shown = String(localized: String.LocalizationValue(title))
-            let terms = ([sectionTitle, title, shown] + keywords).joined(separator: Self.separator)
+            // Keywords stay English; their Swedish words are searched beside them.
+            let localized = keywords.map { String(localized: String.LocalizationValue($0), table: "SettingsSearch") }
+            let terms = ([sectionTitle, title, shown] + keywords + localized).joined(separator: Self.separator)
             // The matching policy stays in the shared layer (SettingsSearchBridge),
             // where the terms and the comparison cannot drift apart.
             guard SettingsSearchBridge.shared.matches(

@@ -999,7 +999,7 @@ struct PlaybackPill: View {
                 } label: {
                     Text(item.entry.artist.isEmpty
                          ? item.entry.title
-                         : "\(item.entry.title) — \(item.entry.artist)")
+                         : "\(item.entry.title) — \(item.entry.artist.shownArtist)")
                 }
             }
             Button("Clear Up Next", role: .destructive) {

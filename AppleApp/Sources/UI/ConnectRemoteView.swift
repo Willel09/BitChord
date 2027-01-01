@@ -54,7 +54,7 @@ struct ConnectRemoteView: View {
                 .font(.headline)
                 .multilineTextAlignment(.center)
             if let artist = track.artist, !artist.isEmpty {
-                Text(artist)
+                Text(artist.shownArtist)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
@@ -202,7 +202,7 @@ struct ConnectRemoteView: View {
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(row.track.title)
                                 if let artist = row.track.artist, !artist.isEmpty {
-                                    Text(artist)
+                                    Text(artist.shownArtist)
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                 }

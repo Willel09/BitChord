@@ -1325,7 +1325,7 @@ struct SearchView: View {
                     .font(.body)
                     .lineLimit(1)
                 if let artist = hit.subtitle, !artist.isEmpty {
-                    Text(artist)
+                    Text(artist.shownArtist)
                         .font(.callout)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)

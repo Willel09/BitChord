@@ -100,7 +100,7 @@ struct DJLaunchCard: View {
         if preparing { return Text("Building your set…") }
         if live, let track = controller.current {
             if track.artist.isEmpty { return Text(track.title) }
-            return Text("\(track.title) · \(track.artist)")
+            return Text("\(track.title) · \(track.artist.shownArtist)")
         }
         if noTracks { return Text("No tracks are available right now. Try again when you’re online or have music on this device.") }
         return Text("Music picked for you: what's in rotation, your favourites and something new.")

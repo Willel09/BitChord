@@ -207,6 +207,27 @@ enum ConnectHandshakeError: Error, CustomStringConvertible {
     case busy
     case closed(String)
 
+    /// A peer's or the transport's English reason, as shown. Display only:
+    /// what goes over the wire stays English.
+    static func shown(_ text: String) -> String {
+        switch text {
+        case "This device is already connected", "busy": return String(localized: "This device is already connected")
+        case "None of those tracks can play here", "None of those songs can play on the TV.", "unplayable":
+            return String(localized: "None of those songs can play there")
+        case "closed", "closed by peer", "no frame": return String(localized: "The other device closed the connection")
+        case "timeout": return String(localized: "timed out")
+        case "unknown message": return String(localized: "protocol error")
+        case "replaced": return String(localized: "Another connection took over")
+        case "cancelled": return String(localized: "Cancelled")
+        default:
+            let version = "This device speaks Connect v"
+            if text.hasPrefix(version), let number = Int(text.dropFirst(version.count)) {
+                return String(localized: "the peer speaks Connect v\(number)")
+            }
+            return text
+        }
+    }
+
     var description: String {
         switch self {
         case .unreachable(let why): return String(localized: "unreachable: \(why)")
@@ -216,7 +237,7 @@ enum ConnectHandshakeError: Error, CustomStringConvertible {
         case .unpaired: return String(localized: "not paired")
         case .declined: return String(localized: "pairing declined")
         case .busy: return String(localized: "the peer is busy")
-        case .closed(let reason): return String(localized: "closed: \(reason)")
+        case .closed(let reason): return String(localized: "closed: \(Self.shown(reason))")
         }
     }
 }

@@ -37,6 +37,7 @@ fi
 SOURCES=(
   "$APP/Sources/UI/PartyStore.swift"
   "$APP/Sources/UI/ListenTogetherView.swift"
+  "$APP/Sources/SharedIntents/ShownArtist.swift"
   "$APP/Sources/UI/ListenTogetherSheets.swift"
   "$APP/Sources/UI/PartyMembersSheet.swift"
   "$APP/Sources/UI/Theme.swift"

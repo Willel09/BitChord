@@ -523,6 +523,46 @@
         }
       }
     },
+    "%lld failed": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld failed"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld failed"
+                }
+              }
+            }
+          }
+        },
+        "sv": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld misslyckad"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld misslyckade"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld Hz": {
       "localizations": {
         "sv": {
@@ -589,6 +629,66 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld i gruppen"
+          }
+        }
+      }
+    },
+    "%lld of %lld saved": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld of %#@songs@"
+          },
+          "substitutions": {
+            "songs": {
+              "argNum": 2,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg saved"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg saved"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld av %#@songs@"
+          },
+          "substitutions": {
+            "songs": {
+              "argNum": 2,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg sparad"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg sparade"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -1837,6 +1937,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "ALBUM"
+          }
+        }
+      }
+    },
+    "Another connection took over": {
+      "localizations": {
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En annan anslutning tog över"
           }
         }
       }
@@ -6447,6 +6557,16 @@
         }
       }
     },
+    "Cancelled": {
+      "localizations": {
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Avbruten"
+          }
+        }
+      }
+    },
     "Can’t reach it right now · %@": {
       "localizations": {
         "sv": {
@@ -9731,6 +9851,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Radera nedladdningen?"
+          }
+        }
+      }
+    },
+    "Download resolved without rendition metadata": {
+      "localizations": {
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nedladdningen saknar uppgifter om ljudversionen"
           }
         }
       }
@@ -15217,6 +15347,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Inaktiv · slå på Automix för att använda frastiming."
+          }
+        }
+      }
+    },
+    "Incomplete asset": {
+      "localizations": {
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Filen är ofullständig"
           }
         }
       }
@@ -22149,6 +22289,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Delar utan musik och hörbara gränser används alltid av Automix."
+          }
+        }
+      }
+    },
+    "None of those songs can play there": {
+      "localizations": {
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ingen av låtarna kan spelas där"
           }
         }
       }
@@ -39993,6 +40143,16 @@
         }
       }
     },
+    "The other device closed the connection": {
+      "localizations": {
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Den andra enheten stängde anslutningen"
+          }
+        }
+      }
+    },
     "The renewal link is temporarily unavailable. Unlock your device or Keychain, then reopen this editor to edit it.": {
       "localizations": {
         "de": {
@@ -40741,6 +40901,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Den här enheten"
+          }
+        }
+      }
+    },
+    "This device is already connected": {
+      "localizations": {
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enheten är redan ansluten"
           }
         }
       }

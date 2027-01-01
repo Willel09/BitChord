@@ -143,7 +143,7 @@ struct LyricShareVideoExportView: View {
                 Text(trackTitle)
                     .font(.headline)
                     .lineLimit(1)
-                Text(trackArtist)
+                Text(trackArtist.shownArtist)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)

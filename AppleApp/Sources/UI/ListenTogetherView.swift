@@ -913,7 +913,7 @@ private struct PartyQueueRow: View {
                         }
                     }
                     if let artist = track.artist.nonEmpty {
-                        Text(artist)
+                        Text(artist.shownArtist)
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)

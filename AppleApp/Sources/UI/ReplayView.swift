@@ -36,7 +36,7 @@ struct ReplayModel {
         if let artist = summary.artists.first {
             list.append(ReplayHeroCard(
                 label: String(localized: "Top artist"),
-                value: artist.name,
+                value: artist.name.shownArtist,
                 detail: "\(Self.formatListening(artist.ms)) · \(Self.plays(artist.plays))",
                 artwork: summary.songs.first { $0.artist == artist.name }?.art,
                 page: .artists
@@ -46,7 +46,7 @@ struct ReplayModel {
             list.append(ReplayHeroCard(
                 label: String(localized: "Top song"),
                 value: song.title,
-                detail: "\(song.artist) · \(Self.plays(song.plays))",
+                detail: "\(song.artist.shownArtist) · \(Self.plays(song.plays))",
                 artwork: song.art,
                 page: .songs
             ))
@@ -258,7 +258,7 @@ struct ReplayView: View {
                     .padding(.horizontal, 24)
 
                     chart(String(localized: "Top songs"), rows: model.summary.songs.prefix(10).map {
-                        ReplayChartRow(id: $0.id, rank: 0, title: $0.title, subtitle: $0.artist, art: $0.art, ms: $0.ms)
+                        ReplayChartRow(id: $0.id, rank: 0, title: $0.title, subtitle: $0.artist.shownArtist, art: $0.art, ms: $0.ms)
                     }) { row in
                         if let song = model.summary.songs.first(where: { $0.id == row.id }) {
                             controller.play([
@@ -914,12 +914,12 @@ private struct ReplayStoriesView: View {
                     ArtworkView(url: song.art, data: nil, side: 160)
                         .clipShape(.rect(cornerRadius: 12, style: .continuous))
                     Text(song.title).font(.title2.weight(.bold)).foregroundStyle(.white)
-                    Text(song.artist).foregroundStyle(.white.opacity(0.75))
+                    Text(song.artist.shownArtist).foregroundStyle(.white.opacity(0.75))
                 }
             }
         case .artists:
             if let artist = s.artists.first {
-                Text(artist.name).font(.largeTitle.weight(.bold)).foregroundStyle(.white)
+                Text(artist.name.shownArtist).font(.largeTitle.weight(.bold)).foregroundStyle(.white)
             }
         case .albums:
             if let album = s.albums.first {

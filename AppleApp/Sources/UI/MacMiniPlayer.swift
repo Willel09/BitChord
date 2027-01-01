@@ -334,7 +334,7 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate {
         guard let controller = Self.controller else { return nil }
         let menu = NSMenu()
         if let current = controller.current {
-            let title = NSMenuItem(title: "\(current.title) — \(current.artist)", action: nil, keyEquivalent: "")
+            let title = NSMenuItem(title: "\(current.title) — \(current.artist.shownArtist)", action: nil, keyEquivalent: "")
             title.isEnabled = false
             menu.addItem(title)
             menu.addItem(.separator())

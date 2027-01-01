@@ -933,7 +933,7 @@ struct ContextMenuPreview: View {
     init(entry: QueueEntry) {
         self.init(
             artworkUrl: entry.thumbnailUrl, artworkData: entry.artworkData,
-            title: entry.title, subtitle: entry.artist
+            title: entry.title, subtitle: entry.artist.shownArtist
         )
     }
 

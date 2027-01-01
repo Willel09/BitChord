@@ -294,7 +294,7 @@ struct ArtistGroupRow: View {
     var body: some View {
         PushLink {
             LocalGroupPage(
-                title: group.name,
+                title: group.name.shownArtist,
                 subtitle: String(localized: "\(group.tracks.count) songs"),
                 artwork: group.tracks.first?.artwork,
                 tracks: group.tracks,
@@ -306,7 +306,7 @@ struct ArtistGroupRow: View {
                 ArtworkView(url: group.tracks.first?.artworkURL, data: group.tracks.first?.artwork, side: 64)
                     .clipShape(.circle)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(group.name)
+                    Text(group.name.shownArtist)
                         .font(DS.Typeface.rowTitle)
                         .foregroundStyle(DS.Palette.textPrimary)
                     Text(String(localized: "Artist") + " • " + String(localized: "\(group.tracks.count) songs"))

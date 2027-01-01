@@ -125,7 +125,7 @@ struct DownloadManagerView: View {
                                     Text(item.title)
                                         .scaledFont(size: 16)
                                         .foregroundStyle(DS.Palette.textPrimary)
-                                    Text(item.artist).scaledFont(size: 13).foregroundStyle(DS.Palette.textSubdued)
+                                    Text(item.artist.shownArtist).scaledFont(size: 13).foregroundStyle(DS.Palette.textSubdued)
                                 }
                                 Spacer()
                                 Button(role: .destructive) {

@@ -581,7 +581,7 @@ final class ConnectManager {
         if expectingDisconnect {
             expectingDisconnect = false
         } else if !reason.isEmpty {
-            lastError = String(localized: "Disconnected: \(reason)")
+            lastError = String(localized: "Disconnected: \(ConnectHandshakeError.shown(reason))")
         }
         refreshConnectedFlags()
         refreshPairedDevices()
@@ -641,7 +641,7 @@ final class ConnectManager {
             expectingDisconnect = true
         case .error(let error):
             statesReceived += 1
-            lastError = error.message ?? error.code
+            lastError = ConnectHandshakeError.shown(error.message ?? error.code)
         case .coverIndex(let index):
             let plan = ConnectCoverPlan.make(mine: PlaylistCovers.shared.stamps(), theirs: index.entries)
             for removal in plan.removals {

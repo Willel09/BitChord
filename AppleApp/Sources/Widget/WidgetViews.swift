@@ -333,7 +333,7 @@ struct MediaWidgetContent: View {
                         Text("Up next")
                             .font(.caption2.weight(.semibold))
                             .foregroundStyle(fg2)
-                        Text(entry.upNextArtist.map { $0.isEmpty ? title : "\(title) · \($0)" } ?? title)
+                        Text(entry.upNextArtist.map { $0.isEmpty ? title : "\(title) · \($0.shownArtist)" } ?? title)
                             .font(.footnote.weight(.semibold))
                             .lineLimit(1)
                     }
@@ -386,7 +386,7 @@ struct MediaWidgetContent: View {
                         .background(onArt ? .white.opacity(0.8) : fg2, in: .rect(cornerRadius: 2))
                         .accessibilityLabel("Explicit")
                 }
-                Text(entry.artist)
+                Text(entry.artist.shownArtist)
                     .font(.caption)
                     .foregroundStyle(onArt ? .white.opacity(0.78) : fg2)
                     .lineLimit(1)
@@ -623,7 +623,7 @@ struct AccessoryRectangularView: View {
                         .font(.headline)
                         .lineLimit(1)
                         .widgetAccentable()
-                    Text(entry.artist)
+                    Text(entry.artist.shownArtist)
                         .font(.caption)
                         .lineLimit(1)
                         .foregroundStyle(.secondary)
@@ -665,7 +665,7 @@ struct AccessoryInlineView: View {
     var body: some View {
         if entry.hasSession {
             Label {
-                Text(entry.artist.isEmpty ? entry.title : "\(entry.title) · \(entry.artist)")
+                Text(entry.artist.isEmpty ? entry.title : "\(entry.title) · \(entry.artist.shownArtist)")
             } icon: {
                 Image(systemName: entry.playing ? "waveform" : "music.note")
             }

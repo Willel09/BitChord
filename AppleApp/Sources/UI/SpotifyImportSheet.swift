@@ -563,7 +563,7 @@ private struct SpotifyImportRowView: View {
                 Text(row.title).lineLimit(1)
                 Text(row.artists).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 if let matched = row.matchedTitle, row.status != .matched {
-                    Text(matched + (row.matchedArtist.map { " · \($0)" } ?? ""))
+                    Text(matched + (row.matchedArtist.map { " · \($0.shownArtist)" } ?? ""))
                         .font(.caption2)
                         .foregroundStyle(.orange)
                         .lineLimit(1)

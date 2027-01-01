@@ -357,11 +357,11 @@ struct LocalAlbumCell: View {
             VStack(alignment: .leading, spacing: 8) {
                 ArtworkView(url: group.tracks.first?.artworkURL, data: group.tracks.first?.artwork, side: 170)
                     .clipShape(.rect(cornerRadius: DS.Metrics.artRadius, style: .continuous))
-                Text(group.name)
+                Text(group.name.shownArtist)
                     .font(DS.Typeface.cardTitle)
                     .foregroundStyle(DS.Palette.textPrimary)
                     .lineLimit(1)
-                Text(group.artist)
+                Text(group.artist.shownArtist)
                     .font(DS.Typeface.caption)
                     .foregroundStyle(DS.Palette.textSubdued)
                     .lineLimit(1)

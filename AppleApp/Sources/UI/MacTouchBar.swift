@@ -555,7 +555,7 @@ final class MacTouchBarController: NSObject, NSTouchBarDelegate {
         }
         cancelWordTick()
         if let cur = c.current {
-            titleLabel.set(cur.artist.isEmpty ? cur.title : "\(cur.title) — \(cur.artist)", dimmed: true)
+            titleLabel.set(cur.artist.isEmpty ? cur.title : "\(cur.title) — \(cur.artist.shownArtist)", dimmed: true)
         } else {
             titleLabel.set("BitChord", dimmed: true)
         }
@@ -652,7 +652,7 @@ final class MacTouchBarController: NSObject, NSTouchBarDelegate {
         if let cur = controller?.current {
             text = cur.artist.isEmpty
                 ? String(localized: "Now Playing: \(cur.title). Open player")
-                : String(localized: "Now Playing: \(cur.title) by \(cur.artist). Open player")
+                : String(localized: "Now Playing: \(cur.title) by \(cur.artist.shownArtist). Open player")
         } else {
             text = String(localized: "Nothing playing")
         }

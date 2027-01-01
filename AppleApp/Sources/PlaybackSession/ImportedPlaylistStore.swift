@@ -178,7 +178,7 @@ struct ImportedPlaylistDetailView: View {
                             .foregroundStyle(.secondary)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(track.sourceTitle ?? track.title).lineLimit(1)
-                            Text("\(track.sourceArtist ?? track.artist) · No confident match")
+                            Text("\((track.sourceArtist ?? track.artist).shownArtist) · No confident match")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
@@ -369,7 +369,7 @@ struct PlaylistImportReviewView: View {
                                     .foregroundStyle(selectedIDs.contains(row.id) ? Color.accentColor : .secondary)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(row.matchedTitle ?? row.title).lineLimit(1)
-                                    Text(row.matchedArtist ?? row.artist)
+                                    Text((row.matchedArtist ?? row.artist).shownArtist)
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                         .lineLimit(1)
@@ -387,7 +387,7 @@ struct PlaylistImportReviewView: View {
                         ForEach(unmatched) { row in
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(row.title).lineLimit(1)
-                                Text(row.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                Text(row.artist.shownArtist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                             }
                         }
                     }

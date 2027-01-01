@@ -49,7 +49,7 @@ struct VideoTheaterView: View {
                             Text(controller.current?.title ?? String(localized: "Music Video"))
                                 .font(.headline)
                                 .lineLimit(1)
-                            Text(controller.current?.artist ?? "")
+                            Text(controller.current?.artist.shownArtist ?? "")
                                 .font(.subheadline)
                                 .foregroundStyle(.white.opacity(0.75))
                                 .lineLimit(1)

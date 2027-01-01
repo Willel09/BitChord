@@ -48,6 +48,7 @@ enum PlaybackQueuePolicy {
         case "Recents": String(localized: "Recents")
         case "Search": String(localized: "Search")
         case "Listen together": String(localized: "Listen together")
+        case "Unknown artist": String(localized: "Unknown artist")
         default: context
         }
     }

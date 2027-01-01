@@ -115,7 +115,7 @@ struct SongInfoSheet: View {
             Section {
                 LabeledContent("Title") { Text(entry.title) }
                 if !entry.artist.isEmpty {
-                    LabeledContent("Artist") { Text(entry.artist) }
+                    LabeledContent("Artist") { Text(entry.artist.shownArtist) }
                 }
             }
             Section("Release") {

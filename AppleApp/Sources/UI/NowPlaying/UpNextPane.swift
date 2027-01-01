@@ -536,7 +536,7 @@ struct UpNextPane: View {
                                 ExplicitMark(color: DS.Palette.textSubdued, size: 12)
                             }
                         }
-                        Text(item.entry.artist)
+                        Text(item.entry.artist.shownArtist)
                             .scaledFont(size: 14, weight: .regular)
                             .foregroundStyle(DS.Palette.textSubdued)
                             .lineLimit(1)
@@ -583,7 +583,7 @@ struct UpNextPane: View {
                         .scaledFont(size: 16, weight: .regular)
                         .foregroundStyle(DS.Palette.textPrimary)
                         .lineLimit(1)
-                    Text(entry.artist)
+                    Text(entry.artist.shownArtist)
                         .scaledFont(size: 14, weight: .regular)
                         .foregroundStyle(DS.Palette.textSubdued)
                         .lineLimit(1)
@@ -651,7 +651,7 @@ struct UpNextPane: View {
                                 ExplicitMark(color: DS.Palette.textSubdued, size: 12)
                             }
                         }
-                        Text(item.entry.artist)
+                        Text(item.entry.artist.shownArtist)
                             .scaledFont(size: 14, weight: .regular)
                             .foregroundStyle(DS.Palette.textSubdued)
                             .lineLimit(1)
@@ -1110,7 +1110,7 @@ struct UpNextPane: View {
                             ExplicitMark(color: DS.Palette.textSubdued, size: 13)
                         }
                     }
-                    Text(controller.current?.artist ?? "")
+                    Text(controller.current?.artist.shownArtist ?? "")
                         .scaledFont(size: 14, weight: .regular)
                         .foregroundStyle(DS.Palette.textSubdued)
                         .lineLimit(1)

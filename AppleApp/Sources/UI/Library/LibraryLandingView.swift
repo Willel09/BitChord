@@ -506,7 +506,7 @@ struct LibraryLandingView: View {
                     ForEach(Array(songs.enumerated()), id: \.element.id) { index, song in
                         songTile(
                             title: song.title,
-                            subtitle: song.artist,
+                            subtitle: song.artist.shownArtist,
                             artworkURL: song.thumbnailUrl,
                             artworkData: nil
                         ) {
@@ -552,7 +552,7 @@ struct LibraryLandingView: View {
                         ForEach(Array(tracks.enumerated()), id: \.element.id) { index, track in
                             songTile(
                                 title: track.title,
-                                subtitle: track.artist,
+                                subtitle: track.artist.shownArtist,
                                 artworkURL: track.artworkURL,
                                 artworkData: track.artwork
                             ) {
@@ -609,7 +609,7 @@ struct LibraryLandingView: View {
                         ForEach(Array(tracks.enumerated()), id: \.element.id) { index, track in
                             songTile(
                                 title: track.title,
-                                subtitle: track.artist,
+                                subtitle: track.artist.shownArtist,
                                 artworkURL: track.artworkURL,
                                 artworkData: track.artwork
                             ) {

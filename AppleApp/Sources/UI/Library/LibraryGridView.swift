@@ -153,7 +153,7 @@ struct LocalTrackCard: View {
                         .font(DS.Typeface.cardTitle)
                         .foregroundStyle(DS.Palette.textPrimary)
                         .lineLimit(1)
-                    Text(track.artist)
+                    Text(track.artist.shownArtist)
                         .font(DS.Typeface.caption)
                         .foregroundStyle(DS.Palette.textSubdued)
                         .lineLimit(1)
@@ -164,9 +164,9 @@ struct LocalTrackCard: View {
         }
         .buttonStyle(.plain)
         .modifier(MacCardHoverLift())
-        .help("\(track.title) — \(track.artist)")
+        .help("\(track.title) — \(track.artist.shownArtist)")
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(track.title), \(track.artist)")
+        .accessibilityLabel("\(track.title), \(track.artist.shownArtist)")
         .accessibilityHint("Plays this track")
     }
 

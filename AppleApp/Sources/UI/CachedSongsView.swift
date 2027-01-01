@@ -117,7 +117,7 @@ struct CachedSongsView: View {
                     .lineLimit(1)
                 HStack(spacing: 6) {
                     if let artist = entry.entry?.artist ?? track?.artist, !artist.isEmpty {
-                        Text(artist).lineLimit(1)
+                        Text(artist.shownArtist).lineLimit(1)
                         Text("·")
                     }
                     Text(entry.codec.isEmpty ? Self.size(entry.bytes) : "\(entry.codec) · \(Self.size(entry.bytes))")

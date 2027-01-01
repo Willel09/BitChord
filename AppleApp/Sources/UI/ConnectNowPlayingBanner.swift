@@ -55,7 +55,7 @@ private struct ConnectNowPlayingBanner: View {
                     Text(track.title)
                         .font(.callout.weight(.semibold))
                     if let artist = track.artist, !artist.isEmpty {
-                        Text(artist)
+                        Text(artist.shownArtist)
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }

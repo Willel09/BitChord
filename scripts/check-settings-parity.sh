@@ -10,7 +10,7 @@ require() {
   fi
 }
 
-require AppleApp/Sources/UI/Settings/SettingsView+Playback.swift 'rows.row("Phrase Length"'
+require AppleApp/Sources/UI/Settings/SettingsView+Playback.swift 'rows.child("Phrase Length"'
 require AppleApp/Sources/UI/Settings/SettingsView+Playback.swift 'controller.setAutomixPhraseBars($0)'
 require AppleApp/Sources/UI/Settings/SettingsView+Playback.swift 'Text("Adaptive").tag(0)'
 require AppleApp/Sources/UI/Settings/SettingsView+Playback.swift 'Text("8 bars").tag(8)'
@@ -24,9 +24,9 @@ require AppleApp/Sources/UI/Settings/AudioSettingsPageView.swift 'SettingsSubTog
 require AppleApp/Sources/UI/Settings/AudioSettingsPageView.swift 'Text("Track").tag("TRACK")'
 require AppleApp/Sources/UI/Settings/AudioSettingsPageView.swift 'Text("Album").tag("ALBUM")'
 require AppleApp/Sources/UI/Settings/SettingsView.swift 'controller.updateLoudnessMode(controller.loudnessMode)'
-require AppleApp/Sources/UI/Settings/SettingsView.swift 'private var macSettingsSplitView: some View'
-require AppleApp/Sources/UI/Settings/SettingsMacSplitView.swift 'NavigationSplitView'
-require AppleApp/Sources/UI/Settings/SettingsMacSplitView.swift '.navigationSplitViewColumnWidth(min: 190, ideal: 240)'
+require AppleApp/Sources/UI/Settings/SettingsView.swift 'return SettingsSplitView('
+require AppleApp/Sources/UI/Settings/SettingsSplitView.swift 'NavigationSplitView'
+require AppleApp/Sources/UI/Settings/SettingsSplitView.swift '.navigationSplitViewColumnWidth(min: 255, ideal: 275, max: 320)'
 require AppleApp/Sources/UI/Settings/SettingsPersistence.swift 'value ? loudnessModeSelection : "OFF"'
 require AppleApp/Sources/UI/Settings/SettingsView+About.swift 'rows.row("Hide Status Bar in Player"'
 require AppleApp/Sources/UI/Settings/SettingsView+About.swift 'rows.row("Show Queue History"'
@@ -35,8 +35,8 @@ require AppleApp/Sources/UI/Settings/SettingsView+Storage.swift 'rows.row("Show 
 require AppleApp/Sources/UI/Settings/SettingsView+Appearance.swift 'rows.row("Artist Signatures"'
 require AppleApp/Sources/UI/Settings/SettingsView+Appearance.swift 'AppSettings.shared.setArtistSignaturesEnabled(value: value)'
 require AppleApp/Sources/UI/Settings/SettingsView+Appearance.swift 'AppSettings.shared.setArtistSignaturesWikimediaUrl(value: value)'
-require AppleApp/Sources/UI/NowPlaying/NowPlayingView.swift '.statusBarHidden(hideStatusBarInPlayer)'
-require AppleApp/Sources/UI/NowPlaying/UpNextPane.swift 'sectionHeader("Previously Played"'
+require AppleApp/Sources/UI/NowPlaying/NowPlayingView+Layouts.swift '.statusBarHidden(hideStatusBarInPlayer'
+require AppleApp/Sources/UI/NowPlaying/UpNextPane.swift 'sectionHeader(Text("Previously Played")'
 require AppleApp/Sources/UI/SourcesView.swift 'Text("Track Length Tolerance")'
 require shared/src/commonMain/kotlin/com/music/bitchord/data/settings/AppSettings.kt 'fun setUpgradeLengthSlackSeconds(value: Int)'
 require shared/src/commonMain/kotlin/com/music/bitchord/data/settings/AppSettings.kt 'KEY_UPGRADE_LENGTH_SLACK_SECONDS'

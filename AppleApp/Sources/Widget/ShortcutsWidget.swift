@@ -159,7 +159,7 @@ struct ShortcutsWidgetView: View {
     }
 
     private func label(_ tile: ShortcutTile) -> String {
-        [tile.item.title, tile.item.subtitle].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
+        [tile.item.title, tile.item.subtitle?.shownArtist].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
     }
 
     @ViewBuilder

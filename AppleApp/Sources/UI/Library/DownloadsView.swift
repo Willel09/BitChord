@@ -852,7 +852,7 @@ struct DownloadsView: View {
                             PushLink {
                                 LocalGroupPage(
                                     title: group.name,
-                                    subtitle: "\(group.artist) • " + String(localized: "\(group.tracks.count) songs"),
+                                    subtitle: "\(group.artist.shownArtist) • " + String(localized: "\(group.tracks.count) songs"),
                                     artwork: group.tracks.first?.artwork,
                                     tracks: group.tracks,
                                     contextID: "local-album:\(group.artist):\(group.name)",
@@ -866,7 +866,7 @@ struct DownloadsView: View {
                                     Text(group.name)
                                         .font(.callout.weight(.semibold))
                                         .lineLimit(1)
-                                    Text("\(group.artist) • " + String(localized: "\(group.tracks.count) songs"))
+                                    Text("\(group.artist.shownArtist) • " + String(localized: "\(group.tracks.count) songs"))
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                         .lineLimit(1)

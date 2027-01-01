@@ -219,7 +219,7 @@ final class NowPlayingController {
 #endif
         var info: [String: Any] = [
             MPMediaItemPropertyTitle: title,
-            MPMediaItemPropertyArtist: artist,
+            MPMediaItemPropertyArtist: artist.shownArtist,
             MPMediaItemPropertyPlaybackDuration: duration,
         ]
         if let explicit = self.isExplicit { info[MPMediaItemPropertyIsExplicit] = NSNumber(value: explicit) }
