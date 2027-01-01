@@ -887,3 +887,56 @@ extension PlaybackController {
         }
     }
 }
+
+// MARK: - The queue as the Mac's Now Playing shows it
+
+#if os(macOS)
+extension PlaybackController {
+    func shareQueueWithSystem() {
+        nowPlaying.systemQueue.rows = { [weak self] offsets in self?.systemQueueRows(offsets) ?? (0, []) }
+        nowPlaying.systemQueue.play = { [weak self] id in self?.playSystemQueueRow(id) ?? false }
+    }
+
+    func systemQueueChanged() {
+        nowPlaying.systemQueue.changed()
+    }
+
+    /// `queue` is already in playing order, shuffled or not.
+    private func systemQueueRows(_ offsets: ClosedRange<Int>) -> (first: Int, rows: [SystemPlaybackQueue.Row]) {
+        guard current != nil, queue.indices.contains(playingIndex) else { return (0, []) }
+        let lower = max(offsets.lowerBound, -playingIndex)
+        let upper = min(offsets.upperBound, queue.count - 1 - playingIndex)
+        guard lower <= upper else { return (0, []) }
+        let ids = systemQueueIDs(through: playingIndex + upper)
+        let rows = (playingIndex + lower ... playingIndex + upper).map { index in
+            let entry = queue[index]
+            return SystemPlaybackQueue.Row(
+                id: ids[index], key: entry.id, title: entry.title, artist: entry.artist,
+                album: entry.albumName, duration: entry.durationSeconds, isExplicit: entry.isExplicit,
+                artworkData: entry.artworkData, artworkURL: entry.thumbnailUrl)
+        }
+        return (lower, rows)
+    }
+
+    /// One identifier per row, stable while the rows ahead of it stay put.
+    private func systemQueueIDs(through last: Int) -> [String] {
+        var seen: [String: Int] = [:]
+        return queue.prefix(last + 1).map { entry in
+            let copy = seen[entry.id, default: 0]
+            seen[entry.id] = copy + 1
+            return "\(copy):\(entry.id.prefix(480))"
+        }
+    }
+
+    private func playSystemQueueRow(_ id: String) -> Bool {
+        guard !queue.isEmpty,
+              let index = systemQueueIDs(through: queue.count - 1).firstIndex(of: id) else { return false }
+        playQueueItem(at: index)
+        return true
+    }
+}
+#else
+extension PlaybackController {
+    func systemQueueChanged() {}
+}
+#endif

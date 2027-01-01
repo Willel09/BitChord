@@ -138,11 +138,15 @@ final class PlaybackController {
     @ObservationIgnored var contextWindowGeneration: UInt64 = 0
     @ObservationIgnored var contextContinuationTask: Task<Void, Never>?
     var queue: [QueueEntry] = [] {
-        didSet { refreshUpcomingURLPrefetch() }
+        didSet {
+            refreshUpcomingURLPrefetch()
+            systemQueueChanged()
+        }
     }
     var playingIndex: Int = 0 {
         didSet {
             refreshUpcomingURLPrefetch()
+            systemQueueChanged()
             maintainContextWindow()
             if !contextWindowInstalling { fillSmartShuffle() }
         }
@@ -767,6 +771,9 @@ final class PlaybackController {
             guard self.isPlaying || self.isBuffering else { return }
             self.pausePlayback()
         }
+#if os(macOS)
+        shareQueueWithSystem()
+#endif
         nowPlaying.onNext = { [weak self] in self?.next() }
         nowPlaying.onPrevious = { [weak self] in self?.previous() }
         nowPlaying.onSeek = { [weak self] seconds in self?.seek(to: seconds) }

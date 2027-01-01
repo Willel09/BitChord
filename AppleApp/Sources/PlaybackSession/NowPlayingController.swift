@@ -79,6 +79,10 @@ final class NowPlayingController {
     /// publish (fetchCanvas runs before nowPlaying.update in loadDidSucceed)
     /// must store their values without re-publishing stale metadata.
     private var hasPublishedMetadata = false
+#if os(macOS)
+    /// The queue, for players outside the app that read Now Playing.
+    let systemQueue = SystemPlaybackQueue()
+#endif
 #if os(iOS)
     private var modern: AnyObject?
 #endif
@@ -434,6 +438,9 @@ final class NowPlayingController {
             lastElapsedPush = nil
         }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+#if os(macOS)
+        systemQueue.sync(key: metadataKey, info: info)
+#endif
     }
 
     func updateRate(_ rate: Double, position: Double? = nil) {
@@ -512,6 +519,7 @@ final class NowPlayingController {
         lastElapsedPush = nil
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
 #if os(macOS)
+        systemQueue.remove()
         MPNowPlayingInfoCenter.default().playbackState = .stopped
 #endif
     }
