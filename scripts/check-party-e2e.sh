@@ -30,6 +30,8 @@ xcrun swiftc \
   "$APP/Sources/PlaybackSession/PartySocket.swift" \
   "$APP/Sources/PlaybackSession/PartySync.swift" \
   "$APP/Sources/UI/PartyStore.swift" \
+  "$APP/Sources/PlaybackSession/QueueEntry.swift" \
+  "$APP/Sources/PlaybackSession/PlaybackQueuePolicy.swift" \
   "$ROOT/scripts/party-verify/main.swift"
 
 cleanup() {

@@ -48,6 +48,8 @@ SOURCES=(
   "$APP/Sources/App/GuardedHTTP.swift"
   "$APP/Sources/PlaybackSession/ProxyTransport.swift"
   "$APP/Sources/PlaybackSession/PartySync.swift"
+  "$APP/Sources/PlaybackSession/QueueEntry.swift"
+  "$APP/Sources/PlaybackSession/PlaybackQueuePolicy.swift"
   "$APP/Sources/PlaybackSession/PartySocket.swift"
   "$APP/Sources/PlaybackSession/LocalPartyServer.swift"
   "$APP/Sources/UI/Toast.swift"
@@ -62,7 +64,7 @@ SOURCES=(
 rm -rf "$CHECK_DIR"
 mkdir -p "$CHECK_DIR"
 
-# Stubs for the two types the party UI names but does not own. They exist so this
+# Stubs for the types the party UI names but does not own. They exist so this
 # check is a handful of files rather than the whole app, and they are stubs in name
 # only: everything the party screen actually reads is the real thing.
 cat > "$CHECK_DIR/Stubs.swift" <<'STUBS'
@@ -73,25 +75,6 @@ extension EnvironmentValues {
 }
 import Observation
 import BitChordShared
-
-/// The queue entry, as the party screen needs it: an id, some labels, and a
-/// duration. The real one lives with the player and carries far more than a party
-/// ever sends.
-struct QueueEntry: Identifiable, Hashable {
-    let id: String
-    var title: String
-    var artist: String
-    var source: String
-    var thumbnailUrl: String?
-    var durationText: String?
-    var albumName: String?
-    var artworkData: Data?
-    var isLocal: Bool
-    var fromAutoplay: Bool = false
-
-    var videoId: String? { source.hasPrefix("yt:") ? String(source.dropFirst(3)) : (isLocal ? nil : id) }
-    var durationSeconds: Double { 0 }
-}
 
 /// The artwork a queue row draws.
 ///

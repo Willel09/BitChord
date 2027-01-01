@@ -109,27 +109,13 @@ final class PlaybackController {
     }
 }
 
-struct QueueEntry: Identifiable, Hashable {
-    let id: String
-    var title: String
-    var artist: String
-    var source: String
-    var thumbnailUrl: String?
-    var durationText: String?
-    var albumName: String?
-    var artworkData: Data?
-    var isLocal: Bool
-    var fromAutoplay: Bool = false
-    var videoId: String? { isLocal ? nil : id }
-    var durationSeconds: Double { durationText.flatMap(Double.init) ?? 0 }
-}
-
 /// `s3` lasts 3 seconds, so auto-advance can be watched; `n…` has no duration.
 func entry(_ id: String) -> QueueEntry {
-    let duration: String? = id.hasPrefix("n") ? nil : (id.hasPrefix("s") ? String(id.dropFirst().prefix(1)) : "200")
-    return QueueEntry(id: id, title: "Song \(id)", artist: "Artist", source: "yt:" + id,
+    let duration: String? = id.hasPrefix("n") ? nil : (id.hasPrefix("s") ? "0:0" + id.dropFirst().prefix(1) : "3:20")
+    let local = id.hasPrefix("local")
+    return QueueEntry(id: id, title: "Song \(id)", artist: "Artist", source: local ? "/music/\(id).flac" : "yt:" + id,
                       thumbnailUrl: nil, durationText: duration, albumName: nil, artworkData: nil,
-                      isLocal: id.hasPrefix("local"))
+                      isLocal: local)
 }
 
 func emit(_ object: [String: Any]) {
