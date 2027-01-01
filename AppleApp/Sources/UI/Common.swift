@@ -1968,7 +1968,7 @@ private struct MacRowInteraction: ViewModifier {
     }
 
     private static func walk(_ press: KeyPress, by offset: Int, selection: RowSelection?) -> KeyPress.Result {
-        guard press.modifiers.isEmpty, !MacKeyboardInput.isEditingText else { return .ignored }
+        guard MacKeyboardInput.isBare(press.modifiers), !MacKeyboardInput.isEditingText else { return .ignored }
         let moved: Bool = selection?.move(by: offset) ?? false
         return moved ? .handled : .ignored
     }

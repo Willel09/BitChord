@@ -695,12 +695,12 @@ struct MacTransportKeys: ViewModifier {
         content
             .background { MacSpaceKey(controller: controller) }
             .onKeyPress(.leftArrow, phases: .down) { press in
-                guard press.modifiers.isEmpty, !MacKeyboardInput.isEditingText else { return .ignored }
+                guard MacKeyboardInput.isBare(press.modifiers), !MacKeyboardInput.arrowsBelongElsewhere else { return .ignored }
                 controller.previous()
                 return .handled
             }
             .onKeyPress(.rightArrow, phases: .down) { press in
-                guard press.modifiers.isEmpty, !MacKeyboardInput.isEditingText else { return .ignored }
+                guard MacKeyboardInput.isBare(press.modifiers), !MacKeyboardInput.arrowsBelongElsewhere else { return .ignored }
                 controller.next()
                 return .handled
             }

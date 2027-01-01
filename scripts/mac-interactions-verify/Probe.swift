@@ -14,6 +14,58 @@ final class PlaybackController {
 private final class ProbeModel {
     var plays = 0
     var text = "Blue"
+    var choice = 1
+    var sheet = false
+}
+
+/// The probe never becomes the active app, so the listener's app keeps the
+/// keyboard. Inside this process its window still answers as the key one.
+private final class ProbeWindow: NSWindow {
+    @MainActor static var key: NSWindow?
+    override var isKeyWindow: Bool { true }
+    override var canBecomeKey: Bool { true }
+}
+
+private extension NSApplication {
+    @MainActor @objc var probeKeyWindow: NSWindow? { ProbeWindow.key }
+    @objc var probeFullKeyboardAccess: Bool { true }
+}
+
+/// A real AppKit control, focused the way a click or Tab would leave it.
+private struct Native<Control: NSView>: NSViewRepresentable {
+    let make: () -> Control
+    func makeNSView(context: Context) -> Control { make() }
+    func updateNSView(_ view: Control, context: Context) {}
+}
+
+private final class FocusableSlider: NSSlider { override var acceptsFirstResponder: Bool { true } }
+private final class FocusableSegments: NSSegmentedControl { override var acceptsFirstResponder: Bool { true } }
+private final class FocusableTable: NSTableView { override var acceptsFirstResponder: Bool { true } }
+private final class FocusablePopUp: NSPopUpButton { override var acceptsFirstResponder: Bool { true } }
+
+/// One control inside the window's transport keys, holding SwiftUI's focus.
+private struct FocusFixture<Content: View>: View {
+    let controller: PlaybackController
+    @ViewBuilder let content: Content
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        content
+            .focused($focused)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .onAppear { Task { @MainActor in focused = true } }
+            .modifier(MacTransportKeys(controller: controller))
+    }
+}
+
+private struct SheetFixture: View {
+    @Bindable var model: ProbeModel
+    let controller: PlaybackController
+
+    var body: some View {
+        FocusFixture(controller: controller) { Color.blue.focusable() }
+            .sheet(isPresented: $model.sheet) { Text("Sheet").frame(width: 200, height: 60) }
+    }
 }
 
 enum DS {
@@ -80,12 +132,14 @@ private struct MacInteractionProbe {
     }
 
     @MainActor static func window<V: View>(_ content: V, preferences: UserDefaults) -> NSWindow {
-        let window = NSWindow(contentRect: NSRect(x: 80, y: 80, width: 400, height: 100),
+        let window = ProbeWindow(contentRect: NSRect(x: -4000, y: -4000, width: 400, height: 100),
                               styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(rootView: content.defaultAppStorage(preferences))
-        window.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        ProbeWindow.key = window
+        window.orderFrontRegardless()
+        window.becomeKey()
+        NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: window)
         settle()
         return window
     }
@@ -107,19 +161,83 @@ private struct MacInteractionProbe {
 
     @MainActor static func key(_ window: NSWindow, _ characters: String, code: UInt16,
                                modifiers: NSEvent.ModifierFlags = [], repeating: Bool = false) {
+        // A real keyboard marks its arrows (key codes 123–126) with both.
+        let modifiers = (123...126).contains(code) ? modifiers.union([.numericPad, .function]) : modifiers
         for type in [NSEvent.EventType.keyDown, .keyUp] {
             let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: modifiers,
                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
                 context: nil, characters: characters, charactersIgnoringModifiers: characters,
                 isARepeat: repeating && type == .keyDown, keyCode: code)!
+            // An app that is not active runs its event monitors and then drops
+            // the key, so what no monitor took is handed to the window here.
+            consumed = false
             NSApp.sendEvent(event)
+            if !consumed { (window.attachedSheet ?? window).sendEvent(event) }
         }
         settle()
     }
 
+    @MainActor static func arrows(_ window: NSWindow) {
+        key(window, String(UnicodeScalar(NSLeftArrowFunctionKey)!), code: 123)
+        key(window, String(UnicodeScalar(NSRightArrowFunctionKey)!), code: 124)
+    }
+
+    /// Left and right with `content` focused: the queue moves, or it does not.
+    @MainActor static func arrowCase<V: View>(_ label: String, moves: Bool, preferences: UserDefaults,
+                                              native: ((NSView) -> Bool)? = nil,
+                                              @ViewBuilder content: () -> V) {
+        let controller = PlaybackController()
+        let host = window(FocusFixture(controller: controller, content: content), preferences: preferences)
+        if let native {
+            func find(_ view: NSView) -> NSView? {
+                native(view) ? view : view.subviews.lazy.compactMap(find).first
+            }
+            if let control = find(host.contentView!) { host.makeFirstResponder(control) }
+            else { fputs("no such control\n", stderr) }
+            settle()
+            check(host.firstResponder.map { ($0 as? NSView).map(native) ?? false } ?? false,
+                  "\(label): the control holds focus")
+        } else {
+            check(host.firstResponder !== host, "\(label): something holds focus")
+        }
+        arrows(host)
+        let expected = moves ? 1 : 0
+        check(controller.previousCalls == expected && controller.nextCalls == expected,
+              "\(label): left and right \(moves ? "change song" : "leave the queue alone")")
+        host.close()
+    }
+
+    @MainActor static func swap(_ original: String, _ replacement: Selector) {
+        method_exchangeImplementations(
+            class_getInstanceMethod(NSApplication.self, NSSelectorFromString(original))!,
+            class_getInstanceMethod(NSApplication.self, replacement)!)
+    }
+
+    @MainActor static var consumed = false
+
+    /// Wraps the monitors the app's views install, to see which keys they take.
+    @MainActor static func watchMonitors() {
+        typealias Handler = @convention(block) (NSEvent) -> NSEvent?
+        typealias Add = @convention(c) (AnyClass, Selector, UInt64, @escaping Handler) -> Any?
+        let selector = NSSelectorFromString("addLocalMonitorForEventsMatchingMask:handler:")
+        let method = class_getClassMethod(NSEvent.self, selector)!
+        let original = unsafeBitCast(method_getImplementation(method), to: Add.self)
+        let replacement: @convention(block) (AnyClass, UInt64, @escaping Handler) -> Any? = { type, mask, handler in
+            original(type, selector, mask, { event in
+                let result = handler(event)
+                if result == nil { MainActor.assumeIsolated { consumed = true } }
+                return result
+            })
+        }
+        method_setImplementation(method, imp_implementationWithBlock(replacement))
+    }
+
     @MainActor static func main() {
         _ = NSApplication.shared
-        NSApp.setActivationPolicy(.regular)
+        NSApp.setActivationPolicy(.prohibited)
+        swap("keyWindow", #selector(getter: NSApplication.probeKeyWindow))
+        swap("isFullKeyboardAccessEnabled", #selector(getter: NSApplication.probeFullKeyboardAccess))
+        watchMonitors()
         DispatchQueue.main.async { exit(runChecks()) }
         NSApp.run()
     }
@@ -214,6 +332,13 @@ private struct MacInteractionProbe {
         key(keyboard, String(UnicodeScalar(NSUpArrowFunctionKey)!), code: 126)
         check(keyboardSelection.id == "first", "Up moves selection to the previous song")
         check(model.plays == beforeRepeat, "arrow navigation selects without starting playback")
+        arrows(keyboard)
+        check(keyboardController.previousCalls == 1 && keyboardController.nextCalls == 1,
+              "a focused song row: left and right change song")
+        key(keyboard, String(UnicodeScalar(NSRightArrowFunctionKey)!), code: 124, modifiers: .command)
+        key(keyboard, String(UnicodeScalar(NSDownArrowFunctionKey)!), code: 125, modifiers: .command)
+        check(keyboardController.nextCalls == 1 && keyboardSelection.id == "first",
+              "command arrows are left for the menu")
         keyboard.close()
 
         let isolatedSelection = RowSelection()
@@ -243,6 +368,32 @@ private struct MacInteractionProbe {
         check(controller.previousCalls == 0 && controller.nextCalls == 0,
               "search cursor arrows leave the playback queue alone")
         search.close()
+
+        arrowCase("plain focused view", moves: true, preferences: preferences) { Color.blue.focusable() }
+        arrowCase("native slider", moves: false, preferences: preferences,
+                  native: { $0 is NSSlider }) { Native { FocusableSlider() } }
+        arrowCase("native segmented control", moves: false, preferences: preferences,
+                  native: { $0 is NSSegmentedControl }) { Native { FocusableSegments(labels: ["A", "B"], trackingMode: .selectOne, target: nil, action: nil) } }
+        arrowCase("native pop-up picker", moves: false, preferences: preferences,
+                  native: { $0 is NSPopUpButton }) { Native { FocusablePopUp() } }
+        arrowCase("native table", moves: false, preferences: preferences,
+                  native: { $0 is NSTableView }) { Native { FocusableTable() } }
+        arrowCase("SwiftUI list", moves: false, preferences: preferences,
+                  native: { $0 is NSTableView }) {
+            List(selection: Binding<Int?>(get: { model.choice }, set: { model.choice = $0 ?? 0 })) { Text("A").tag(0); Text("B").tag(1) }
+        }
+
+        let sheetController = PlaybackController()
+        let sheet = window(SheetFixture(model: model, controller: sheetController), preferences: preferences)
+        model.sheet = true
+        settle(0.6)
+        check(sheet.attachedSheet != nil, "the sheet is open")
+        arrows(sheet)
+        check(sheetController.previousCalls == 0 && sheetController.nextCalls == 0,
+              "with a sheet open: left and right leave the queue alone")
+        model.sheet = false
+        settle(0.6)
+        sheet.close()
 
         if failures != 0 { return 1 }
         print("PASS macOS interaction regressions")
