@@ -69,6 +69,7 @@ mkdir -p "$work/modulecache"
 # temporary directory cannot fail the compile.
 xcrun swiftc -O -disable-sandbox -module-cache-path "$work/modulecache" -o "$bin" \
   "$repo/AppleApp/Sources/PlaybackSession/AutomixModelStore.swift" \
+  "$here/stubs/AutomixModelsPolicy.swift" \
   "$here/models-verify/main.swift" || exit 2
 
 MODELS_FIXTURE="http://127.0.0.1:$port" \

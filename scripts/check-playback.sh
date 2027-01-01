@@ -20,6 +20,7 @@ xcrun swiftc -O -module-cache-path /tmp/bitchord-swift-module-cache -o "$bin" \
   "$repo/AppleApp/Sources/App/YouTubeChallengeSolver.swift" \
   "$repo/AppleApp/Sources/App/YouTubePlayerJs.swift" \
   "$repo/AppleApp/Sources/PlaybackSession/ProxyTransport.swift" \
+  "$here/stubs/DataUsageMetrics.swift" \
   "$repo/AppleApp/Sources/App/ApplePoTokenProvider.swift" \
   "$here/playback-verify/main.swift"
 

@@ -31,6 +31,8 @@ xcrun swiftc -parse-as-library -module-cache-path "$work/modules" \
   "$repo/AppleApp/Sources/App/SharedSessionCredential.swift" \
   "$repo/AppleApp/Sources/UI/YtMusicLoginView.swift" \
   "$repo/AppleApp/Sources/PlaybackSession/ProxyTransport.swift" "$repo/AppleApp/Sources/App/GuardedHTTP.swift" \
+  "$repo/scripts/stubs/DataUsageMetrics.swift" \
+  "$repo/AppleApp/Sources/UI/DesignSystem.swift" \
   "$repo/scripts/signin-webview-verify/AuthControllerStub.swift" \
   "$repo/scripts/signin-webview-verify/main.swift" -o "$work/check"
 "$work/check"

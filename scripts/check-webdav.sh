@@ -53,6 +53,7 @@ xcrun swiftc -O -o "$bin" \
   -F "$fw" -framework BitChordShared \
   -Xlinker -rpath -Xlinker "$fw/BitChordShared.framework/Versions/A" \
   "$repo/AppleApp/Sources/PlaybackSession/ProxyTransport.swift" "$repo/AppleApp/Sources/UI/WebDavStore.swift" \
+  "$here/stubs/DataUsageMetrics.swift" \
   "$here/webdav-verify/main.swift"
 
 WEBDAV_URL="http://localhost:$port/Music" WEBDAV_UPLOAD_SOURCE="$upload_source" "$bin"
