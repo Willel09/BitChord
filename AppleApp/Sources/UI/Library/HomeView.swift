@@ -73,6 +73,11 @@ struct HomeView: View {
                     if let selected = chipState.selected, !chips.contains(selected) { chipState.clear() }
                 }
                 .task(id: auth.sessionEpoch) { await loadFeed(force: false) }
+                .onChange(of: NetworkQuality.shared.connected) { _, connected in
+                    // A retry already in flight is joined, not repeated.
+                    guard connected, case .failed = feed.phase else { return }
+                    Task { await loadFeed(force: true) }
+                }
                 .onAppear {
                     // Upstream's onHomeShown refreshes only when a play has
                     // been registered since the feed was fetched, and then
@@ -227,12 +232,26 @@ struct HomeView: View {
             }
             .background(DS.Palette.base)
         case .failed(let message):
-            EmptyStateView(
-                icon: Image(.bchMusicNote),
-                title: "Your feed couldn't load",
-                subtitle: message,
-                buttonTitle: "Retry"
-            ) { Task { await loadFeed(force: true) } }
+            // Offline, the pins and the downloaded music are still there.
+            ScrollView {
+                VStack(spacing: 0) {
+                    pageHeader
+                    pinnedGrid
+                    EmptyStateView(
+                        icon: Image(.bchMusicNote),
+                        title: "Your feed couldn't load",
+                        subtitle: message,
+                        buttonTitle: "Retry"
+                    ) { Task { await loadFeed(force: true) } }
+                    Button("Go to Downloads", systemImage: "arrow.down.circle") {
+                        appModel.requestedTab = .libraryDownloads
+                    }
+                    .buttonStyle(LibraryPillButtonStyle(prominent: false))
+                    .padding(.bottom, 24)
+                }
+                .background(alignment: .top) { headerWash }
+            }
+            .background(DS.Palette.base)
         case .loaded(let shelves):
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {

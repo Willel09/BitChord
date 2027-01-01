@@ -150,6 +150,10 @@ struct LibraryLandingView: View {
             downloadStore.refresh()
             await loadShelves()
         }
+        .onChange(of: NetworkQuality.shared.connected) { _, connected in
+            guard connected, error != nil else { return }
+            Task { await loadShelves(force: true) }
+        }
     }
 
     // MARK: - Playlist quick strip (iPhone)
