@@ -7,6 +7,12 @@ import UIKit
 import AppKit
 #endif
 
+/// A literal title beside an already built subtitle also lands in the dynamic
+/// initialisers, so those look it up too; text the catalogue lacks is unchanged.
+private func catalogText<S: StringProtocol>(_ text: S) -> String {
+    Bundle.main.localizedString(forKey: String(text), value: nil, table: nil)
+}
+
 /// A settings row: glyph, title, optional subtitle, optional badge, trailing view.
 ///
 /// The title and subtitle are `LocalizedStringKey`, not `String`: a call site
@@ -53,7 +59,7 @@ struct SettingsLine<Trailing: View>: View {
     ) {
         self.glyph = glyph
         self.title = ""
-        self.verbatimTitle = String(title)
+        self.verbatimTitle = catalogText(title)
         self.subtitle = subtitle
         self.verbatimSubtitle = nil
         self.badge = badge
@@ -89,7 +95,7 @@ struct SettingsLine<Trailing: View>: View {
     ) {
         self.glyph = glyph
         self.title = ""
-        self.verbatimTitle = String(title)
+        self.verbatimTitle = catalogText(title)
         self.subtitle = nil
         self.verbatimSubtitle = subtitle.map { String($0) }
         self.badge = badge
@@ -174,7 +180,7 @@ struct SettingsToggleLine: View {
     ) {
         self.glyph = glyph
         self.title = ""
-        self.verbatimTitle = String(title)
+        self.verbatimTitle = catalogText(title)
         self.subtitle = subtitle
         self.verbatimSubtitle = nil
         self._isOn = isOn
@@ -204,7 +210,7 @@ struct SettingsToggleLine: View {
     ) {
         self.glyph = glyph
         self.title = ""
-        self.verbatimTitle = String(title)
+        self.verbatimTitle = catalogText(title)
         self.subtitle = nil
         self.verbatimSubtitle = String(subtitle)
         self._isOn = isOn
@@ -252,7 +258,7 @@ struct SettingsSubToggle: View {
     @_disfavoredOverload
     init<S: StringProtocol>(title: S, isOn: Binding<Bool>, badge: String? = nil) {
         self.title = ""
-        self.verbatimTitle = String(title)
+        self.verbatimTitle = catalogText(title)
         self._isOn = isOn
         self.badge = badge
     }
@@ -323,7 +329,7 @@ struct SettingsSliderRow: View {
     ) {
         self.glyph = glyph
         self.title = ""
-        self.verbatimTitle = String(title)
+        self.verbatimTitle = catalogText(title)
         self.subtitle = subtitle
         self.verbatimSubtitle = nil
         self.valueText = valueText
@@ -365,7 +371,7 @@ struct SettingsSliderRow: View {
     ) {
         self.glyph = glyph
         self.title = ""
-        self.verbatimTitle = String(title)
+        self.verbatimTitle = catalogText(title)
         self.subtitle = nil
         self.verbatimSubtitle = String(subtitle)
         self.valueText = valueText
