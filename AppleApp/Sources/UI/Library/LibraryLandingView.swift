@@ -1068,7 +1068,7 @@ struct LibraryEmptyState: View {
         self.icon = icon
         self.title = title
         self.subtitle = ""
-        self.verbatimSubtitle = String(subtitle)
+        self.verbatimSubtitle = FailureText.readable(String(subtitle))
         self.buttonTitle = buttonTitle
         self.action = action
     }

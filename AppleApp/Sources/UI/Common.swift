@@ -537,6 +537,17 @@ struct SkeletonShelfCard: View {
     }
 }
 
+/// What an empty state says about a failed request. A lost connection arrives
+/// from the shared module as a raw CFNetwork dump, which is no use to anyone.
+enum FailureText {
+    static func readable(_ message: String) -> String {
+        message.hasPrefix("Exception in http request") || message.contains("NSURLErrorDomain")
+            || message.contains("kCFErrorDomainCFNetwork")
+            ? String(localized: "Couldn't reach the music service. Check your connection and try again.")
+            : message
+    }
+}
+
 /// Music's centered empty state: glyph, bold title, subtitle, one bordered button.
 ///
 /// The copy is `LocalizedStringKey`, not `String`: a call site passing a UI
@@ -592,7 +603,7 @@ struct EmptyStateView: View {
         self.icon = icon
         self.title = title
         self.subtitle = ""
-        self.verbatimSubtitle = String(subtitle)
+        self.verbatimSubtitle = FailureText.readable(String(subtitle))
         self.buttonTitle = buttonTitle
         self.action = action
     }

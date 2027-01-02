@@ -417,7 +417,10 @@ struct SearchView: View {
             switch self {
             case .all: return String(localized: "All")
             case .videos: return String(localized: "Videos")
-            default: return rawValue.capitalized
+            case .songs: return String(localized: "Songs")
+            case .albums: return String(localized: "Albums")
+            case .artists: return String(localized: "Artists")
+            case .playlists: return String(localized: "Playlists")
             }
         }
 
@@ -439,7 +442,10 @@ struct SearchView: View {
         var label: String {
             switch self {
             case .all: return String(localized: "All")
-            default: return rawValue.capitalized
+            case .songs: return String(localized: "Songs")
+            case .albums: return String(localized: "Albums")
+            case .artists: return String(localized: "Artists")
+            case .playlists: return String(localized: "Playlists")
             }
         }
     }
@@ -1391,20 +1397,10 @@ struct SearchView: View {
     private func searchHitRow(_ hit: SearchHitDTO) -> some View {
         Group {
             if hit.isBrowse, let browseId = hit.browseId {
-                PushLink(destination: DetailView(browseId: browseId, initialTitle: hit.title)) {
+                PushLink(destination: hitPage(hit, browseId: browseId)) {
                     browseRow(hit)
                 }
                 .buttonStyle(.plain)
-                .simultaneousGesture(TapGesture().onEnded {
-                    // Tapping a result records the rich entity —
-                    // real artwork and type — for the recents list.
-                    RecentSearchStore.record(RecentSearchEntity(
-                        id: browseId, title: hit.title,
-                        subtitle: hit.subtitle ?? "",
-                        artworkUrl: hit.thumbnailUrl,
-                        entityType: browseEntityType(hit)
-                    ))
-                })
                 .shelfCardContextMenu(
                     ShelfCard(
                         title: hit.title, subtitle: hit.subtitle,
@@ -1436,6 +1432,21 @@ struct SearchView: View {
         .searchRowChrome()
     }
 
+    /// A result's page, entered in the recents with its real artwork and type
+    /// once it opens. A tap gesture beside the link did that before, and on the
+    /// iPhone it took the tap: the page never opened.
+    private func hitPage(_ hit: SearchHitDTO, browseId: String) -> some View {
+        DetailView(browseId: browseId, initialTitle: hit.title)
+            .onAppear {
+                RecentSearchStore.record(RecentSearchEntity(
+                    id: browseId, title: hit.title,
+                    subtitle: hit.subtitle ?? "",
+                    artworkUrl: hit.thumbnailUrl,
+                    entityType: browseEntityType(hit)
+                ))
+            }
+    }
+
     /// One live media row in the typeahead dropdown. A track starts a radio from
     /// itself (upstream's `onTopResultPlay` — the dropdown is a set of answers,
     /// not a running order); a browse hit opens its page. Shares the result-row
@@ -1444,18 +1455,10 @@ struct SearchView: View {
     private func typeaheadRow(_ hit: SearchHitDTO) -> some View {
         Group {
             if hit.isBrowse, let browseId = hit.browseId {
-                PushLink(destination: DetailView(browseId: browseId, initialTitle: hit.title)) {
+                PushLink(destination: hitPage(hit, browseId: browseId)) {
                     browseRow(hit)
                 }
                 .buttonStyle(.plain)
-                .simultaneousGesture(TapGesture().onEnded {
-                    RecentSearchStore.record(RecentSearchEntity(
-                        id: browseId, title: hit.title,
-                        subtitle: hit.subtitle ?? "",
-                        artworkUrl: hit.thumbnailUrl,
-                        entityType: browseEntityType(hit)
-                    ))
-                })
                 .shelfCardContextMenu(
                     ShelfCard(
                         title: hit.title, subtitle: hit.subtitle,
@@ -1575,6 +1578,10 @@ struct SearchView: View {
         HStack(spacing: 0) {
             Button {
                 query = term
+                #if os(iOS)
+                // The answers are what was asked for; the keyboard covers half of them.
+                searchFieldFocused = false
+                #endif
                 Task { await performSearch() }
             } label: {
                 HStack(spacing: 12) {
