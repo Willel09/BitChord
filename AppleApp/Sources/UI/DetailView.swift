@@ -778,6 +778,18 @@ struct DetailView: View {
         }
     }
 
+    /// YouTube's word for a release, in the app's language.
+    private static func localizedKind(_ word: String) -> String {
+        switch word.lowercased() {
+        case "album": String(localized: "Album")
+        case "playlist": String(localized: "Playlist")
+        case "podcast": String(localized: "Podcast")
+        case "episode": String(localized: "Episode")
+        case "song": String(localized: "Song")
+        default: word == word.uppercased() ? word : word.capitalized
+        }
+    }
+
     /// The small label above a release title: "Album", "Single", "Playlist".
     private func typeLabel(_ page: DetailPageModel) -> String? {
         let kinds = ["album", "single", "ep", "playlist", "podcast", "episode", "song", "video"]
@@ -785,7 +797,7 @@ struct DetailView: View {
             .split(whereSeparator: { $0 == "•" || $0 == "·" })
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .first { kinds.contains($0.lowercased()) }
-        if let word { return word == word.uppercased() ? word : word.capitalized }
+        if let word { return Self.localizedKind(word) }
         switch kind(of: page) {
         case .album: return String(localized: "Album")
         case .playlist: return String(localized: "Playlist")
@@ -2003,7 +2015,7 @@ struct DetailView: View {
         let credit = parts
             .filter { $0 != year && $0 != kindWord && !privacy.contains($0.lowercased()) }
             .joined(separator: ", ")
-        let kindLabel = kindWord ?? {
+        let kindLabel = kindWord.map(Self.localizedKind) ?? {
             switch kind(of: page) {
             case .album: return String(localized: "Album")
             case .playlist: return String(localized: "Playlist")

@@ -11495,6 +11495,16 @@
         }
       }
     },
+    "Episode": {
+      "localizations": {
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Avsnitt"
+          }
+        }
+      }
+    },
     "EQ": {
       "localizations": {
         "sv": {
@@ -28301,6 +28311,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Spelar ditt eget bibliotek, skilt från strömningskällorna."
+          }
+        }
+      }
+    },
+    "Podcast": {
+      "localizations": {
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Podd"
           }
         }
       }
