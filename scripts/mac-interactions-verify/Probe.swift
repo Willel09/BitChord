@@ -369,6 +369,15 @@ private struct MacInteractionProbe {
               "search cursor arrows leave the playback queue alone")
         search.close()
 
+        let unfocusedController = PlaybackController()
+        let unfocused = window(Text("Nothing takes focus").modifier(MacTransportKeys(controller: unfocusedController)),
+                               preferences: preferences)
+        unfocused.makeFirstResponder(nil)
+        check(unfocused.firstResponder === unfocused, "no focus: the window itself is first responder")
+        arrows(unfocused)
+        check(unfocusedController.previousCalls == 1 && unfocusedController.nextCalls == 1,
+              "no focus: left and right change song once")
+        unfocused.close()
         arrowCase("plain focused view", moves: true, preferences: preferences) { Color.blue.focusable() }
         arrowCase("native slider", moves: false, preferences: preferences,
                   native: { $0 is NSSlider }) { Native { FocusableSlider() } }

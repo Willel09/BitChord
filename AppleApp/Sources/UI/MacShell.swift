@@ -708,6 +708,8 @@ struct MacTransportKeys: ViewModifier {
 }
 
 /// Intercept Space before the focused row, scroll view or button consumes it.
+/// Also ← and → while nothing in the window has focus, as right after launch:
+/// SwiftUI gives `onKeyPress` no key then.
 private struct MacSpaceKey: NSViewRepresentable {
     let controller: PlaybackController
 
@@ -718,6 +720,14 @@ private struct MacSpaceKey: NSViewRepresentable {
     func makeNSView(context: Context) -> Host {
         let host = Host()
         host.monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak host, weak controller] event in
+            if event.keyCode == 123 || event.keyCode == 124 {
+                guard let window = host?.window, window.isKeyWindow, event.window === window,
+                      window.firstResponder === window, !event.isARepeat,
+                      event.modifierFlags.isDisjoint(with: [.command, .option, .control, .shift]),
+                      !MacKeyboardInput.arrowsBelongElsewhere, let controller else { return event }
+                if event.keyCode == 123 { controller.previous() } else { controller.next() }
+                return nil
+            }
             guard event.keyCode == 49, let window = host?.window, window.isKeyWindow,
                   event.window === window, window.attachedSheet == nil,
                   event.modifierFlags.intersection([.command, .option, .control, .shift, .function]).isEmpty,
