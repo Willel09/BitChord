@@ -243,8 +243,17 @@ struct HomeView: View {
                         subtitle: message,
                         buttonTitle: "Retry"
                     ) { Task { await loadFeed(force: true) } }
-                    Button("Go to Downloads", systemImage: "arrow.down.circle") {
-                        appModel.requestedTab = .libraryDownloads
+                    Group {
+                        #if os(macOS)
+                        Button("Go to Downloads", systemImage: "arrow.down.circle") {
+                            appModel.requestedTab = .libraryDownloads
+                        }
+                        #else
+                        // The phone has no Downloads tab, only the Library's.
+                        PushLink { DownloadsView() } label: {
+                            Label("Go to Downloads", systemImage: "arrow.down.circle")
+                        }
+                        #endif
                     }
                     .buttonStyle(LibraryPillButtonStyle(prominent: false))
                     .padding(.bottom, 24)
