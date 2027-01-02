@@ -9,7 +9,7 @@ import AppKit
 
 /// A literal title beside an already built subtitle also lands in the dynamic
 /// initialisers, so those look it up too; text the catalogue lacks is unchanged.
-private func catalogText<S: StringProtocol>(_ text: S) -> String {
+func catalogText<S: StringProtocol>(_ text: S) -> String {
     Bundle.main.localizedString(forKey: String(text), value: nil, table: nil)
 }
 

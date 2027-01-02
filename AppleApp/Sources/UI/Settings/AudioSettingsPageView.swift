@@ -321,10 +321,10 @@ struct AudioSettingsPageView: View {
         guard preferences.loudness else { return String(localized: "Off · choose Track or Album after enabling normalization.") }
         #if os(iOS)
         if preferences.loudnessOffOnSpeaker && AudioRouteState.shared.kind == "Speaker" {
-            return String(localized: "Requested \(preferences.loudnessMode.capitalized) · inactive on the iPhone speaker because Off on iPhone Speaker is enabled.")
+            return String(localized: "Requested \(catalogText(preferences.loudnessMode.capitalized)) · inactive on the iPhone speaker because Off on iPhone Speaker is enabled.")
         }
         #endif
-        return String(localized: "Requested \(preferences.loudnessMode.capitalized) · \(readout.stageStatus("Normalization"))")
+        return String(localized: "Requested \(catalogText(preferences.loudnessMode.capitalized)) · \(readout.stageStatus("Normalization"))")
     }
     private var decodedFormat: String {
         guard loaded else { return String(localized: "Play a track to measure its format.") }
@@ -350,7 +350,7 @@ struct AudioSettingsPageView: View {
             Picker(title, selection: selection) {
                 ForEach(AudioQualityOption.stream) { option in Text(option.title).tag(option.id) }
             }
-            note("\(inUse ? "In use on this connection" : "Saved for this connection") · \(AudioQualityOption.stream.first { $0.id == selection.wrappedValue }?.detail ?? selection.wrappedValue)")
+            note("\(inUse ? String(localized: "In use on this connection") : String(localized: "Saved for this connection")) · \(AudioQualityOption.stream.first { $0.id == selection.wrappedValue }?.detail ?? selection.wrappedValue)")
         }
     }
     private func valueRow(_ label: String, _ value: String) -> some View {

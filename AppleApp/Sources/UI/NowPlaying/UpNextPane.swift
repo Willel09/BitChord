@@ -1015,7 +1015,7 @@ struct UpNextPane: View {
         .listRowSeparator(.hidden)
         // Top spacing belongs only to the row insets; adding content padding too doubles the gap.
         .listRowInsets(EdgeInsets(top: topPadding, leading: 0, bottom: 6, trailing: 0))
-        .accessibilityLabel("\(accessibilityTitle), \(count) tracks, \(expanded.wrappedValue ? "expanded" : "collapsed")")
+        .accessibilityLabel(accessibilityTitle + ", " + String(localized: "\(count) tracks") + ", " + (expanded.wrappedValue ? String(localized: "expanded") : String(localized: "collapsed")))
     }
 
     /// Upcoming rows grouped by their actual tier, never by a suffix boundary.

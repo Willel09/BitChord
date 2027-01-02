@@ -57,7 +57,7 @@ enum AudioSettingsItem: String, CaseIterable, Identifiable {
         case .pcm: return String(localized: "Output Precision")
         case .sampleRate: return String(localized: "Match Source Sample Rate")
         case .bitPerfect: return String(localized: "Bit-perfect Output")
-        case .usb: return "Prefer USB DAC"
+        case .usb: return String(localized: "Prefer USB DAC")
         }
     }
     var keywords: [String] {

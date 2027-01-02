@@ -2250,7 +2250,7 @@
         "sv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Konto och integrationer"
+            "value": "Konto och tjänster"
           }
         }
       }
@@ -8305,6 +8305,16 @@
         }
       }
     },
+    "collapsed": {
+      "localizations": {
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "hopfälld"
+          }
+        }
+      }
+    },
     "Comments": {
       "localizations": {
         "sv": {
@@ -12279,6 +12289,16 @@
         }
       }
     },
+    "expanded": {
+      "localizations": {
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "utfälld"
+          }
+        }
+      }
+    },
     "Explore": {
       "localizations": {
         "de": {
@@ -15245,6 +15265,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Pågår"
+          }
+        }
+      }
+    },
+    "In use on this connection": {
+      "localizations": {
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Används på den här anslutningen"
           }
         }
       }
@@ -28609,6 +28639,16 @@
         }
       }
     },
+    "Prefer USB DAC": {
+      "localizations": {
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Föredra USB-DAC"
+          }
+        }
+      }
+    },
     "Prefer Word-Synced Lyrics": {
       "localizations": {
         "sv": {
@@ -32389,6 +32429,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Kör samma Beat This!-modell på Neural Engine, flera gånger snabbare än på processorn. Kräver taktmodellen."
+          }
+        }
+      }
+    },
+    "Saved for this connection": {
+      "localizations": {
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sparat för den här anslutningen"
           }
         }
       }
