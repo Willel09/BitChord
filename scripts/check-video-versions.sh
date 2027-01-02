@@ -26,6 +26,9 @@ xcrun swiftc -O -module-cache-path /tmp/bitchord-swift-module-cache -o "$bin" \
   -Xlinker -rpath -Xlinker "$fw/BitChordShared.framework/Versions/A" \
   "$repo/AppleApp/Sources/App/YouTubeChallengeSolver.swift" \
   "$repo/AppleApp/Sources/App/YouTubePlayerJs.swift" \
+  "$repo/AppleApp/Sources/PlaybackSession/ProxyTransport.swift" \
+  "$here/stubs/DataUsageMetrics.swift" "$here/stubs/VideoVersionDeps.swift" \
+  "$repo/AppleApp/Sources/PlaybackSession/VideoAudioDownloader.swift" "$repo/AppleApp/Sources/PlaybackSession/VideoRangeDelivery.swift" \
   "$repo/AppleApp/Sources/App/ApplePoTokenProvider.swift" \
   "$repo/AppleApp/Sources/App/InnertubeStreamResolver.swift" \
   "$repo/AppleApp/Sources/App/ResolvedVideoSide.swift" \

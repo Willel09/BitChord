@@ -187,7 +187,8 @@ check(
     "the page is a sign-in page, not an error",
     text.lowercased().contains("sign in")
         || text.lowercased().contains("google")
-        || text.lowercased().contains("email"),
+        || text.lowercased().contains("email")
+        || text.lowercased().contains("logga in"),
     summary(text)
 )
 

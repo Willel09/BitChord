@@ -499,8 +499,10 @@ extension PlaybackController {
         let third = QueueEntry(id: "queue-third", title: "", artist: "", source: path.path, durationText: "0:20", isLocal: true)
         let list = [entry, second, third]
         setAutomixEnabled(true)
-        play(list, at: 1, context: "Automix list", contextID: "automix-list", shuffleRequested: true)
-        checks["automix_row_keeps_selected_and_prefix"] = current?.id == second.id && playingIndex == 1 && queue[0].id == entry.id
+        play(list, at: 1, context: "Automix list", contextID: "automix-list", shuffleRequested: true, installSynchronously: true)
+        // A tapped row plays first and the whole list is shuffled behind it.
+        checks["automix_row_plays_first_and_keeps_list"] = current?.id == second.id
+            && queue.contains { $0.id == entry.id } && queue.contains { $0.id == third.id }
         play(list, context: "Automix hero", contextID: "automix-hero", shuffleRequested: true, shuffleStart: true, installSynchronously: true)
         checks["automix_preserves_shuffle_seed"] = current?.id == queue.first?.id && playingIndex == 0 && Set(queue.map(\.id)) == Set(list.map(\.id))
         setAutomixEnabled(false)

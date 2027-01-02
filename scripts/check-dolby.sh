@@ -10,5 +10,6 @@ xcrun swiftc -O -module-cache-path /tmp/bitchord-swift-module-cache -o "$scratch
   -Xlinker -rpath -Xlinker "$fw/NativeCoreFFI.framework/Versions/A" \
   "$repo/AppleApp/Generated/NativeCore.swift" \
   "$repo/AppleApp/Sources/PlaybackSession/AppleDolbyRenderer.swift" \
+  "$repo/scripts/stubs/DataUsage.swift" \
   "$repo/scripts/dolby-verify/main.swift"
 "$scratch/verify" "${DOLBY_TEST_URL:-https://devstreaming-cdn.apple.com/videos/streaming/examples/adv_dv_atmos/Job932393e2-1e4f-4fdb-ab59-0d201f752656-107660254-Transcode_audio_full_en_atmos_0_1-en_audio/prog_index.m3u8}"
