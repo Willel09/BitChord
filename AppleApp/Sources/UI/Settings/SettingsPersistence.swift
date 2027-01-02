@@ -164,6 +164,10 @@ struct SettingsExtrasPersist: ViewModifier {
             .onChange(of: language) { _, value in
                 PlatformSettings.shared.putString(key: "app_language", value: value)
                 appModel.appLanguage = value
+                // The locale above only reaches SwiftUI literals; this is what
+                // `String(localized:)` follows, from the next launch.
+                if value.isEmpty { UserDefaults.standard.removeObject(forKey: "AppleLanguages") }
+                else { UserDefaults.standard.set([value], forKey: "AppleLanguages") }
             }
             .onChange(of: spotifyCookie) { _, value in AppSettings.shared.setSpotifySpdc(value: value) }
             .onChange(of: replayGenres) { _, value in AppSettings.shared.setReplayGenres(value: value) }

@@ -3344,6 +3344,17 @@
           }
         }
       }
+    },
+    "swedish" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "svenska"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

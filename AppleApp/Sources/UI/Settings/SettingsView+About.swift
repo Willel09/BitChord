@@ -151,7 +151,7 @@ extension SettingsView {
                 }
             }
         }
-        rows.row("App Language", "language", "locale", "translate", "english", "spanish", "french", "german", "portuguese", "hindi", "japanese", "korean", "chinese") {
+        rows.row("App Language", "language", "locale", "translate", "english", "spanish", "french", "german", "portuguese", "hindi", "japanese", "korean", "chinese", "swedish") {
             Picker(selection: $language) {
                 Text("System").tag("")
                 Text("English").tag("en")
@@ -163,6 +163,7 @@ extension SettingsView {
                 Text("Japanese").tag("ja")
                 Text("Korean").tag("ko")
                 Text("Chinese").tag("zh-Hans")
+                Text("Swedish").tag("sv")
             } label: {
                 SettingsLine(glyph: .appLanguage, title: "App Language", subtitle: "Follows system unless you pick one") {
                     EmptyView()

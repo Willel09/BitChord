@@ -38927,6 +38927,16 @@
         }
       }
     },
+    "Swedish": {
+      "localizations": {
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Svenska"
+          }
+        }
+      }
+    },
     "Swipe up for Up Next, swipe down to return to the player.": {
       "localizations": {
         "sv": {
