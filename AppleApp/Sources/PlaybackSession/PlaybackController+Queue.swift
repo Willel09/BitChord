@@ -736,6 +736,7 @@ extension PlaybackController {
         let beforeQueue = queue
         let beforePlayingIndex = playingIndex
         let beforePosition = position
+        let beforeContextCursor = contextWindowCursor
 
         let removedIds = Set(adjusted.map { queue[$0].id })
         queue.remove(atOffsets: IndexSet(adjusted))
@@ -753,6 +754,7 @@ extension PlaybackController {
             beforeQueue: beforeQueue,
             beforePlayingIndex: beforePlayingIndex,
             beforePosition: beforePosition,
+            beforeContextCursor: beforeContextCursor,
             removedCurrent: false,
             afterQueue: queue,
             afterPlayingIndex: playingIndex,
@@ -783,6 +785,7 @@ extension PlaybackController {
         let beforeQueue = queue
         let beforePlayingIndex = playingIndex
         let beforePosition = position
+        let beforeContextCursor = contextWindowCursor
 
         let removed = queue[(playingIndex + 1)...]
         removed.forEach { QualityUpgrade.forget($0.id) }
@@ -797,6 +800,7 @@ extension PlaybackController {
             beforeQueue: beforeQueue,
             beforePlayingIndex: beforePlayingIndex,
             beforePosition: beforePosition,
+            beforeContextCursor: beforeContextCursor,
             removedCurrent: false,
             afterQueue: queue,
             afterPlayingIndex: playingIndex,
@@ -821,6 +825,7 @@ extension PlaybackController {
         let savedPosition = position
         queue = edit.beforeQueue
         playingIndex = edit.beforePlayingIndex
+        contextWindowCursor = min(edit.beforeContextCursor, contextWindowEntries.count)
         queueEditRevision &+= 1
 
         // If the removed set included the current track, restore the position

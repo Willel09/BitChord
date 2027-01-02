@@ -27,6 +27,7 @@ row = upnext.split("private func queueListRow", 1)[1].split("private var allQueu
 checks = {
     "selection state is owned by the controller": "let queueSelection = QueueSelectionState()" in controller,
     "undo manager is owned by the controller": "let queueUndoManager = QueueUndoManager()" in controller,
+    "undo gives the songs that topped up the queue back to the list": queue.count("beforeContextCursor: beforeContextCursor") == 2 and "contextWindowCursor = min(edit.beforeContextCursor" in queue,
     "bulk removal with undo records a QueueUndoEdit": "func removeQueueEntriesWithUndo" in queue and "QueueUndoEdit(" in queue,
     "single removal with undo exists": "func removeQueueItemWithUndo" in queue,
     "clear with undo exists": "func clearUpcomingWithUndo" in queue,

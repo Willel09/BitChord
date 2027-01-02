@@ -15,6 +15,9 @@ struct QueueUndoEdit: Sendable {
     /// The playback position before the edit, restored only when the current
     /// track was among the removed rows.
     let beforePosition: Double
+    /// How far into the playing list the queue had been filled. The removal
+    /// tops the queue up from the list; undoing it puts those songs back there.
+    let beforeContextCursor: Int
     /// Whether the currently-playing track was removed by this edit.
     let removedCurrent: Bool
     /// The queue as it stands after the edit; the undo is only valid while
