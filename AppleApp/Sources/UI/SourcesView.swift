@@ -645,7 +645,18 @@ private struct SourceRow: View {
             }
         }
         if config.needsServer { return capability }
-        return config.labels.prefix(2).joined(separator: " · ")
+        return config.labels.prefix(2).map(Self.localized).joined(separator: " · ")
+    }
+
+    /// The shared module's own labels; names and numbers stay as they are.
+    private static func localized(_ label: String) -> String {
+        switch label {
+        case "Lossy": String(localized: "Lossy")
+        case "Lossless": String(localized: "Lossless")
+        case "Full catalogue": String(localized: "Full catalogue")
+        case "High Quality": String(localized: "High Quality")
+        default: label
+        }
     }
 
     private var icon: String {

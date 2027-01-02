@@ -13873,6 +13873,16 @@
         }
       }
     },
+    "Full catalogue": {
+      "localizations": {
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hela katalogen"
+          }
+        }
+      }
+    },
     "Full-Screen Cover Art": {
       "localizations": {
         "sv": {
@@ -14193,6 +14203,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dölj"
+          }
+        }
+      }
+    },
+    "High Quality": {
+      "localizations": {
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hög kvalitet"
           }
         }
       }
